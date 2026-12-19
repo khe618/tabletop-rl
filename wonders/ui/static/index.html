@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Replay viewer</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <button id="toggle-sidebar" class="icon-btn" title="Show / hide the log list">☰</button>
+    <h1>Replay viewer</h1>
+    <div id="log-meta" class="log-meta">Pick a game log on the left.</div>
+  </header>
+
+  <div class="layout">
+    <aside id="sidebar" class="sidebar">
+      <input id="log-filter" type="search" placeholder="Filter logs…" autocomplete="off">
+      <div id="log-list" class="log-list"><p class="muted">Loading…</p></div>
+    </aside>
+
+    <main id="main" class="main">
+      <section id="controls" class="controls" hidden>
+        <div class="controls-row">
+          <div class="btn-group">
+            <button id="btn-first" title="First step (Home)">⏮</button>
+            <button id="btn-prev" title="Previous step (←)">◀</button>
+            <button id="btn-play" class="play" title="Play / pause (Space)">▶</button>
+            <button id="btn-next" title="Next step (→)">▶|</button>
+            <button id="btn-last" title="Last step (End)">⏭</button>
+          </div>
+          <label class="speed">Speed
+            <select id="speed">
+              <option value="2000">0.5×</option>
+              <option value="1000" selected>1×</option>
+              <option value="500">2×</option>
+              <option value="250">4×</option>
+            </select>
+          </label>
+          <span id="step-counter" class="step-counter"></span>
+          <div id="markers" class="markers"></div>
+        </div>
+        <input id="scrubber" class="scrubber" type="range" min="0" max="0" value="0">
+        <div id="step-title" class="step-title"></div>
+      </section>
+
+      <section id="board" class="board"></section>
+
+      <section id="lower" class="lower" hidden>
+        <div class="panel">
+          <h2>What happened</h2>
+          <ul id="events" class="events"></ul>
+        </div>
+        <div class="panel">
+          <h2>Bot thinking <span class="hint">(this decision)</span></h2>
+          <div id="annotations" class="annotations"></div>
+        </div>
+        <div class="panel">
+          <h2>Final score</h2>
+          <div id="final"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,472 @@
+"""Replay-viewer plugin for 7 Wonders: turns a ``GameLog`` into render-ready JSON.
+
+The generic viewer (``wonders.ui``) knows nothing about the game. It calls the
+methods below and hands each view to the browser renderer
+``wonders/ui/static/games/seven_wonders.js``.
+
+View ``i`` is the state after ``i`` decisions (view 0 = the deal, the last
+view = game over). It carries:
+
+- ``title`` / ``marker`` / ``events``: the generic fields the shell shows
+  (step label, jump-to markers, the "what happened" list);
+- the public board plus every hand (replays are omniscient);
+- ``players[p].next``: what seat ``p`` chooses at this decision (the logged
+  action), so the renderer can highlight the card about to be played;
+- ``players[p].events``: what happened to seat ``p`` in the decision that led
+  here (built X paying ..., wonder stage, discarded, chained free, ...).
+
+Static per-log data (card texts, wonder boards, seat labels) is in
+``context(log)`` so it is not repeated in every view.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from wonders.engine.cards import COLORS, Cost, Effect, load_cards
+from wonders.engine.game import (
+    TURNS_PER_AGE, action_index, index_action, payment_choices, production, science_counts,
+)
+from wonders.engine.log import GameLog, load, replay
+from wonders.engine.powers import discard_build_options
+from wonders.engine.scoring import CATEGORIES, score
+from wonders.engine.state import CARDS, PAY, WONDERS, Action, State
+
+AGE_NAMES = {1: "Age I", 2: "Age II", 3: "Age III"}
+ROMAN = ("I", "II", "III", "IV", "V")
+DECISION_LABELS = {
+    "pick": "everyone picks a card",
+    "pay": "choosing how to pay neighbours",
+    "discard_build": "Halikarnassos builds from the discard pile",
+    "seventh": "Babylon plays its seventh card",
+    "done": "game over",
+}
+CATEGORY_LABELS = {
+    "military": "Military", "treasury": "Treasury", "wonder": "Wonder",
+    "civilian": "Civilian (blue)", "science": "Science (green)",
+    "commercial": "Commercial (yellow)", "guilds": "Guilds (purple)",
+}
+
+
+# --------------------------------------------------------------------------- #
+# Card / wonder text
+# --------------------------------------------------------------------------- #
+def cost_text(cost: Cost) -> str:
+    parts = []
+    if cost.coin:
+        parts.append(f"{cost.coin} coin" + ("s" if cost.coin > 1 else ""))
+    for r, n in cost.resources().items():
+        parts.append(f"{n} {r}" if n > 1 else r)
+    return ", ".join(parts) or "free"
+
+
+def _of_text(of: str, plural: bool = False) -> str:
+    if of == "wonder_stages":
+        return "wonder stage" + ("s" if plural else "")
+    return f"{of} card" + ("s" if plural else "")
+
+
+_SCOPE = {"self": "yours", "neighbors": "your neighbours'",
+          "self_and_neighbors": "yours and your neighbours'"}
+
+
+def effect_text(e: Effect) -> str:
+    t = e.type
+    if t == "produce":
+        res = " / ".join(e.resources)
+        s = f"produces {res}" if len(e.resources) == 1 else f"produces one of {res}"
+        return s if e.tradable else s + " (not tradable)"
+    if t == "vp":
+        return f"{e.n} VP"
+    if t == "coins":
+        return f"+{e.n} coins"
+    if t == "shields":
+        return f"{e.n} shield" + ("s" if e.n > 1 else "")
+    if t == "science":
+        return f"science: {e.symbol}"
+    if t == "science_choice":
+        return "science: any one symbol (chosen at the end)"
+    if t == "trade_discount":
+        dirs = " and ".join(e.directions)
+        return f"buy {e.kinds} resources for 1 coin from the {dirs} neighbour" + (
+            "s" if len(e.directions) > 1 else "")
+    if t == "coins_per":
+        return f"+{e.n} coin per {_of_text(e.of)} ({_SCOPE[e.scope]}), now"
+    if t == "vp_per":
+        return f"{e.n} VP per {_of_text(e.of)} ({_SCOPE[e.scope]}) at the end"
+    if t == "decorators":
+        return "7 VP if your wonder is complete"
+    if t == "play_seventh_card":
+        return "play the seventh card of each Age"
+    if t == "build_from_discard":
+        return "build a card from the discard pile for free"
+    if t == "free_first_of_each_color":
+        return "build the first card of each colour for free"
+    if t == "free_first_of_age":
+        return "build the first card of each Age for free"
+    if t == "free_last_of_age":
+        return "build the last card of each Age for free"
+    return t
+
+
+def effects_text(effects) -> str:
+    return "; ".join(effect_text(e) for e in effects) or "no effect"
+
+
+def _card_catalog() -> dict[str, dict[str, Any]]:
+    cards = load_cards()
+    by_in: dict[str, list[str]] = {}
+    by_out: dict[str, list[str]] = {}
+    for c in cards:
+        for s in c.chain_in:
+            by_in.setdefault(s, []).append(c.name)
+        for s in c.chain_out:
+            by_out.setdefault(s, []).append(c.name)
+    out = {}
+    for c in cards:
+        upgrades = sorted({n for s in c.chain_out for n in by_in.get(s, [])})
+        free_from = sorted({n for s in c.chain_in for n in by_out.get(s, [])})
+        tip = [f"{c.name} — Age {ROMAN[c.age - 1]}, {c.color}",
+               f"Cost: {cost_text(c.cost)}",
+               f"Effect: {effects_text(c.effects)}"]
+        if free_from:
+            tip.append(f"Free if you have: {', '.join(free_from)}")
+        if upgrades:
+            tip.append(f"Chains to (free): {', '.join(upgrades)}")
+        out[c.id] = {"name": c.name, "color": c.color, "age": c.age,
+                     "cost": cost_text(c.cost), "effect": effects_text(c.effects),
+                     "tip": "\n".join(tip)}
+    return out
+
+
+_CATALOG: dict[str, dict[str, Any]] | None = None
+
+
+def card_catalog() -> dict[str, dict[str, Any]]:
+    global _CATALOG
+    if _CATALOG is None:
+        _CATALOG = _card_catalog()
+    return _CATALOG
+
+
+def _name(cid: str) -> str:
+    return CARDS[cid].name
+
+
+# --------------------------------------------------------------------------- #
+# Labels
+# --------------------------------------------------------------------------- #
+def seat_label(p: int) -> str:
+    return f"P{p + 1}"
+
+
+def pay_text(left: int, right: int, bank: int, p: int, n: int) -> str:
+    parts = []
+    if left:
+        parts.append(f"{left} to {seat_label((p + 1) % n)} (left)")
+    if right:
+        parts.append(f"{right} to {seat_label((p - 1) % n)} (right)")
+    if bank:
+        parts.append(f"{bank} to the bank")
+    return ", ".join(parts)
+
+
+def action_label(a: Action, held: Action | None = None) -> str:
+    """Short label of an action (no state needed)."""
+    if a.kind == PAY:
+        left, right = a.card_id
+        s = f"pay {left} left / {right} right"
+        return s if held is None else f"{action_label(held)} — {s}"
+    name = _name(a.card_id)
+    return {
+        "build": f"Build {name}",
+        "build_free": f"Build {name} free (Olympia)",
+        "wonder": f"Wonder stage with {name}",
+        "discard": f"Discard {name} (+3)",
+    }.get(a.kind, f"{a.kind} {name}")
+
+
+# --------------------------------------------------------------------------- #
+# Plugin
+# --------------------------------------------------------------------------- #
+class SevenWondersPlugin:
+    name = "seven_wonders"
+    title = "7 Wonders (2nd ed.)"
+    renderer = "games/seven_wonders.js"
+    stylesheet = "games/seven_wonders.css"
+
+    # ------------------------------------------------------------- loading
+    def matches(self, raw: dict) -> bool:
+        if raw.get("game") is not None:
+            return raw.get("game") == self.name
+        return all(k in raw for k in ("wonders", "sides", "actions", "seed"))
+
+    def load_log(self, path: str | Path) -> GameLog:
+        return load(path)
+
+    def meta(self, log: GameLog) -> dict[str, Any]:
+        players = [self._seat_name(log, p) for p in range(log.n_players)]
+        winner = None
+        if log.final_scores and log.placing:
+            best = log.placing[0]
+            top = log.final_scores[best]["total"]
+            # ties on total are broken by coins, which the log does not keep;
+            # placing[0] is the engine's winner
+            winner = f"{players[best]} ({top})"
+        return {
+            "title": " vs ".join(log.bots) if log.bots else f"{log.n_players} players",
+            "seed": log.seed,
+            "players": players,
+            "winner": winner,
+            "decisions": len(log.actions),
+            "annotated": bool(log.annotations),
+        }
+
+    def _seat_name(self, log: GameLog, p: int) -> str:
+        bot = log.bots[p] if p < len(log.bots) else "?"
+        w = WONDERS[log.wonders[p]].name
+        return f"{seat_label(p)} {bot} · {w} ({log.sides[p]})"
+
+    # ------------------------------------------------------------- context
+    def context(self, log: GameLog) -> dict[str, Any]:
+        seats = []
+        for p in range(log.n_players):
+            side = WONDERS[log.wonders[p]].side(log.sides[p])
+            seats.append({
+                "label": seat_label(p),
+                "bot": log.bots[p] if p < len(log.bots) else "?",
+                "wonder": side.name,
+                "side": log.sides[p],
+                "resource": side.resource,
+                "stages": [{"cost": cost_text(st.cost), "effect": effects_text(st.effects)}
+                           for st in side.stages],
+            })
+        return {"cards": card_catalog(), "colors": list(COLORS), "seats": seats}
+
+    # ------------------------------------------------------------- views
+    def views(self, log: GameLog) -> list[dict[str, Any]]:
+        states = replay(log, check=False)
+        out = []
+        seen_ages: set[int] = set()
+        for i, s in enumerate(states):
+            prev = states[i - 1] if i else None
+            acts = log.actions[i - 1] if i else {}
+            nxt = log.actions[i] if i < len(log.actions) else {}
+            v = self._view(i, s, prev, acts, nxt)
+            if s.is_terminal:
+                v["marker"] = "End"
+            elif s.age not in seen_ages:
+                seen_ages.add(s.age)
+                v["marker"] = AGE_NAMES[s.age]
+            out.append(v)
+        return out
+
+    def _view(self, i: int, s: State, prev: State | None, acts: dict[int, Action],
+              nxt: dict[int, Action]) -> dict[str, Any]:
+        n = s.n_players
+        kind = s.pending.kind
+        sc = score(s)
+        per_player_events, events = self._events(s, prev, acts) if prev is not None else (
+            [[] for _ in range(n)], ["Cards dealt for Age I"])
+        players = []
+        for p in range(n):
+            info = s.info(p)
+            prod = production(s, p)
+            prod_parts = [f"{r}×{k}" if k > 1 else r for r, k in prod["fixed"].items()]
+            prod_parts += ["/".join(c) for c in prod["choice"]]
+            city: dict[str, list[str]] = {c: [] for c in COLORS}
+            for cid in s.cities[p]:
+                city[CARDS[cid].color].append(cid)
+            pl: dict[str, Any] = {
+                "coins": s.coins[p],
+                "shields": info.shields,
+                "military": list(s.military[p]),
+                "military_points": sum(s.military[p]),
+                "science": science_counts(s, p),
+                "stages_built": len(s.wonder_cards[p]),
+                "vp": sc[p].total,
+                "production": ", ".join(prod_parts),
+                "city": city,
+                "hand": list(s.hands[p]),
+                "pending": kind if p in s.pending.players else None,
+                "next": None,
+                "events": per_player_events[p],
+            }
+            if p in nxt:
+                a = nxt[p]
+                held = None
+                if a.kind == PAY and s.held and s.held[p] is not None:
+                    held = Action(*s.held[p])
+                pl["next"] = {
+                    "kind": a.kind,
+                    "card": held.card_id if held else (a.card_id if a.kind != PAY else None),
+                    "card_kind": held.kind if held else a.kind,
+                    "label": action_label(a, held),
+                }
+                if kind == "discard_build":
+                    pl["next"]["label"] = f"Build {_name(a.card_id)} from the discard (free)"
+            if kind == PAY and s.held and s.held[p] is not None:
+                h = Action(*s.held[p])
+                pl["held"] = action_label(h)
+                pl["held_card"] = {"card": h.card_id, "card_kind": h.kind}
+                if p in s.pending.players:
+                    pl["pay_options"] = [
+                        {"left": o.left, "right": o.right, "bank": o.bank,
+                         "chosen": p in nxt and tuple(nxt[p].card_id) == (o.left, o.right)}
+                        for o in payment_choices(s, p)]
+            if kind == "discard_build" and p in s.pending.players:
+                pl["discard_options"] = discard_build_options(s, p)
+            players.append(pl)
+        age_name = AGE_NAMES[s.age]
+        title = (f"Game over" if s.is_terminal else
+                 f"{age_name} · turn {s.turn} · {DECISION_LABELS[kind]}")
+        return {
+            "step": i,
+            "title": title,
+            "age": s.age,
+            "turn": s.turn,
+            "pass": "right" if s.age == 2 else "left",
+            "decision": {"kind": kind, "players": list(s.pending.players),
+                         "label": DECISION_LABELS[kind]},
+            "players": players,
+            "discard": list(s.discard),
+            "events": events,
+        }
+
+    # ------------------------------------------------------------- events
+    def _events(self, s: State, prev: State, acts: dict[int, Action]):
+        n = s.n_players
+        per: list[list[str]] = [[] for _ in range(n)]
+        events: list[str] = []
+
+        def add(p: int | None, text: str) -> None:
+            if p is None:
+                events.append(text)
+            else:
+                per[p].append(text)
+                events.append(f"{seat_label(p)} {text}")
+
+        src = prev.held_kind if prev.pending.kind == PAY else prev.pending.kind
+        if s.pending.kind == PAY and prev.pending.kind != PAY:
+            # picks are held until the payment decision; replays may show them
+            for p in sorted(acts):
+                if p in s.pending.players:
+                    add(p, f"picked “{action_label(acts[p])}” and must choose how to pay")
+                else:
+                    add(p, f"picked “{action_label(acts[p])}” (resolves after payment)")
+            return per, events
+
+        for e in s.last:
+            p = e["player"]
+            cid = e["card"]
+            name = _name(cid)
+            left, right, bank = e.get("pay", [0, 0, 0])
+            paid = pay_text(left, right, bank, p, n)
+            gain = e.get("gain", 0)
+            suffix = " as its seventh card (Babylon)" if src == "seventh" else ""
+            k = e["kind"]
+            if e.get("from_discard"):
+                text = f"built {name} from the discard pile for free (Halikarnassos)"
+            elif k == "build_free":
+                text = f"built {name} for free (Olympia)"
+            elif k == "build":
+                card = CARDS[cid]
+                if paid:
+                    text = f"built {name}, paying {paid}"
+                elif card.cost.is_free:
+                    text = f"built {name} (no cost)"
+                elif set(card.chain_in) & prev.info(p).chain_symbols:
+                    text = f"built {name} free via chain"
+                else:
+                    text = f"built {name} with own resources"
+            elif k == "wonder":
+                stage = e.get("stage", 0)
+                text = f"built wonder stage {ROMAN[stage]} (tucked {name})"
+                if paid:
+                    text += f", paying {paid}"
+            else:
+                text = f"discarded {name} for 3 coins"
+                gain -= 3
+            text += suffix
+            if gain > 0:
+                text += f" · +{gain} coin" + ("s" if gain > 1 else "") + " this turn"
+            add(p, text)
+
+        # trade income received by players who did not act (e.g. Babylon's
+        # seventh card or a Halikarnassos build paid nothing to them)
+        acted = {e["player"] for e in s.last}
+        for p in range(n):
+            if p not in acted and s.coins[p] > prev.coins[p]:
+                add(p, f"received {s.coins[p] - prev.coins[p]} coins in trade")
+
+        # end of an Age's sixth turn: leftover cards
+        if src == "pick" and prev.turn == TURNS_PER_AGE:
+            played = {e["player"]: e["card"] for e in s.last}
+            for p in range(n):
+                left_over = list(prev.hands[p])
+                if p in played and played[p] in left_over:
+                    left_over.remove(played[p])
+                for cid in left_over:
+                    if s.pending.kind == "seventh" and p in s.pending.players:
+                        add(p, f"keeps {_name(cid)} for the seventh-card turn (Babylon)")
+                    elif cid in s.discard:
+                        add(p, f"last card {_name(cid)} is discarded")
+
+        # military at the end of an Age
+        if any(len(s.military[p]) > len(prev.military[p]) for p in range(n)):
+            age = prev.age
+            parts = []
+            for p in range(n):
+                new = s.military[p][len(prev.military[p]):]
+                toks = " ".join(f"{t:+d}" for t in new) or "no change"
+                parts.append(f"{seat_label(p)} {toks}")
+            events.append(f"Military ({AGE_NAMES[age]}): " + ", ".join(parts))
+            for p in range(n):
+                new = s.military[p][len(prev.military[p]):]
+                if new:
+                    per[p].append("military: " + " ".join(f"{t:+d}" for t in new))
+        if s.is_terminal:
+            events.append("Game over")
+        elif s.age > prev.age:
+            events.append(f"{AGE_NAMES[s.age]} begins: new hands dealt")
+        return per, events
+
+    # ------------------------------------------------------------- final
+    def final(self, log: GameLog) -> dict[str, Any]:
+        players = [self._seat_name(log, p) for p in range(log.n_players)]
+        rows = []
+        if log.final_scores:
+            for c in CATEGORIES:
+                rows.append({"label": CATEGORY_LABELS.get(c, c),
+                             "values": [b[c] for b in log.final_scores]})
+            rows.append({"label": "Total", "values": [b["total"] for b in log.final_scores],
+                         "total": True})
+        return {"players": players, "rows": rows, "placing": list(log.placing)}
+
+    # ------------------------------------------------------------- annotations
+    def annotations(self, log: GameLog) -> dict[int, list[dict[str, Any]]]:
+        out: dict[int, list[dict[str, Any]]] = {}
+        for i, per in sorted(log.annotations.items()):
+            chosen_acts = log.actions[i] if i < len(log.actions) else {}
+            rows = []
+            for p, ann in sorted(per.items()):
+                chosen = action_index(chosen_acts[p]) if p in chosen_acts else None
+                moves = []
+                for k, prob in ann.get("probs", {}).items():
+                    try:
+                        label = action_label(index_action(int(k)))
+                    except (ValueError, KeyError):
+                        label = f"action {k}"
+                    moves.append({"label": label, "p": float(prob), "chosen": int(k) == chosen})
+                moves.sort(key=lambda m: -m["p"])
+                row: dict[str, Any] = {"player": seat_label(p), "seat": p, "moves": moves}
+                if ann.get("value") is not None:
+                    row["value"] = float(ann["value"])
+                rows.append(row)
+            out[i] = rows
+        return out
+
+
+PLUGIN = SevenWondersPlugin()

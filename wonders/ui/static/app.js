@@ -1,0 +1,259 @@
+// Generic replay-viewer shell. Knows nothing about any game: it loads the
+// game's renderer module (named by the server) and calls
+// render(container, view, context) for the current step.
+//
+// View fields used here: title, marker (optional), events (list of strings).
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
+  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const ui = {
+  logs: [],
+  data: null,        // current log detail from the API
+  renderer: null,    // the game's renderer module
+  step: 0,
+  timer: null,
+  showAllMoves: false,
+};
+const rendererCache = new Map();
+
+// ------------------------------------------------------------------ logs list
+async function loadList() {
+  try {
+    const res = await fetch("/api/logs");
+    ui.logs = await res.json();
+  } catch (e) {
+    $("log-list").innerHTML = `<p class="error-box">Could not load logs: ${esc(e)}</p>`;
+    return;
+  }
+  renderList();
+}
+
+function renderList() {
+  const q = $("log-filter").value.trim().toLowerCase();
+  const groups = new Map();
+  for (const l of ui.logs) {
+    const hay = [l.path, l.title, (l.players || []).join(" "), l.winner, l.seed].join(" ").toLowerCase();
+    if (q && !hay.includes(q)) continue;
+    if (!groups.has(l.dir)) groups.set(l.dir, []);
+    groups.get(l.dir).push(l);
+  }
+  if (!groups.size) {
+    $("log-list").innerHTML = `<p class="muted">${ui.logs.length ? "No match." : "No logs found."}</p>`;
+    return;
+  }
+  const current = ui.data?.path;
+  let html = "";
+  for (const [dir, logs] of groups) {
+    html += `<div class="log-group"><h3>${esc(dir === "." ? "logs" : dir)}</h3>`;
+    for (const l of logs) {
+      const file = l.path.split("/").pop();
+      html += `<button class="log-item${l.path === current ? " active" : ""}" data-path="${esc(l.path)}">
+        <div class="name">${esc(l.title || file)}${l.annotated ? '<span class="badge">annotated</span>' : ""}</div>
+        <div class="sub">${esc(file)}${l.seed !== undefined ? ` · seed ${esc(l.seed)}` : ""}${l.decisions ? ` · ${l.decisions} steps` : ""}</div>
+        ${l.error ? `<div class="err">${esc(l.error)}</div>` : (l.winner ? `<div class="sub">winner: ${esc(l.winner)}</div>` : "")}
+      </button>`;
+    }
+    html += "</div>";
+  }
+  $("log-list").innerHTML = html;
+}
+
+// ------------------------------------------------------------------ one log
+async function openLog(path, step = 0) {
+  stopPlay();
+  $("board").innerHTML = `<p class="muted">Loading ${esc(path)}…</p>`;
+  let data;
+  try {
+    const res = await fetch(`/api/logs/${path.split("/").map(encodeURIComponent).join("/")}`);
+    data = await res.json();
+    if (!res.ok) throw new Error(data.detail || res.statusText);
+  } catch (e) {
+    $("board").innerHTML = `<div class="error-box">Could not open ${esc(path)}: ${esc(e.message || e)}</div>`;
+    return;
+  }
+  if (data.stylesheet) {
+    let link = document.querySelector("link[data-game-css]");
+    if (!link) {
+      link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.dataset.gameCss = "";
+      document.head.appendChild(link);
+    }
+    if (link.getAttribute("href") !== data.stylesheet) link.href = data.stylesheet;
+  }
+  if (!rendererCache.has(data.renderer)) rendererCache.set(data.renderer, await import(data.renderer));
+  ui.renderer = rendererCache.get(data.renderer);
+  ui.data = data;
+  const m = data.meta || {};
+  $("log-meta").innerHTML = `<b>${esc(data.game_title)}</b> · ${esc(m.title || path)}`
+    + (m.seed !== undefined ? ` · seed ${esc(m.seed)}` : "")
+    + (m.winner ? ` · winner <b>${esc(m.winner)}</b>` : "");
+  $("controls").hidden = false;
+  $("lower").hidden = false;
+  $("scrubber").max = data.views.length - 1;
+  $("markers").innerHTML = data.views
+    .map((v, i) => (v.marker ? `<button data-step="${i}">${esc(v.marker)}</button>` : ""))
+    .join("");
+  renderFinal();
+  renderList();
+  go(Math.min(Math.max(step, 0), data.views.length - 1));
+}
+
+function go(step) {
+  if (!ui.data) return;
+  const n = ui.data.views.length;
+  ui.step = Math.min(Math.max(step, 0), n - 1);
+  const view = ui.data.views[ui.step];
+  try {
+    ui.renderer.render($("board"), view, ui.data.context || {});
+  } catch (e) {
+    console.error(e);
+    $("board").innerHTML = `<div class="error-box">Renderer error: ${esc(e.message || e)}</div>`;
+  }
+  $("scrubber").value = ui.step;
+  $("step-counter").innerHTML = `Step <b>${ui.step}</b> / ${n - 1}`;
+  $("step-title").textContent = view.title || "";
+  // the marker at or before the current step is "active"
+  let active = -1;
+  ui.data.views.forEach((v, i) => { if (v.marker && i <= ui.step) active = i; });
+  for (const b of $("markers").querySelectorAll("button")) {
+    b.classList.toggle("active", Number(b.dataset.step) === active);
+  }
+  const ev = view.events || [];
+  $("events").innerHTML = ev.length ? ev.map((e) => `<li>${esc(e)}</li>`).join("")
+    : `<li class="muted">Nothing yet.</li>`;
+  renderAnnotations();
+  document.querySelector(".final-wrap")?.classList.toggle("at-end", ui.step === n - 1);
+  history.replaceState(null, "", `#log=${encodeURIComponent(ui.data.path)}&step=${ui.step}`);
+}
+
+function renderAnnotations() {
+  const rows = ui.data.annotations?.[String(ui.step)];
+  const el = $("annotations");
+  if (!rows || !rows.length) {
+    const any = ui.data.annotations && Object.keys(ui.data.annotations).length;
+    el.innerHTML = `<p class="muted">${any ? "No annotations for this decision." : "This log has no annotations (bots that report move probabilities add them)."}</p>`;
+    return;
+  }
+  const K = ui.showAllMoves ? Infinity : 5;
+  let html = "";
+  for (const r of rows) {
+    let value = "";
+    if (typeof r.value === "number") {
+      const v = Math.max(-1, Math.min(1, r.value));
+      const left = v < 0 ? 50 + v * 50 : 50;
+      const width = Math.abs(v) * 50;
+      const col = v >= 0 ? "var(--good)" : "var(--bad)";
+      value = `<span class="ann-value">value ${r.value >= 0 ? "+" : ""}${r.value.toFixed(2)}
+        <span class="vbar"><span style="left:${left}%;width:${width}%;background:${col}"></span></span></span>`;
+    }
+    html += `<div class="ann-player"><div class="ann-head"><span>${esc(r.player)}</span>${value}</div>`;
+    const moves = r.moves || [];
+    for (const mv of moves.slice(0, K)) {
+      html += `<div class="move${mv.chosen ? " chosen" : ""}" title="${esc(mv.label)}">
+        <span class="lbl">${mv.chosen ? "✓ " : ""}${esc(mv.label)}</span>
+        <span class="bar"><span style="width:${(mv.p * 100).toFixed(1)}%"></span></span>
+        <span class="pct">${(mv.p * 100).toFixed(1)}%</span></div>`;
+    }
+    const chosenHidden = moves.slice(K).find((m) => m.chosen);
+    if (chosenHidden) {
+      html += `<div class="move chosen"><span class="lbl">✓ ${esc(chosenHidden.label)}</span>
+        <span class="bar"><span style="width:${(chosenHidden.p * 100).toFixed(1)}%"></span></span>
+        <span class="pct">${(chosenHidden.p * 100).toFixed(1)}%</span></div>`;
+    }
+    html += "</div>";
+  }
+  const longest = Math.max(...rows.map((r) => (r.moves || []).length));
+  if (longest > 5) {
+    html += `<button class="link-btn" id="toggle-moves">${ui.showAllMoves ? "Show top 5" : `Show all moves (${longest})`}</button>`;
+  }
+  el.innerHTML = html;
+}
+
+function renderFinal() {
+  const f = ui.data.final;
+  if (!f || !f.rows?.length) {
+    $("final").innerHTML = `<p class="muted">No final scores in this log.</p>`;
+    return;
+  }
+  const winner = f.placing?.[0];
+  const head = f.players.map((p, i) => `<th class="${i === winner ? "winner" : ""}">${esc(p)}${i === winner ? " 🏆" : ""}</th>`).join("");
+  const body = f.rows.map((r) => `<tr class="${r.total ? "total" : ""}"><td>${esc(r.label)}</td>`
+    + r.values.map((v, i) => `<td class="${r.total && i === winner ? "winner" : ""}">${esc(v)}</td>`).join("") + "</tr>").join("");
+  const order = f.placing?.length ? `<div class="final-note">Placing: ${f.placing.map((i) => esc(f.players[i].split(" ")[0])).join(" › ")}</div>` : "";
+  $("final").innerHTML = `<div class="final-wrap"><table class="final"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table>${order}</div>`;
+}
+
+// ------------------------------------------------------------------ playback
+function startPlay() {
+  if (!ui.data) return;
+  if (ui.step >= ui.data.views.length - 1) go(0);
+  $("btn-play").textContent = "❚❚";
+  const tick = () => {
+    if (ui.step >= ui.data.views.length - 1) { stopPlay(); return; }
+    go(ui.step + 1);
+    ui.timer = setTimeout(tick, Number($("speed").value));
+  };
+  ui.timer = setTimeout(tick, Number($("speed").value));
+}
+function stopPlay() {
+  if (ui.timer) clearTimeout(ui.timer);
+  ui.timer = null;
+  $("btn-play").textContent = "▶";
+}
+const togglePlay = () => (ui.timer ? stopPlay() : startPlay());
+
+// ------------------------------------------------------------------ wiring
+$("log-list").addEventListener("click", (e) => {
+  const b = e.target.closest(".log-item");
+  if (b) openLog(b.dataset.path);
+});
+$("log-filter").addEventListener("input", renderList);
+$("toggle-sidebar").addEventListener("click", () => $("sidebar").classList.toggle("hidden"));
+$("btn-first").addEventListener("click", () => { stopPlay(); go(0); });
+$("btn-prev").addEventListener("click", () => { stopPlay(); go(ui.step - 1); });
+$("btn-next").addEventListener("click", () => { stopPlay(); go(ui.step + 1); });
+$("btn-last").addEventListener("click", () => { stopPlay(); go(Infinity); });
+$("btn-play").addEventListener("click", togglePlay);
+$("scrubber").addEventListener("input", (e) => { stopPlay(); go(Number(e.target.value)); });
+$("markers").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b) { stopPlay(); go(Number(b.dataset.step)); }
+});
+$("annotations").addEventListener("click", (e) => {
+  if (e.target.id === "toggle-moves") { ui.showAllMoves = !ui.showAllMoves; renderAnnotations(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (!ui.data || e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === "INPUT" && document.activeElement.type !== "range") return;
+  if (tag === "SELECT" || tag === "TEXTAREA") return;
+  const keys = {
+    ArrowLeft: () => go(ui.step - 1), ArrowRight: () => go(ui.step + 1),
+    Home: () => go(0), End: () => go(Infinity), " ": togglePlay,
+  };
+  if (keys[e.key]) {
+    e.preventDefault();
+    if (e.key !== " ") stopPlay();
+    keys[e.key]();
+  }
+});
+
+function fromHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  return { log: h.get("log"), step: Number(h.get("step") || 0) };
+}
+
+// Follow hand-edited or pasted deep links. Our own replaceState calls don't fire hashchange.
+window.addEventListener("hashchange", () => {
+  const h = fromHash();
+  if (!h.log) return;
+  if (ui.data && ui.data.path === h.log) go(h.step);
+  else openLog(h.log, h.step);
+});
+
+await loadList();
+const initial = fromHash();
+if (initial.log) openLog(initial.log, initial.step);
