@@ -257,6 +257,10 @@ def _worker_main(conn, game: str, env_kwargs: dict | None, n_envs: int) -> None:
                     batch, st = col.collect(*msg[1:])
                     st["torch_loaded"] = float("torch" in sys.modules)
                     conn.send(("ok", (batch, st)))
+                elif cmd == "eval":
+                    from .evaluate import Runner
+                    jobs, nets, greedy, temperature = msg[1:]
+                    conn.send(("ok", Runner(col.envs[0], nets, greedy, temperature).run(jobs)))
                 elif cmd == "info":
                     conn.send(("ok", {"pid": os.getpid(),
                                       "torch_loaded": "torch" in sys.modules}))
@@ -356,6 +360,17 @@ class RolloutPool:
                               for w, ch in enumerate(chunks)])
         batch = {k: np.concatenate([b[k] for b, _ in res]) for k in FIELDS}
         return batch, merge_stats([s for _, s in res])
+
+    def run_eval(self, jobs: list[dict], nets: dict[str, dict], greedy: bool = True,
+                 temperature: float = 1.0) -> list[dict]:
+        """Play evaluation jobs (``evaluate.Runner`` format) on the rollout
+        workers; results in ``id`` order."""
+        if self._local is not None:
+            from .evaluate import Runner
+            return Runner(self._local.envs[0], nets, greedy, temperature).run(jobs)
+        parts = [jobs[w::self.workers] for w in range(self.workers)]
+        res = self._call_all([("eval", part, nets, greedy, temperature) for part in parts])
+        return sorted((r for rs in res for r in rs), key=lambda r: r["id"])
 
     def info(self) -> list[dict]:
         if self._local is not None:

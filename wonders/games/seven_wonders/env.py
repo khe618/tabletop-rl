@@ -194,6 +194,7 @@ class SevenWondersEnv:
 
     name = "seven_wonders"
     scripted_names = tuple(BOTS)
+    eval_opponents = ("military", "greedy")   # the trainer's quick in-training eval
     obs_layout = OBS_LAYOUT
 
     def __init__(self, margin_coef: float = 0.01, margin_clip: float = 20.0,
@@ -258,6 +259,11 @@ class SevenWondersEnv:
         totals = [sc[p].total for p in range(N_PLAYERS)]
         keys = [(totals[p], s.coins[p]) for p in range(N_PLAYERS)]
         return placement_rewards(keys) + margin_rewards(totals, self.margin_coef, self.margin_clip)
+
+    def score_breakdown(self) -> list[dict[str, int]]:
+        """Points per scoring category (``CATEGORIES``) plus ``total``, per seat."""
+        sc = score(self.state)
+        return [sc[p].to_dict() for p in range(N_PLAYERS)]
 
     # ------------------------------------------------------------ tracking
     def _track(self, prev: State, new: State) -> None:

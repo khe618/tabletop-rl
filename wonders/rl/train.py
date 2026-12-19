@@ -6,8 +6,12 @@
 Runs in resumable chunks: after every iteration it appends ``metrics.jsonl``
 and rewrites ``latest.pt`` (model, optimiser, iteration, RNG states, config,
 opponent pool); ``ckpt_XXXX.pt`` (model + config) every ``ckpt_every``
-iterations. ``--minutes`` stops cleanly after the iteration in progress when
-the time is up; ``--resume`` continues exactly where ``latest.pt`` left off.
+iterations. Each ``.pt`` gets a torch-free numpy twin (``latest.npz``,
+``ckpt_XXXX.npz``; ``wonders.rl.agents``) for evaluation. With ``eval_every``
+> 0 a quick greedy eval vs scripted bots runs on the rollout workers and lands
+in the metrics as ``eval_vs_<bot>_first``. ``--minutes`` stops cleanly after
+the iteration in progress when the time is up; ``--resume`` continues exactly
+where ``latest.pt`` left off.
 
 Torch is imported lazily (inside ``Trainer``): spawned rollout workers
 re-import the ``__main__`` module, and they must stay torch-free.
@@ -25,6 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .agents import ckpt_meta, save_npz
 from .env import make_env
 from .opponents import Mix, OpponentPool
 
@@ -67,6 +72,13 @@ class TrainConfig:
     ent_anneal_iters: int = 0
     # bookkeeping
     ckpt_every: int = 50
+    # quick evaluation during training (0 = off): every eval_every iterations,
+    # eval_games greedy games vs (n_players-1) x each eval_vs bot, logged as
+    # eval_vs_<name>_first / _place in metrics.jsonl. eval_vs None: the env's
+    # ``eval_opponents`` if it has one, else every scripted bot.
+    eval_every: int = 0
+    eval_games: int = 150
+    eval_vs: list | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "TrainConfig":
@@ -147,6 +159,12 @@ class Trainer:
         scripted = tuple(cfg.scripted) if cfg.scripted is not None else tuple(env.scripted_names)
         for name in scripted:
             env.scripted(name)   # validate early
+        if cfg.eval_vs is not None:
+            self.eval_vs = list(cfg.eval_vs)
+        else:
+            self.eval_vs = list(getattr(env, "eval_opponents", None) or env.scripted_names)
+        for name in self.eval_vs:
+            env.scripted(name)
         self.mix = Mix(cfg.p_self, cfg.p_frozen, cfg.p_scripted, scripted,
                        cfg.min_opp_seats, cfg.max_opp_seats)
         del env
@@ -200,9 +218,37 @@ class Trainer:
         tmp = self.run_dir / "latest.pt.tmp"
         torch.save(ck, tmp)
         os.replace(tmp, self.run_dir / "latest.pt")
+        # torch-free numpy exports for evaluation workers (wonders.rl.agents)
+        params, meta = self.model.numpy_params(), ckpt_meta(ck)
+        save_npz(self.run_dir / "latest.npz", params, meta)
         if self.cfg.ckpt_every > 0 and self.iteration % self.cfg.ckpt_every == 0:
             light = {k: ck[k] for k in ("model", "net", "config", "iteration", "total_games")}
             torch.save(light, self.run_dir / f"ckpt_{self.iteration:04d}.pt")
+            save_npz(self.run_dir / f"ckpt_{self.iteration:04d}.npz", params, meta)
+
+    # ------------------------------------------------------------ eval
+    def quick_eval(self) -> dict:
+        """Greedy games of the current policy vs (n-1) x each ``eval_vs`` bot on
+        the rollout workers. Fixed deals (comparable across iterations); touches
+        no training RNG, so resume stays exact."""
+        from .evaluate import AGENT, SCRIPTED, make_jobs, make_tables, summarize_table
+        c = self.cfg
+        t = time.perf_counter()
+        tables = make_tables([(n, (SCRIPTED, n)) for n in self.eval_vs], self.spec.n_players,
+                             mixed=False)
+        jobs = make_jobs(tables, c.eval_games, seed=c.seed + 7_000_003)
+        res = self.rollout.run_eval(jobs, {AGENT: self.model.numpy_params()}, greedy=True)
+        out = {}
+        for tb in tables:
+            rs = []
+            for j, r in zip(jobs, res):
+                if j["table"] == tb.name:
+                    rs.append({**r, "subject": j["subject"]})
+            sm = summarize_table(rs, self.spec.n_players)
+            out[f"eval_vs_{tb.name}_first"] = sm["first"]
+            out[f"eval_vs_{tb.name}_place"] = sm["placing"]
+        out["t_eval"] = time.perf_counter() - t
+        return out
 
     # ------------------------------------------------------------ loop
     def _start_workers(self):
@@ -256,6 +302,8 @@ class Trainer:
             m["warning"] = "torch imported in a rollout worker"
         self._last_batch_n = len(batch["act"])
         del batch
+        if c.eval_every > 0 and self.iteration % c.eval_every == 0:
+            m.update(self.quick_eval())
         return m
 
     def run(self, minutes: float | None = None, iters: int | None = None,
@@ -310,6 +358,9 @@ def format_line(m: dict) -> str:
     vs = m.get("vs_scripted") or {}
     if vs:
         parts.append("vs " + " ".join(f"{b}:{_f(v['win'], '.2f')}" for b, v in vs.items()))
+    ev = {k[8:-6]: v for k, v in m.items() if k.startswith("eval_vs_") and k.endswith("_first")}
+    if ev:
+        parts.append("eval 1st " + " ".join(f"{b}:{v:.2f}" for b, v in ev.items()))
     if "rss_learner_mb" in m:
         parts.append(f"rss {m['rss_learner_mb']:.0f}+{sum(m['rss_workers_mb']):.0f}MB")
     return " | ".join(parts)
