@@ -4,6 +4,11 @@ API
 ---
 ``new_game(seed, n_players=3, wonders=None, sides=None) -> State``
 ``legal_actions(state, p) -> list[Action]``  (empty if ``p`` is not to act)
+``priced_actions(state, p) -> list[(Action, Payment)]``  legal actions with the
+    cheapest payment of each (cached on the state; bots use it to avoid
+    re-pricing)
+``payment_choices(state, p, a) -> list[Payment]``  every legal payment of a
+    card action (or, in a ``pay`` decision, of ``p``'s held pick)
 ``step(state, {player: Action}) -> State``   pure: the input is not modified
 ``action_index(a)`` / ``index_action(i, state=None, p=None)`` / ``legal_mask``
 
@@ -12,12 +17,30 @@ Decision model (``state.pending``)
 ``pick``          all players choose simultaneously (turns 1-6 of each Age).
 ``discard_build`` Halikarnassos chooses a discard-pile card to build for free.
 ``seventh``       Babylon (night) plays its leftover turn-6 card.
+``pay``           players whose chosen build / wonder stage (in the ``pick`` or
+                  ``seventh`` just made) can be paid in more than one way pick
+                  the split of coins between their neighbours.
 ``done``          game over.
+
+Payment choice
+--------------
+Picks are simultaneous. If, after a ``pick`` (or ``seventh``) step, some
+acting players chose a build or wonder stage with more than one legal payment
+(``payment_choices``; see payment.py for which splits are legal), ``step``
+does not resolve the turn: it stores every acting player's pick in
+``state.held`` (hidden; each player may look only at their own) and sets
+``pending = pay`` for those players. Their ``pay`` actions are
+``Action("pay", (coins_to_left, coins_to_right))``. The next ``step`` resolves
+the turn exactly as below, using the chosen splits (and the only option for
+everyone else). Free builds (chain, Olympia ``build_free``, Halikarnassos
+``discard_build``), discards and builds with a single payment option never
+get a ``pay`` decision.
 
 Order of resolution of a ``pick`` (or ``seventh``) step
 ------------------------------------------------------
 1. Every action is validated and its payment computed against the
-   start-of-turn state (start-of-turn coins and cities).
+   start-of-turn state (start-of-turn coins and cities); if some payment is
+   ambiguous the ``pay`` decision comes first (see above).
 2. All acting players pay (bank and neighbours' shares are deducted) and place
    their card: city, under the wonder, or the discard pile.
 3. Coins are credited: trade income to neighbours, +3 per discard, then the
@@ -36,10 +59,17 @@ Action encoding
 ---------------
 Flat index = ``kind_index * N_NAMES + name_index`` with kinds in ``KINDS`` order
 (build, build_free, wonder, discard) and ``CARD_NAMES`` = all distinct card
-names sorted alphabetically (77 names in the base game, so ``ACTION_SIZE`` =
-308). Cards with the same name (Age I/II Glassworks, Press, Loom) share an
-index; they have identical effects, and the only place both can be offered at
-once is the discard pile, where ``discard_build_options`` keeps one per name.
+names sorted alphabetically (77 names in the base game, so card actions use
+indices 0..307). Cards with the same name (Age I/II Glassworks, Press, Loom)
+share an index; they have identical effects, and the only place both can be
+offered at once is the discard pile, where ``discard_build_options`` keeps one
+per name.
+
+Pay actions follow: ``PAY_BASE + left * PAY_K + right`` with ``PAY_BASE`` = 308
+and ``PAY_K`` = ``MAX_SIDE_PAY + 1`` = 15, where ``MAX_SIDE_PAY`` (14) is twice
+the largest number of resource units in any cost in the data (7): no split can
+send more than that to one neighbour (payment.py asserts it). So
+``ACTION_SIZE`` = 308 + 15 * 15 = 533.
 """
 
 from __future__ import annotations
@@ -51,15 +81,18 @@ from typing import Mapping, Sequence
 import numpy as np
 
 from .cards import AGES, Card, build_decks, load_cards, load_wonders
-from .payment import FREE, Payment, build_cost, stage_cost
+from .payment import (
+    FREE, MAX_SIDE_PAY, Payment, build_cost, build_options, stage_cost, stage_options,
+)
 from .powers import discard_build_options, free_build_applies, has_power
 from .scoring import placing, ranks, score  # re-exported
 from .state import (
-    CARDS, KINDS, MILITARY_LOSS, MILITARY_WIN, Action, Pending, State,
+    CARDS, KINDS, MILITARY_LOSS, MILITARY_WIN, PAY, Action, Pending, State, norm_action,
 )
 
 __all__ = [
-    "Action", "State", "Pending", "new_game", "legal_actions", "step",
+    "Action", "State", "Pending", "new_game", "legal_actions", "priced_actions",
+    "payment_choices", "held_action", "step", "PAY", "PAY_BASE", "PAY_K",
     "action_index", "index_action", "legal_mask", "ACTION_SIZE", "CARD_NAMES",
     "score", "placing", "ranks", "all_game_cards", "production", "shields",
     "science_counts", "stages_built",
@@ -73,7 +106,9 @@ DISCARD_COINS = 3
 CARD_NAMES: tuple[str, ...] = tuple(sorted({c.name for c in load_cards()}))
 NAME_INDEX = {n: i for i, n in enumerate(CARD_NAMES)}
 N_NAMES = len(CARD_NAMES)
-ACTION_SIZE = len(KINDS) * N_NAMES
+PAY_BASE = len(KINDS) * N_NAMES
+PAY_K = MAX_SIDE_PAY + 1
+ACTION_SIZE = PAY_BASE + PAY_K * PAY_K
 KIND_INDEX = {k: i for i, k in enumerate(KINDS)}
 _CANONICAL_ID = {}
 for _c in load_cards():
@@ -139,45 +174,80 @@ def _deal(state: State) -> None:
 # --------------------------------------------------------------------------- #
 # Legality
 # --------------------------------------------------------------------------- #
-def _payment(state: State, p: int, a: Action) -> Payment | None:
-    """Payment for action ``a`` by seat ``p`` if it is legal now, else None."""
-    kind = state.pending.kind
-    if p not in state.pending.players:
-        return None
-    card = CARDS.get(a.card_id)
+def _card_options(state: State, p: int, a: Action, kind: str) -> list[Payment]:
+    """Every legal payment for card action ``a`` by seat ``p`` in a decision
+    of ``kind`` (judged on ``state`` as the start of the turn); empty if the
+    action is illegal."""
+    card = CARDS.get(a.card_id) if isinstance(a.card_id, str) else None
     if card is None:
-        return None
+        return []
     if kind == "discard_build":
         if a.kind != "build" or a.card_id not in discard_build_options(state, p):
-            return None
-        return FREE
+            return []
+        return [FREE]
     if kind not in ("pick", "seventh") or a.card_id not in state.hands[p]:
-        return None
+        return []
     if a.kind == "discard":
-        return FREE
+        return [FREE]
     if a.kind == "build":
-        return build_cost(state, p, card)
+        return build_options(state, p, card)
     if a.kind == "wonder":
-        return stage_cost(state, p)
+        return stage_options(state, p)
     if a.kind == "build_free":
         if card.name in state.info(p).names or not free_build_applies(state, p, card, kind):
-            return None
+            return []
         normal = build_cost(state, p, card)
         if normal is not None and normal.total == 0:
-            return None  # identical to a normal build; not offered
-        return FREE
-    return None
+            return []  # identical to a normal build; not offered
+        return [FREE]
+    return []
 
 
-def legal_actions(state: State, p: int) -> list[Action]:
+def held_action(state: State, p: int) -> Action | None:
+    """Seat ``p``'s own pick waiting for its ``pay`` decision (None if none).
+    Only ``p`` may look at it."""
+    if not state.held or state.held[p] is None:
+        return None
+    return Action(*state.held[p])
+
+
+def payment_choices(state: State, p: int, a: Action | None = None) -> list[Payment]:
+    """Every legal payment for seat ``p``: of card action ``a`` in the current
+    decision, or (in a ``pay`` decision, ``a`` omitted) of ``p``'s held pick.
+    Empty if ``p`` is not to act or the action is illegal."""
+    if p not in state.pending.players:
+        return []
+    if state.pending.kind == PAY:
+        h = held_action(state, p)
+        return [] if h is None else _card_options(state, p, h, state.held_kind)
+    if a is None:
+        return []
+    return _card_options(state, p, norm_action(a), state.pending.kind)
+
+
+def priced_actions(state: State, p: int) -> list[tuple[Action, Payment]]:
+    """Legal actions of seat ``p``, each with its cheapest payment (``FREE`` for
+    discards and free builds; the payment itself for ``pay`` actions). Cached
+    on the state; do not mutate the result."""
+    key = ("priced", p)
+    out = state._cache.get(key)
+    if out is None:
+        out = _priced(state, p)
+        state._cache[key] = out
+    return out
+
+
+def _priced(state: State, p: int) -> list[tuple[Action, Payment]]:
     kind = state.pending.kind
     if p not in state.pending.players:
         return []
+    if kind == PAY:
+        return [(Action(PAY, (o.left, o.right)), o) for o in payment_choices(state, p)]
     if kind == "discard_build":
-        return [Action("build", cid) for cid in discard_build_options(state, p)]
-    out: list[Action] = []
+        return [(Action("build", cid), FREE) for cid in discard_build_options(state, p)]
+    out: list[tuple[Action, Payment]] = []
     seen: set[str] = set()
-    stage_ok = stage_cost(state, p) is not None
+    sc = stage_cost(state, p)
     names = state.info(p).names
     for cid in state.hands[p]:
         card = CARDS[cid]
@@ -186,20 +256,34 @@ def legal_actions(state: State, p: int) -> list[Action]:
         seen.add(card.name)
         bc = None if card.name in names else build_cost(state, p, card)
         if bc is not None:
-            out.append(Action("build", cid))
+            out.append((Action("build", cid), bc))
         if (card.name not in names and (bc is None or bc.total > 0)
                 and free_build_applies(state, p, card, kind)):
-            out.append(Action("build_free", cid))
-        if stage_ok:
-            out.append(Action("wonder", cid))
-        out.append(Action("discard", cid))
+            out.append((Action("build_free", cid), FREE))
+        if sc is not None:
+            out.append((Action("wonder", cid), sc))
+        out.append((Action("discard", cid), FREE))
     return out
+
+
+def legal_actions(state: State, p: int) -> list[Action]:
+    key = ("legal", p)
+    out = state._cache.get(key)
+    if out is None:
+        out = [a for a, _ in priced_actions(state, p)]
+        state._cache[key] = out
+    return list(out)
 
 
 # --------------------------------------------------------------------------- #
 # Action encoding
 # --------------------------------------------------------------------------- #
 def action_index(a: Action) -> int:
+    if a.kind == PAY:
+        left, right = a.card_id
+        if not (0 <= left < PAY_K and 0 <= right < PAY_K):
+            raise ValueError(f"pay split {a.card_id} outside the encoding (max {PAY_K - 1} per side)")
+        return PAY_BASE + left * PAY_K + right
     return KIND_INDEX[a.kind] * N_NAMES + NAME_INDEX[CARDS[a.card_id].name]
 
 
@@ -209,6 +293,11 @@ def index_action(i: int, state: State | None = None, p: int | None = None) -> Ac
     with that index (ValueError if none)."""
     if not 0 <= i < ACTION_SIZE:
         raise ValueError(f"action index {i} out of range 0..{ACTION_SIZE - 1}")
+    if i >= PAY_BASE:
+        a = Action(PAY, divmod(i - PAY_BASE, PAY_K))
+        if state is None or a in legal_actions(state, p):
+            return a
+        raise ValueError(f"index {i} (pay {a.card_id}) is not legal for player {p}")
     kind = KINDS[i // N_NAMES]
     name = CARD_NAMES[i % N_NAMES]
     if state is None:
@@ -221,7 +310,7 @@ def index_action(i: int, state: State | None = None, p: int | None = None) -> Ac
 
 def legal_mask(state: State, p: int) -> np.ndarray:
     m = np.zeros(ACTION_SIZE, dtype=bool)
-    for a in legal_actions(state, p):
+    for a, _ in priced_actions(state, p):
         m[action_index(a)] = True
     return m
 
@@ -236,29 +325,68 @@ def step(state: State, actions: Mapping[int, Action]) -> State:
         raise ValueError("game is over")
     if set(actions) != set(pend.players):
         raise ValueError(f"expected actions for players {pend.players}, got {sorted(actions)}")
-    pays: dict[int, Payment] = {}
+    acts = {p: norm_action(actions[p]) for p in pend.players}
+    if pend.kind == PAY:
+        return _step_pay(state, acts)
+
+    opts: dict[int, list[Payment]] = {}
     for p in pend.players:
-        a = actions[p]
-        if not isinstance(a, Action):
-            a = Action(*a)
-        pay = _payment(state, p, a)
-        if pay is None:
+        a = acts[p]
+        o = _card_options(state, p, a, pend.kind) if a.kind != PAY else []
+        if not o:
             raise ValueError(f"illegal action {a} for player {p} ({pend.kind}, age {state.age} turn {state.turn})")
-        pays[p] = pay
+        opts[p] = o
 
     s = state.copy()
     s.decisions += 1
     s.last = []
-    acts = {p: (actions[p] if isinstance(actions[p], Action) else Action(*actions[p])) for p in pend.players}
     if pend.kind == "discard_build":
         _resolve_discard_build(s, acts)
-    else:
-        _resolve_turn(s, acts, pays)
+        _advance(s)
+        return s
+    payers = [p for p in pend.players if len(opts[p]) > 1]
+    if payers:
+        s.held = [None] * s.n_players
+        for p, a in acts.items():
+            s.held[p] = [a.kind, a.card_id]
+        s.held_kind = pend.kind
+        s.pending = Pending(PAY, payers)
+        # cities are unchanged: keep the per-seat PlayerInfo (int keys) cached
+        s._cache.update((k, v) for k, v in state._cache.items() if isinstance(k, int))
+        return s
+    _resolve_turn(s, acts, {p: o[0] for p, o in opts.items()}, pend.kind)
     _advance(s)
     return s
 
 
-def _resolve_turn(s: State, acts: dict[int, Action], pays: dict[int, Payment]) -> None:
+def _step_pay(state: State, acts: dict[int, Action]) -> State:
+    kind = state.held_kind
+    held = {p: Action(*h) for p, h in enumerate(state.held) if h is not None}
+    pays: dict[int, Payment] = {}
+    for p, a in held.items():
+        opts = _card_options(state, p, a, kind)
+        if p in acts:
+            c = acts[p]
+            chosen = [o for o in opts if c.kind == PAY and (o.left, o.right) == c.card_id]
+            if not chosen:
+                raise ValueError(f"illegal payment {c} for player {p} (options "
+                                 f"{[(o.left, o.right) for o in opts]})")
+            pays[p] = chosen[0]
+        else:
+            pays[p] = opts[0]
+    s = state.copy()
+    s.decisions += 1
+    s.last = []
+    s.held = []
+    s.held_kind = ""
+    s.pending = Pending(kind, sorted(held))
+    _resolve_turn(s, held, pays, kind)
+    _advance(s)
+    return s
+
+
+def _resolve_turn(s: State, acts: dict[int, Action], pays: dict[int, Payment],
+                  kind: str) -> None:
     n = s.n_players
     gain = [0] * n
     built: list[tuple[int, list]] = []   # (player, effects) for immediate effects
@@ -293,7 +421,7 @@ def _resolve_turn(s: State, acts: dict[int, Action], pays: dict[int, Payment]) -
     for e in s.last:
         e["gain"] = gain[e["player"]]
 
-    if s.pending.kind == "pick" and s.turn == TURNS_PER_AGE:
+    if kind == "pick" and s.turn == TURNS_PER_AGE:
         for p in range(n):
             if not s.hands[p]:
                 continue

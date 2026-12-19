@@ -20,6 +20,7 @@ from helpers import all_discard, random_play, scenario
 # ------------------------------------------------------------ random games
 def test_1000_random_games_conserve_cards_and_coins():
     expected = all_game_cards(3)
+    kinds = Counter()
     for seed in range(1000):
         rng = random.Random(seed)
         s = new_game(seed)
@@ -28,11 +29,12 @@ def test_1000_random_games_conserve_cards_and_coins():
         while not s.is_terminal:
             assert Counter(s.all_cards()) == expected
             assert min(s.coins) >= 0
-            for p in s.pending.players:
-                if s.pending.kind == "pick":
+            if s.pending.kind == "pick":
+                for p in s.pending.players:
                     picks[(s.age, p)] += 1
-                else:
-                    extras += 1
+            else:
+                extras += 1
+                kinds[s.pending.kind] += 1
             acts = {p: rng.choice(legal_actions(s, p)) for p in s.pending.players}
             s = step(s, acts)
         assert Counter(s.all_cards()) == expected
@@ -42,6 +44,7 @@ def test_1000_random_games_conserve_cards_and_coins():
         assert all(not d for d in s.decks)
         assert s.decisions == 18 + extras
         assert len(score(s)) == 3
+    assert kinds["pay"] > 100   # random play reaches the payment choice often
 
 
 def test_build_heavy_random_games_conserve_cards():
@@ -226,7 +229,7 @@ def test_immediate_coins_from_card_and_stage():
 
 # ------------------------------------------------------------ action encoding
 def test_action_encoding_round_trip_and_mask():
-    assert len(CARD_NAMES) == 77 and ACTION_SIZE == 4 * 77
+    assert len(CARD_NAMES) == 77 and ACTION_SIZE == 4 * 77 + 15 * 15
     for i in range(ACTION_SIZE):
         assert action_index(index_action(i)) == i
     rec = []

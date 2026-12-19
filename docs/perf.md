@@ -6,7 +6,7 @@ Measured 2026-12-19. Feeds the phase-3 "stay in Python or port to Rust" decision
 **Software:** CPython 3.12.2 on Windows 11, no JIT, no numba.
 All numbers are **one core, one process**, full 3-player games (setup → final score), median of 3 runs.
 
-## Throughput
+## Throughput (original measurement, before the payment choice — current numbers in the next section)
 
 | Workload | games/s | ms/game |
 | --- | ---: | ---: |
@@ -23,7 +23,53 @@ expect **~100–130 games/s per core for the engine alone** before any network i
 or ~1,500–2,000 games/s across 16 worker processes. That is ~5–7 M games/hour of pure
 simulation: enough for phase 3 to start in Python, as the spec planned.
 
-## Where the time goes (cProfile, 300 games of 3 × greedy)
+## After the payment choice (2026-12-19)
+
+The engine now offers a `pay` decision whenever a chosen build or wonder stage can be paid in
+more than one way. See spec §4 and `payment.payment_options`. That adds steps:
+3 × greedy games average **7.7 pay decisions per game**, about 1 in 3 decisions.
+Same machine and scripts (`scripts/perf.py` for the two random rows, `run_game` with
+`record=False` for greedy), single core, cold caches.
+"After" is the median of 5 runs. "Before" is one run of the old engine the same day.
+This machine is noisy: runs of the same code vary by ±15 %.
+
+| Workload | before games/s | after games/s | after ms/game |
+| --- | ---: | ---: | ---: |
+| Engine, uniform random play | ~450 | ~350 | 2.9 |
+| Engine, build-heavy random play | ~110 | ~105 | 9.6 |
+| 3 × GreedyBot | ~240 | ~205 | 4.9 |
+| GreedyBot + 2 × RandomBot (`wonders.sim`, 600 games) | — | ~330 | 3.0 |
+
+What changed in the hot path:
+
+- **`priced_actions(state, p)`** returns each legal action with its cheapest payment.
+  It is cached on the state, as is `legal_actions`, so GreedyBot no longer prices
+  every card a second time. This was cheap win 1 below.
+- **Cheap front for payment** (cheap win 3): if own fixed production covers the cost, no
+  solver key is built at all.
+- **Two-level memo** for `_solve` and the new `_options` enumerator. The first level is keyed
+  on the exact production signatures, which are cheap to hash and hit most of the time. On
+  a miss, the input is canonicalised before the second level: own fixed production is
+  subtracted, producers are cut to the resources still missing, and neighbours' fixed
+  counts are capped. So equivalent cities share the solver's work.
+- A `pay` step keeps the per-seat `PlayerInfo` cache, because cities have not changed yet.
+
+The remaining slowdown comes from the extra decisions themselves. Each one is a `step` +
+`legal_actions` + a bot call. There is also the `payment_options` call `step` makes for each
+build, to decide whether a `pay` decision is needed. Profile of 300 × 3-greedy games:
+`legal_actions` ~47 % (of which `cheapest_payment` ~33 %, `_solver_key` ~15 %),
+`GreedyBot.act` ~30 %, `step` ~20 % (`_step_pay` ~5 %), `PlayerInfo.compute` ~12 %,
+`payment_options` ~7 %.
+
+Pay options in 300 3 × greedy games:
+
+- **Legal build/wonder actions** in pick/seventh decisions: 80 % have one payment,
+  18 % have 2, 1.7 % have 3, 0.3 % have 4, and a handful have 5–9.
+- **The 2,322 pay decisions:** 87 % have 2 options, 11 % have 3, 2 % have 4, and 3 have
+  5–9. In 2,016 of them (87 %), two options tie on the minimum total, so the choice is only
+  *which neighbour* gets the coins.
+
+## Where the time goes before the payment choice (cProfile, 300 games of 3 × greedy)
 
 | Function | share of wall time | notes |
 | --- | ---: | --- |
@@ -35,13 +81,13 @@ simulation: enough for phase 3 to start in Python, as the spec planned.
 
 (Shares overlap because they are cumulative.)
 
-## Cheap wins if we need them (not done)
+## Cheap wins if we need them (1 and 3 done 2026-12-19, see above)
 
-1. **Return payments from `legal_actions`** (or cache them on the state per seat). Bots and
+1. *(done)* **Return payments from `legal_actions`** (or cache them on the state per seat). Bots and
    the RL action mask both price every card twice today. Likely ~20–25 % on greedy games.
 2. **Incremental `PlayerInfo`.** A step changes one card per city; updating the counts
    instead of recomputing the whole city would cut most of `compute`.
-3. **A cheaper `cheapest_payment` front.** Skip the solver call when own fixed production
+3. *(done)* **A cheaper `cheapest_payment` front.** Skip the solver call when own fixed production
    covers the cost (the common case), before building the memo key.
 4. Only then consider the Rust port (spec §7). The rules test suite plus
    `tests/test_log.py` replays would check that the port behaves the same.

@@ -33,17 +33,37 @@ RES_INDEX = {r: i for i, r in enumerate(RESOURCES)}
 N_RES = len(RESOURCES)
 COMMON_IDX = frozenset(range(4))  # wood, stone, clay, ore
 
-KINDS = ("build", "build_free", "wonder", "discard")
-DECISION_KINDS = ("pick", "discard_build", "seventh", "done")
+KINDS = ("build", "build_free", "wonder", "discard")   # card actions
+PAY = "pay"   # payment choice; Action("pay", (coins_to_left, coins_to_right))
+DECISION_KINDS = ("pick", "discard_build", "seventh", "pay", "done")
 MILITARY_WIN = {1: 1, 2: 3, 3: 5}
 MILITARY_LOSS = -1
 
 
 class Action(NamedTuple):
     """A single player's action. ``card_id`` is the card used (the card built,
-    tucked under the wonder, or discarded)."""
+    tucked under the wonder, or discarded).
+
+    For a ``pay`` decision the second field is instead the chosen split
+    ``(coins_to_left, coins_to_right)`` (a tuple of two ints); see ``split``.
+    """
     kind: str
-    card_id: str
+    card_id: Any
+
+    @property
+    def split(self) -> tuple[int, int]:
+        """The (left, right) coins of a ``pay`` action."""
+        return self.card_id
+
+
+def norm_action(a: Any) -> Action:
+    """Coerce ``a`` (an Action, or a (kind, x) pair from JSON) to an Action;
+    a pay split given as a list becomes a tuple of ints."""
+    if not isinstance(a, Action):
+        a = Action(*a)
+    if a.kind == PAY and not isinstance(a.card_id, tuple):
+        a = Action(PAY, (int(a.card_id[0]), int(a.card_id[1])))
+    return a
 
 
 @dataclass(slots=True)
@@ -53,7 +73,11 @@ class Pending:
     ``pick``: every player chooses simultaneously from their hand.
     ``discard_build``: Halikarnassos builds a card from the discard pile (free).
     ``seventh``: Babylon (night) plays the card that would be discarded at the
-    end of the Age. ``done``: the game is over (``players`` is empty).
+    end of the Age. ``pay``: players whose build / wonder-stage choice (in the
+    preceding ``pick`` or ``seventh``) can be paid for in more than one way
+    choose how many coins go to each neighbour; their picks are held in
+    ``State.held`` until then and the turn resolves after this decision.
+    ``done``: the game is over (``players`` is empty).
     """
     kind: str
     players: list[int]
@@ -86,6 +110,11 @@ class State:
     pending: Pending
     hal_queue: list[int] = field(default_factory=list)      # players owed a discard_build
     seventh_queue: list[int] = field(default_factory=list)  # players owed a seventh-card turn
+    # picks waiting for a ``pay`` decision: [kind, card_id] per seat (None if the
+    # seat did not act) and the decision kind they were made in. HIDDEN: a
+    # player may only look at their own entry.
+    held: list = field(default_factory=list)
+    held_kind: str = ""
     decisions: int = 0           # number of step() calls so far
     last: list[dict] = field(default_factory=list)  # what happened in the last step (for UI/logs)
     _cache: dict = field(default_factory=dict, repr=False, compare=False)
@@ -118,6 +147,8 @@ class State:
             removed=list(self.removed),
             pending=Pending(self.pending.kind, list(self.pending.players)),
             hal_queue=list(self.hal_queue), seventh_queue=list(self.seventh_queue),
+            held=[None if h is None else list(h) for h in self.held],
+            held_kind=self.held_kind,
             decisions=self.decisions,
             last=[dict(e) for e in self.last],
         )
@@ -139,6 +170,8 @@ class State:
             "removed": list(self.removed),
             "pending": {"kind": self.pending.kind, "players": list(self.pending.players)},
             "hal_queue": list(self.hal_queue), "seventh_queue": list(self.seventh_queue),
+            "held": [None if h is None else list(h) for h in self.held],
+            "held_kind": self.held_kind,
             "decisions": self.decisions,
             "last": [dict(e) for e in self.last],
         }

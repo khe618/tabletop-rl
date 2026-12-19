@@ -48,10 +48,10 @@ Produce `cards.json` and `wonders.json`, plus a loader `wonders/engine/cards.py`
 
 - `new_game(seed, n_players=3, wonders=None, sides=None) -> State`: deal wonders and sides randomly from the seed (or fixed), give 3 coins each, build the decks per spec, deal 7 cards.
 - The state is a plain-data object (dataclasses) that can be deep-copied and serialised to JSON.
-- **Decision model:** `state.pending` lists which players must act and the decision kind: `pick` (all players simultaneously), `discard_build` (Halicarnassus), or `seventh` (Babylon night).
+- **Decision model:** `state.pending` lists which players must act and the decision kind: `pick` (all players simultaneously), `discard_build` (Halicarnassus), `seventh` (Babylon night), or `pay` (added 2026-12-19). `pay` follows a `pick`/`seventh` when a player's chosen build or stage has more than one legal payment. Their picks are held hidden in `state.held` until all payers choose `Action("pay", (left, right))`.
 - `legal_actions(state, p) -> list[Action]`.
 - `step(state, actions: dict[player, Action]) -> State` (pure, returns a new state).
-- **Action** = `(kind, card_id)`, with kind ∈ {`build`, `build_free` (uses an Olympia free-build power), `wonder`, `discard`}. A flat index encoding exists: `action_index(a)` / `index_action(i)` over (kinds × distinct card names), plus `legal_mask(state, p)`.
+- **Action** = `(kind, card_id)`, with kind ∈ {`build`, `build_free` (uses an Olympia free-build power), `wonder`, `discard`}, or `("pay", (left, right))`. A flat index encoding exists: `action_index(a)` / `index_action(i)` over (kinds × distinct card names), then pay splits at `PAY_BASE + left*PAY_K + right` (PAY_K = 15), plus `legal_mask(state, p)`. `priced_actions(state, p)` returns the legal actions with their cheapest payment, cached on the state.
 - **Turn resolution** follows the rulebook:
   - Payments use coins held at the *start* of the turn.
   - Trade income is credited after everyone has acted.
@@ -76,6 +76,7 @@ Produce `cards.json` and `wonders.json`, plus a loader `wonders/engine/cards.py`
   3. Prices: 2 coins each, or 1 with the matching discount in that direction.
   4. Minimise total coins. Ties go to the left neighbour.
   5. Return None if unaffordable.
+- `payment_options(state, p, cost) -> list[Payment]` (added 2026-12-19, owner decision): every distinct legal (left, right) split, cheapest first. Own production is used as fully as possible, and only the missing units are bought. Different assignments of own "one of" producers may leave different units missing. Non-minimal splits are included, and so is the coin budget check. `cheapest_payment` is its first element. Legality is unchanged: an action is legal when at least one option exists. The choice between options is the `pay` decision (Task 2).
 - **Free builds:** a chain match (`chain_in` ∩ the player's `chain_out`) costs nothing. Coin-only costs are paid to the bank.
 - `build` legality: not a duplicate, and (free via chain, or payable). `wonder`: the next stage exists and its cost is payable. `discard`: always legal.
 - `build_free` legality: an Olympia power is available and unused (first of each colour / first of age / last of age).
@@ -112,7 +113,7 @@ Produce `cards.json` and `wonders.json`, plus a loader `wonders/engine/cards.py`
 
 ## Task 7 — Game log format (`wonders/engine/log.py`)
 
-`GameLog = {version, seed, wonders, sides, actions: [per decision: {player: Action}], snapshots?: [...], final_scores, annotations?: {decision_index: {player: {probs, value}}}}`
+`GameLog = {version (2 since the pay decision, 2026-12-19), seed, wonders, sides, actions: [per decision: {player: Action}, pay decisions as ["pay", [left, right]]], snapshots?: [...], final_scores, annotations?: {decision_index: {player: {probs, value}}}}`
 
 - `replay(log) -> list[State]` rebuilds every state from the seed and actions, and is checked against the stored final scores.
 - **Tests:** a round trip of 100 games.

@@ -19,6 +19,12 @@ Wonder stages and discards consume a card without using it; the bot first
 decides *what kind* of action to take, then tucks/discards the card worth the
 most to the player who receives its hand next (denial).
 
+Builds are valued at their cheapest payment. In the follow-up ``pay``
+decision (when a build can be paid in several ways) the bot pays the minimum
+total, and among equally cheap splits sends more coins to the neighbour whose
+public score estimate is *lower* (it avoids funding the leader); on equal
+estimates it pays the left neighbour, like ``cheapest_payment``.
+
 Visibility: only the bot's own hand, public city information, and (via
 ``legal_actions``) the discard pile during a Halikarnassos decision are used.
 """
@@ -31,9 +37,10 @@ from dataclasses import dataclass, replace
 from typing import Sequence
 
 from wonders.engine.cards import SCIENCE_SYMBOLS, Card, Effect, load_cards
-from wonders.engine.payment import FREE, build_cost, stage_cost
+from wonders.engine.game import priced_actions
+from wonders.engine.payment import build_cost, stage_cost
 from wonders.engine.scoring import player_score, science_points
-from wonders.engine.state import CARDS, MILITARY_WIN, RES_INDEX, Action, State
+from wonders.engine.state import CARDS, MILITARY_WIN, PAY, RES_INDEX, Action, State
 
 RARE = (4, 5, 6)  # glass, loom, papyrus indices in RESOURCES
 TOTAL_TURNS = 18
@@ -80,6 +87,10 @@ class GreedyBot:
             rng: random.Random) -> Action:
         if len(legal_actions) == 1:
             return legal_actions[0]
+        if state.pending.kind == PAY:
+            return choose_payment(state, player, legal_actions)
+        # cheapest payment of each legal action, as priced by the engine
+        price = {a: pay.total for a, pay in priced_actions(state, player)}
         ev = _Evaluator(state, player, self.w)
         best_v = -1e18
         best: list[Action] = []
@@ -88,14 +99,12 @@ class GreedyBot:
             if a.kind in ("wonder", "discard"):
                 v = cache.get(a.kind)
                 if v is None:
-                    v = ev.stage_value() if a.kind == "wonder" else ev.discard_value()
+                    v = ev.stage_value(price[a]) if a.kind == "wonder" else ev.discard_value()
                     if self.w.noise:
                         v += rng.random() * self.w.noise
                     cache[a.kind] = v
             else:
-                pay = FREE if (a.kind == "build_free" or state.pending.kind == "discard_build") \
-                    else build_cost(state, player, CARDS[a.card_id])
-                v = ev.build_value(CARDS[a.card_id], pay.total if pay else 0)
+                v = ev.build_value(CARDS[a.card_id], price[a])
                 if self.w.noise:
                     v += rng.random() * self.w.noise
             if v > best_v + 1e-9:
@@ -131,6 +140,26 @@ class GreedyBot:
             if v > best_v:
                 best_v, best = v, a
         return best
+
+
+def public_score_estimate(state: State, p: int) -> int:
+    """Seat ``p``'s score if the game ended now, from public information
+    (cities, built stage count, coins, military tokens)."""
+    return player_score(state, p).total
+
+
+def choose_payment(state: State, player: int, legal_actions: Sequence[Action]) -> Action:
+    """``pay`` decision: minimum total; among those, fund the neighbour with
+    the lower public score estimate (ties: pay the left neighbour)."""
+    low = min(sum(a.split) for a in legal_actions)
+    cands = [a for a in legal_actions if sum(a.split) == low]
+    if len(cands) == 1:
+        return cands[0]
+    sl = public_score_estimate(state, state.left(player))
+    sr = public_score_estimate(state, state.right(player))
+    if sr < sl:   # right neighbour is behind: pay it as much as possible
+        return max(cands, key=lambda a: a.split[1])
+    return min(cands, key=lambda a: a.split[1])
 
 
 class _Evaluator:
@@ -337,12 +366,14 @@ class _Evaluator:
         v = self._value(card.effects, card.color, False) + self._chain_value(card)
         return v - paid * (self.coin_w + 0.1)   # paying neighbours also helps them
 
-    def stage_value(self) -> float:
+    def stage_value(self, paid: int | None = None) -> float:
         s, p = self.s, self.p
-        pay = stage_cost(s, p)
+        if paid is None:
+            pay = stage_cost(s, p)
+            paid = pay.total if pay else 0
         stage = s.wonder_side(p).stages[self.info.stages]
         v = self._value(stage.effects, "wonder_stages", True) + self.w.stage * 0.6
-        return v - (pay.total if pay else 0) * (self.coin_w + 0.1)
+        return v - paid * (self.coin_w + 0.1)
 
     def discard_value(self) -> float:
         return 3 * self.coin_w

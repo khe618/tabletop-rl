@@ -38,7 +38,7 @@ def test_log_uses_explicit_wonders_and_is_plain_json(tmp_path):
     log, _ = run_game(3, _bots(3))
     save(log, tmp_path / "x.json")
     d = json.loads((tmp_path / "x.json").read_text())
-    assert d["version"] == 1 and d["n_players"] == 3
+    assert d["version"] == 2 and d["n_players"] == 3
     assert d["wonders"] == log.wonders and d["sides"] == log.sides
     assert all(isinstance(k, str) and isinstance(v, list) for dec in d["actions"] for k, v in dec.items())
     assert len(d["final_scores"]) == 3 and "total" in d["final_scores"][0]

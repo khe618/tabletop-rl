@@ -14,13 +14,18 @@ Bot protocol
   - the discard pile **only** through ``legal_actions`` of a Halikarnassos
     ``discard_build`` decision (the pile is face down otherwise).
 
-  Bots must not read other players' hands, the undealt decks, ``removed`` or
+  Bots must not read other players' hands, the undealt decks, ``removed``,
   the cards tucked under wonders (``wonder_cards`` contents; their *count* is
-  public as stages built).
+  public as stages built) or other players' entries in ``state.held`` (picks
+  waiting for a ``pay`` decision; a bot may read its own via
+  ``engine.game.held_action``).
 * ``legal_actions`` is ``engine.game.legal_actions(state, player)`` (never
   empty when the bot is asked to act). It covers every decision kind
-  (``pick``, ``seventh``, ``discard_build``), so a bot that only chooses from
-  it is always legal.
+  (``pick``, ``seventh``, ``discard_build``, ``pay``), so a bot that only
+  chooses from it is always legal. In a ``pay`` decision the actions are
+  ``Action("pay", (coins_to_left, coins_to_right))``.
+  ``engine.game.priced_actions(state, player)`` gives the same actions with
+  their cheapest payment (cached on the state, so it costs nothing extra).
 * ``rng`` is a ``random.Random`` owned by the harness; bots must take all their
   randomness from it so games are reproducible from the seed.
 

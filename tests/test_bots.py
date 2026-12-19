@@ -65,6 +65,8 @@ def test_fast_points_match_engine_scoring():
         s = new_game(seed, wonders=log.wonders, sides=log.sides)
         for acts in log.actions:
             for p in s.pending.players:
+                if s.pending.kind == "pay":
+                    continue
                 ev = _Evaluator(s, p, w)
                 for a in legal_actions(s, p):
                     if a.kind == "wonder":
