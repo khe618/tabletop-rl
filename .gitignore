@@ -6,3 +6,4 @@ references/
 runs/
 logs/
 *.egg-info/
+rust/wonders_core/target/
