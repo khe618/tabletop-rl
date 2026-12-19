@@ -264,7 +264,8 @@ def test_ppo_learns_toy_game_vs_random(tmp_path):
 # --------------------------------------------------------------------------- #
 MIXED = dict(p_self=0.4, p_frozen=0.3, p_scripted=0.3, pool_every=1, pool_size=2)
 VOLATILE = {"time", "t_sim", "t_learn", "games_per_s", "decisions_per_s", "worker_t_env",
-            "worker_t_infer", "elapsed", "rss_learner_mb", "rss_workers_mb"}
+            "worker_t_infer", "worker_t_bot", "worker_t_collect", "elapsed", "rss_learner_mb",
+            "rss_workers_mb"}
 
 
 def _stable(m):

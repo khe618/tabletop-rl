@@ -383,16 +383,21 @@ class SevenWondersEnv:
         for acts in self._actions:
             log.record(acts)
         if annotations:
-            log.annotations = {
-                int(i): {int(p): {**a, "probs": {int(k): float(v) for k, v in a.get("probs", {}).items()}}
-                         for p, a in per.items()}
-                for i, per in annotations.items()
-            }
+            log.annotations = log_annotations(annotations)
         if s.is_terminal:
             log.finish(s)
         d = log.to_dict()
         d["game"] = self.name
         return d
+
+
+def log_annotations(annotations: Mapping) -> dict:
+    """Annotations in ``GameLog`` form (int keys, float probabilities)."""
+    return {
+        int(i): {int(p): {**a, "probs": {int(k): float(v) for k, v in a.get("probs", {}).items()}}
+                 for p, a in per.items()}
+        for i, per in annotations.items()
+    }
 
 
 ENV_FACTORY = SevenWondersEnv

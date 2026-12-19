@@ -3,6 +3,8 @@
 API
 ---
 ``new_game(seed, n_players=3, wonders=None, sides=None) -> State``
+``new_game_from_deal(deal) -> State``  a game from an explicit initial deal
+    (log v3 ``initial`` block, e.g. a deal made by the Rust engine)
 ``legal_actions(state, p) -> list[Action]``  (empty if ``p`` is not to act)
 ``priced_actions(state, p) -> list[(Action, Payment)]``  legal actions with the
     cheapest payment of each (cached on the state; bots use it to avoid
@@ -91,7 +93,7 @@ from .state import (
 )
 
 __all__ = [
-    "Action", "State", "Pending", "new_game", "legal_actions", "priced_actions",
+    "Action", "State", "Pending", "new_game", "new_game_from_deal", "legal_actions", "priced_actions",
     "payment_choices", "held_action", "step", "PAY", "PAY_BASE", "PAY_K",
     "action_index", "index_action", "legal_mask", "ACTION_SIZE", "CARD_NAMES",
     "score", "placing", "ranks", "all_game_cards", "production", "shields",
@@ -149,7 +151,10 @@ def new_game(seed: int | None = None, n_players: int = 3,
     removed = all_game_cards(n_players)
     for d in deck_ids:
         removed.subtract(d)
-    removed_list = sorted(removed.elements())
+    return _setup(seed, n_players, wonders, sides, deck_ids, sorted(removed.elements()))
+
+
+def _setup(seed, n_players: int, wonders, sides, deck_ids, removed_list) -> State:
     state = State(
         n_players=n_players, seed=seed, wonders=list(wonders), sides=list(sides),
         age=1, turn=1, coins=[START_COINS] * n_players,
@@ -157,10 +162,40 @@ def new_game(seed: int | None = None, n_players: int = 3,
         cities=[[] for _ in range(n_players)],
         wonder_cards=[[] for _ in range(n_players)],
         military=[[] for _ in range(n_players)],
-        discard=[], decks=deck_ids, removed=removed_list,
+        discard=[], decks=[list(d) for d in deck_ids], removed=list(removed_list),
         pending=Pending("pick", list(range(n_players))),
     )
     _deal(state)
+    return state
+
+
+def new_game_from_deal(deal: dict, seed: int | None = None) -> State:
+    """The initial state of a game described by its deal: ``{"n_players",
+    "wonders", "sides", "decks": [Age I, II, III card ids in deal order],
+    "removed": [...], "hands": optional, checked}`` (the log v3 ``initial``
+    block; ``wonders_core`` ``initial_deal()``). Seat ``p`` gets cards
+    ``7p .. 7p+6`` of each Age's deck, as in ``new_game``."""
+    n = int(deal["n_players"])
+    wonders, sides = list(deal["wonders"]), list(deal["sides"])
+    all_w = [w.id for w in load_wonders()]
+    if len(wonders) != n or len(set(wonders)) != n or any(w not in all_w for w in wonders):
+        raise ValueError(f"deal: wonders must be {n} distinct ids from {all_w}")
+    if len(sides) != n or any(s not in ("day", "night") for s in sides):
+        raise ValueError("deal: sides must be 'day'/'night' per player")
+    decks = [list(d) for d in deal["decks"]]
+    if len(decks) != len(AGES) or any(len(d) != n * HAND_SIZE for d in decks):
+        raise ValueError(f"deal: need {len(AGES)} decks of {n * HAND_SIZE} cards")
+    removed = list(deal.get("removed", []))
+    have = Counter(c for d in decks for c in d) + Counter(removed)
+    if have != all_game_cards(n):
+        raise ValueError("deal: decks + removed are not the game's card set")
+    state = _setup(seed, n, wonders, sides, decks, removed)
+    hands = deal.get("hands")
+    if hands is not None:
+        for a, age_hands in enumerate(hands):
+            want = [decks[a][p * HAND_SIZE:(p + 1) * HAND_SIZE] for p in range(n)]
+            if [list(h) for h in age_hands] != want:
+                raise ValueError(f"deal: Age {a + 1} hands do not match the deck order")
     return state
 
 

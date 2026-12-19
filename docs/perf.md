@@ -115,3 +115,63 @@ We played each variant in one seat against 2 × the current default, rotating se
 Defaults are now military 2.0, resource 1.8, coin 0.8, science 1.2 (proj 2.5), chain 1.2.
 The very first version valued resources so low that greedy mirrors built no brown cards
 at all. They discarded ~75 % of turns and scored 27 points each.
+
+## Training on the Rust batched env (phase 4, 2026-12-19)
+
+Rollouts and evaluation now use `wonders_core.VecEnv` through the generic
+`VecGameEnv` path (`wonders/rl/vecenv.py`, adapter
+`wonders/games/seven_wonders/vec_env.py`). `TrainConfig.vec_env` / `--vec-env`:
+`auto` (default) uses it when `wonders_core` is built and falls back to the
+per-env path with a one-line warning otherwise. The toy game stays per-env.
+
+**Run v1 resumed on the vec path** (copy of `runs/v1`, iterations 254–381,
+`--minutes 3 --workers 3`, 32 envs/worker, 512 games/iter, learner on the RTX 3060):
+
+| | Python path (it 221–253) | Rust vec path (it 254–381) |
+| --- | ---: | ---: |
+| games/s, wall clock (sim + learn + quick eval) | ~190 | **~430** |
+| games/s, simulation only | ~250 | **~650** |
+| sim / learn split | 78 % / 22 % | 67 % / 33 % |
+| t_sim / t_learn per iteration (median) | 2.00 s / 0.56 s | 0.77 s / 0.37 s |
+| worker time: env / inference / bots | 69 % / 31 % / (in env) | 11 % / 88 % / 1 % |
+| worker RSS | 185–240 MB | ~126 MB |
+
+(The learner RSS read ~1,260 MB on both paths in back-to-back runs that day;
+it is not affected by the vec path.)
+
+**Per worker, in process** (`Collector`, v1 weights, 85/10/5 mix):
+Python env ~115 games/s, vec env 320 (16 envs) / 365 (32) / 385 (64) / 435
+(128) games/s. Inside a vec worker ~88 % of the time is the numpy forward
+pass: the [1227→512→512→533] MLP costs ~32 µs per row single-threaded at any
+batch size ≥ 64 (compute bound, ~64 GFLOP/s), ~57 learner rows per game plus
+frozen-opponent rows.
+
+**Scaling** (`RolloutPool.collect`, 1,536 games, 64 envs/worker, sim only):
+
+| workers | 3 | 6 | 8 | 10 | 12 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| games/s | 746 | 1,186 | 1,370 | 1,450 | 1,530 |
+| RSS / worker | ~200 MB | ~120 MB | ~100 MB | ~90 MB | ~80 MB |
+
+8 workers × 32 envs: 1,270 g/s; 8 × 128: 1,410 g/s. Beyond the 8 P-cores the
+E-cores add little.
+
+**Evaluation** (`runs/v1/latest.npz`, 3 tables × 1,200 greedy games, 3
+workers): 12.1 s on the Python path, 1.6 s on the vec path (~2,250 games/s).
+First-place rates agree within the 95 % intervals:
+
+| vs 2× | Python path | Rust vec path |
+| --- | --- | --- |
+| military | 64.8 % [62.1, 67.5] | 64.3 % [61.6, 67.0] |
+| greedy | 72.5 % [69.9, 74.9] | 73.7 % [71.1, 76.1] |
+| science | 81.2 % [78.9, 83.4] | 79.8 % [77.5, 82.0] |
+
+**Recommendation:** `workers 8, envs_per_worker 64` (~1,400 g/s simulation,
+~0.8 GB of workers). With 512 games/iter the learner (~0.37 s/iter ≈ 1,400 g/s)
+then costs as much as simulation, and the two run one after the other, so
+expect ~650–700 g/s wall clock; raise `games_per_iter` to 1024 to cut the
+per-iteration tail. Inference is now the worker bottleneck, but moving it to
+the GPU learner (a central inference server, an IPC round trip per lockstep)
+only pays once simulation clearly outruns learning; overlapping collection of
+iteration k+1 with the PPO update of iteration k is the cheaper next step
+(it changes the on-policy data by one iteration, so it needs a decision).

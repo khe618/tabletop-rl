@@ -126,3 +126,12 @@ it (`py_sum`). Tie-breaks and the mixed preset's noise use the Rust RNG.
 \* the Python env row always observes and masks. Numbers vary ±15 % run to
 run on this machine. In the numpy-sampling row most of the time is numpy
 drawing a (k, 533) random matrix, not the env.
+
+## Use in training and evaluation
+
+`wonders/games/seven_wonders/vec_env.py` wraps `VecEnv` as the generic
+`wonders.rl.vecenv.VecGameEnv` (`VEC_ENV_FACTORY`). Rollout workers, quick
+evals, `wonders.rl.evaluate` and the ladder use it by default
+(`vec_env: "auto"` / `--vec-env auto`); without a build they fall back to the
+Python env with a one-line warning. Logs exported from it are log v3 (the
+deal from `initial_deal` in an `initial` block). Numbers: `docs/perf.md`.

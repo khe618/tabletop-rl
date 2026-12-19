@@ -32,6 +32,11 @@ tables, each deal played once per cyclic seat rotation; ratings persist in
 (``--ladder-reset`` starts over).
 
 Workers are spawned processes running numpy only (power throttling disabled).
+When the game has a batched env (``wonders.rl.vecenv``; ``--vec-env auto``,
+the default) each worker plays its jobs through one ``VecGameEnv``
+(``VecRunner``): deal ``seed`` then means the batched env's deal for that seed,
+which may differ from the per-env deal of the same seed (tables still compare
+across opponents, since every table uses the same seeds).
 """
 
 from __future__ import annotations
@@ -53,8 +58,10 @@ from typing import Any, Callable, Sequence
 
 import numpy as np
 
-from .agents import PolicyAgent, label_of, load_params, npz_path
+from .agents import PolicyAgent, _softmax_legal, label_of, load_params, npz_path
 from .env import make_env
+from .npolicy import forward
+from .vecenv import make_vec_env, resolve_vec
 
 NET, SCRIPTED = "net", "scripted"
 AGENT = "agent"
@@ -145,7 +152,128 @@ class Runner:
         return [self.play(j) for j in jobs]
 
 
-_RUNNER: Runner | None = None
+def _mix64(*xs: int) -> int:
+    """A 64-bit seed from integers (splitmix64 finaliser over a running hash)."""
+    h = 0x9E3779B97F4A7C15
+    for x in xs:
+        h = (h ^ (int(x) & 0xFFFFFFFFFFFFFFFF)) * 0xBF58476D1CE4E5B9 & 0xFFFFFFFFFFFFFFFF
+        h ^= h >> 31
+        h = h * 0x94D049BB133111EB & 0xFFFFFFFFFFFFFFFF
+        h ^= h >> 29
+    return h
+
+
+class VecRunner:
+    """``Runner`` over a batched env (``VecGameEnv``): plays up to ``n_envs``
+    jobs at once, one forward per network per lockstep. Same job / result
+    format. A job's result does not depend on which other jobs share the
+    batch: scripted seats are asked one row at a time with a seed derived from
+    (job ``rng``, decision, seat), and sampling draws from the job's own
+    ``random.Random(rng)``."""
+
+    def __init__(self, venv, nets: dict[str, dict], greedy: bool = True, temperature: float = 1.0):
+        self.venv = venv
+        self.nets = nets
+        self.labels = list(nets)
+        self.greedy, self.temperature = greedy, float(temperature)
+
+    def run(self, jobs: Sequence[dict]) -> list[dict]:
+        venv = self.venv
+        n, E = venv.spec.n_players, venv.n_envs
+        code = {k: i for i, k in enumerate(self.labels)}
+        bots = sorted({s[1] for j in jobs for s in j["seats"] if s[0] == SCRIPTED})
+        bcode = {b: -1 - i for i, b in enumerate(bots)}
+        role = np.zeros((E, n), np.int64)
+        active = np.zeros(E, bool)
+        dec = np.zeros(E, np.int64)
+        slot: list[Any] = [None] * E     # (position, job, rng, annotate, annotations)
+        queue = list(reversed(list(enumerate(jobs))))
+        out: list[dict | None] = [None] * len(jobs)
+        obuf = np.empty((E * n, venv.spec.obs_dim), np.float32)
+        mbuf = np.empty((E * n, venv.spec.action_dim), bool)
+        breakdown = getattr(venv, "score_breakdown", None)
+
+        def start(e: int) -> None:
+            pos, job = queue.pop()
+            venv.reset(e, int(job["seed"]))
+            for p, (kind, arg) in enumerate(job["seats"]):
+                role[e, p] = bcode[arg] if kind == SCRIPTED else code[arg]
+            slot[e] = (pos, job, random.Random(int(job["rng"])),
+                       set(job.get("annotate") or ()), {})
+            dec[e] = 0
+            active[e] = True
+
+        def finish(e: int) -> None:
+            pos, job, _, annotate, ann = slot[e]
+            r = np.asarray(venv.rewards(e), dtype=np.float64)
+            res = {"id": job["id"], "seed": job["seed"], "seats": [list(s) for s in job["seats"]],
+                   "rewards": [float(x) for x in r],
+                   "breakdown": breakdown(e) if callable(breakdown) else None,
+                   "decisions": int(dec[e]), "log": None}
+            if annotate:
+                res["log"] = venv.export_log(e, ann, job.get("labels"))
+            out[pos] = res
+
+        for e in range(min(E, len(queue))):
+            start(e)
+        while active.any():
+            ids, seats = venv.to_act()
+            if not active.all():
+                keep = active[ids]
+                ids, seats = ids[keep], seats[keep]
+            if len(ids) == 0:
+                raise RuntimeError("unfinished games but nobody to act")
+            r = role[ids, seats]
+            acts = np.empty(len(ids), np.int64)
+            pol = np.flatnonzero(r >= 0)
+            if len(pol):
+                order = pol[np.argsort(r[pol], kind="stable")]
+                rs = r[order]
+                k = len(order)
+                venv.observe_into(obuf[:k], ids[order], seats[order])
+                venv.masks_into(mbuf[:k], ids[order], seats[order])
+                bounds = np.flatnonzero(np.r_[True, rs[1:] != rs[:-1], True])
+                for i0, i1 in zip(bounds[:-1], bounds[1:]):
+                    logits, value = forward(self.nets[self.labels[int(rs[i0])]],
+                                            obuf[i0:i1], mbuf[i0:i1])
+                    best = np.argmax(logits, axis=1)
+                    for i in range(i1 - i0):
+                        row = int(order[i0 + i])
+                        e, p = int(ids[row]), int(seats[row])
+                        _, _, prng, annotate, ann = slot[e]
+                        if self.greedy and p not in annotate:
+                            acts[row] = best[i]
+                            continue
+                        legal = np.flatnonzero(mbuf[i0 + i])
+                        probs = _softmax_legal(logits[i], legal, self.temperature)
+                        if self.greedy or len(legal) == 1:
+                            a = int(legal[int(np.argmax(logits[i][legal]))])
+                        else:
+                            u = prng.random()
+                            j = int(np.searchsorted(np.cumsum(probs), u, side="right"))
+                            a = int(legal[min(j, len(legal) - 1)])
+                        acts[row] = a
+                        if p in annotate:
+                            ann.setdefault(int(dec[e]), {})[p] = {
+                                "probs": {int(c): float(q) for c, q in zip(legal, probs)},
+                                "value": float(value[i])}
+            for row in np.flatnonzero(r < 0).tolist():
+                e, p = int(ids[row]), int(seats[row])
+                job = slot[e][1]
+                seed = _mix64(int(job["rng"]), int(dec[e]), p)
+                acts[row] = venv.scripted_act(bots[-1 - int(r[row])], ids[row:row + 1],
+                                              seats[row:row + 1], seed)[0]
+            dec[active] += 1
+            for e in venv.step(ids, seats, acts).tolist():
+                finish(e)
+                if queue:
+                    start(e)
+                else:
+                    active[e] = False
+        return out
+
+
+_RUNNER: Runner | VecRunner | None = None
 
 
 def _watch_parent() -> None:
@@ -160,12 +288,20 @@ def _watch_parent() -> None:
     threading.Thread(target=loop, daemon=True).start()
 
 
-def _pool_init(game, env_kwargs, nets, greedy, temperature) -> None:
+def make_runner(game: str, env_kwargs: dict | None, nets: dict, greedy: bool,
+                temperature: float, vec: bool = False, n_envs: int = 12):
+    if vec:
+        return VecRunner(make_vec_env(game, n_envs, **(env_kwargs or {})), nets, greedy,
+                         temperature)
+    return Runner(make_env(game, **(env_kwargs or {})), nets, greedy, temperature)
+
+
+def _pool_init(game, env_kwargs, nets, greedy, temperature, vec=False, n_envs=12) -> None:
     from .rollout import disable_power_throttling
     disable_power_throttling()
     _watch_parent()
     global _RUNNER
-    _RUNNER = Runner(make_env(game, **(env_kwargs or {})), nets, greedy, temperature)
+    _RUNNER = make_runner(game, env_kwargs, nets, greedy, temperature, vec, n_envs)
 
 
 def _pool_run(jobs: list[dict]) -> tuple[list[dict], dict]:
@@ -174,14 +310,21 @@ def _pool_run(jobs: list[dict]) -> tuple[list[dict], dict]:
 
 def run_jobs(game: str, env_kwargs: dict | None, nets: dict[str, dict], jobs: list[dict],
              workers: int = 3, greedy: bool = True, temperature: float = 1.0,
-             chunk: int = 12, progress: Callable[[int, int], None] | None = None,
-             info: dict | None = None) -> list[dict]:
+             chunk: int | None = None, progress: Callable[[int, int], None] | None = None,
+             info: dict | None = None, vec_env: str = "auto") -> list[dict]:
     """Play ``jobs`` (in ``workers`` spawned processes; in-process when 0);
-    results in ``id`` order. ``info`` (optional dict) receives worker facts."""
+    results in ``id`` order. ``info`` (optional dict) receives worker facts.
+    ``vec_env``: ``auto`` / ``on`` / ``off`` (``wonders.rl.vecenv.resolve_vec``);
+    batched runners play ``chunk`` jobs at once (default: up to 64)."""
     if not jobs:
         return []
+    vec = resolve_vec(game, vec_env)
+    if chunk is None:
+        chunk = (max(12, min(64, math.ceil(len(jobs) / max(1, workers * 4)))) if vec else 12)
+    if info is not None:
+        info["vec_env"] = vec
     if workers <= 0:
-        runner = Runner(make_env(game, **(env_kwargs or {})), nets, greedy, temperature)
+        runner = make_runner(game, env_kwargs, nets, greedy, temperature, vec, chunk)
         out = []
         for k in range(0, len(jobs), chunk):
             out += runner.run(jobs[k:k + chunk])
@@ -197,7 +340,7 @@ def run_jobs(game: str, env_kwargs: dict | None, nets: dict[str, dict], jobs: li
         for k in THREAD_VARS:
             os.environ[k] = "1"
         pool = ctx.Pool(min(workers, len(chunks)), initializer=_pool_init,
-                        initargs=(game, env_kwargs, nets, greedy, temperature))
+                        initargs=(game, env_kwargs, nets, greedy, temperature, vec, chunk))
     finally:
         for k, v in saved.items():
             if v is None:
@@ -350,7 +493,8 @@ def evaluate(game: str, env_kwargs: dict | None, agent_params: dict,
              opponents: Sequence[str], games: int = 600, workers: int = 3,
              greedy: bool = True, temperature: float = 1.0, seed: int = 0,
              n_logs: int = 0, agent_label: str = AGENT, mixed: bool = True,
-             progress: Callable | None = None, runner_fn: Callable | None = None) -> dict:
+             progress: Callable | None = None, runner_fn: Callable | None = None,
+             vec_env: str = "auto") -> dict:
     """Play the tables; returns ``{"tables": {name: summary}, "logs": [(name,
     log dict)], ...}``. ``opponents``: scripted names or ``ckpt:<path>``.
     ``runner_fn(jobs, nets, greedy, temperature) -> results`` overrides how jobs
@@ -383,7 +527,7 @@ def evaluate(game: str, env_kwargs: dict | None, agent_params: dict,
         results = runner_fn(jobs, nets, greedy, temperature)
     else:
         results = run_jobs(game, env_kwargs, nets, jobs, workers, greedy, temperature,
-                           progress=progress, info=info)
+                           progress=progress, info=info, vec_env=vec_env)
     dt = time.perf_counter() - t0
     for j, r in zip(jobs, results):
         assert j["id"] == r["id"]
@@ -426,7 +570,7 @@ def ladder(run_dir: str | Path, game: str | None = None, env_kwargs: dict | None
            extra: dict[str, dict] | None = None, bots: Sequence[str] | None = None,
            games: int = 600, workers: int = 3, greedy: bool = True, temperature: float = 1.0,
            seed: int = 0, reset: bool = False, progress: Callable | None = None,
-           draw_probability: float = 0.02) -> LadderResult:
+           draw_probability: float = 0.02, vec_env: str = "auto") -> LadderResult:
     """Add ``games`` games to the TrueSkill ladder of ``run_dir``
     (``ladder.json``). ``extra``: more ``{label: params}`` players."""
     import trueskill
@@ -482,7 +626,8 @@ def ladder(run_dir: str | Path, game: str | None = None, env_kwargs: dict | None
             jobs.append({"id": len(jobs), "seed": deal, "rng": int(rng.integers(0, 2 ** 62)),
                          "seats": [list(players[x]) for x in seat_names], "names": seat_names})
     t0 = time.perf_counter()
-    results = run_jobs(game, env_kwargs, nets, jobs, workers, greedy, temperature, progress=progress)
+    results = run_jobs(game, env_kwargs, nets, jobs, workers, greedy, temperature, progress=progress,
+                       vec_env=vec_env)
     dt = time.perf_counter() - t0
     for j, r in zip(jobs, results):
         groups = [(ratings[x],) for x in j["names"]]
@@ -601,6 +746,8 @@ def main(argv=None) -> int:
     ap.add_argument("--ladder-games", type=int, default=600)
     ap.add_argument("--ladder-bots", help="comma list (default: every scripted bot)")
     ap.add_argument("--ladder-reset", action="store_true")
+    ap.add_argument("--vec-env", choices=("auto", "on", "off"), default="auto",
+                    help="use the game's batched env when it has one (default auto)")
     a = ap.parse_args(argv)
     if not a.agent and not a.ladder:
         ap.error("--agent and/or --ladder is required")
@@ -626,7 +773,8 @@ def main(argv=None) -> int:
         print(f"{game}: {label} (iteration {meta.get('iteration')}) vs {vs} | {a.games} games/table "
               f"| {policy} | {a.workers} workers", flush=True)
         res = evaluate(game, env_kwargs, params, vs, a.games, a.workers, a.greedy, a.temperature,
-                       a.seed, n_logs, label, not a.no_mixed, progress=_progress("eval"))
+                       a.seed, n_logs, label, not a.no_mixed, progress=_progress("eval"),
+                       vec_env=a.vec_env)
         print(format_tables(res["tables"]))
         gps = res["games_total"] / res["time_s"] if res["time_s"] else 0
         rss = res["worker_info"].get("rss_workers_mb_peak")
@@ -649,6 +797,7 @@ def main(argv=None) -> int:
                "total_games_trained": meta.get("total_games"), "policy": policy,
                "opponents": vs, "games_per_table": a.games, "seed": a.seed, "workers": a.workers,
                "time_s": res["time_s"], "games_total": res["games_total"],
+               "vec_env": res["worker_info"].get("vec_env"),
                "torch_in_workers": res["worker_info"].get("torch_loaded"),
                "tables": res["tables"], "logs": saved,
                "evaluated": time.strftime("%Y-%m-%d %H:%M:%S")}
@@ -660,7 +809,8 @@ def main(argv=None) -> int:
         extra = ({label: params} if params is not None and label != "latest"
                  and not label.startswith("ckpt_") else {})
         lr = ladder(a.ladder, game, env_kwargs, extra, bots, a.ladder_games, a.workers, a.greedy,
-                    a.temperature, a.seed, a.ladder_reset, progress=_progress("ladder"))
+                    a.temperature, a.seed, a.ladder_reset, progress=_progress("ladder"),
+                    vec_env=a.vec_env)
         print(f"\nladder: +{lr.new_games} games ({lr.total_games} total) in {lr.time_s:.1f}s "
               f"-> {Path(a.ladder) / 'ladder.json'}")
         print(format_ladder(lr.ratings))

@@ -19,6 +19,20 @@ Version 2 (2026-12-19) added ``pay`` decisions (players choose how to split
 trade coins between neighbours); version-1 logs were made by the old
 automatic-payment engine and cannot be replayed, so they are rejected.
 
+Version 3 (2026-12-19) adds an ``initial`` block: the full deal, for games not
+dealt by Python's ``new_game(seed)`` (the Rust engine has its own RNG)::
+
+      "version": 3,
+      "seed": 12345,          # informative only (e.g. the Rust VecEnv seed)
+      "initial": {"n_players": 3, "wonders": [...], "sides": [...],
+                  "decks": [[Age I ids in deal order], [Age II], [Age III]],
+                  "hands": [[[...] per seat] per Age],     # optional, checked
+                  "removed": [guild ids]},
+
+``replay`` builds the initial state from ``initial`` (``new_game_from_deal``)
+when it is present; v2 logs replay from the seed as before. ``to_dict`` writes
+version 3 exactly when ``initial`` is set.
+
 In memory, player / decision / action-index keys are ints and a pay action's
 split is a tuple. ``new_game`` must be
 called with the logged wonders and sides (``replay`` does this), because
@@ -32,11 +46,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .game import new_game, step
+from .game import new_game, new_game_from_deal, step
 from .scoring import placing as _placing, score as _score
 from .state import Action, State, norm_action
 
-LOG_VERSION = 2
+LOG_VERSION = 2          # seed-dealt games
+LOG_VERSION_DEAL = 3     # games with an explicit ``initial`` deal
+SUPPORTED_VERSIONS = (LOG_VERSION, LOG_VERSION_DEAL)
 
 
 @dataclass
@@ -51,6 +67,11 @@ class GameLog:
     placing: list[int] = field(default_factory=list)
     annotations: dict[int, dict[int, dict[str, Any]]] = field(default_factory=dict)
     version: int = LOG_VERSION
+    initial: dict[str, Any] | None = None   # v3: the explicit deal
+
+    def __post_init__(self) -> None:
+        if self.initial is not None:
+            self.version = LOG_VERSION_DEAL
 
     @classmethod
     def start(cls, state: State, bots: list[str] | None = None) -> "GameLog":
@@ -75,6 +96,9 @@ class GameLog:
             "final_scores": [dict(b) for b in self.final_scores],
             "placing": list(self.placing),
         }
+        if self.initial is not None:
+            d["version"] = LOG_VERSION_DEAL
+            d["initial"] = _plain(self.initial)
         if self.annotations:
             d["annotations"] = {
                 str(i): {str(p): _ann_to_json(a) for p, a in per.items()}
@@ -84,8 +108,10 @@ class GameLog:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "GameLog":
-        if d.get("version") != LOG_VERSION:
+        if d.get("version") not in SUPPORTED_VERSIONS:
             raise ValueError(f"unsupported log version {d.get('version')!r}")
+        if d["version"] == LOG_VERSION_DEAL and not isinstance(d.get("initial"), dict):
+            raise ValueError("log version 3 needs an 'initial' block")
         anns = {
             int(i): {int(p): _ann_from_json(a) for p, a in per.items()}
             for i, per in d.get("annotations", {}).items()
@@ -96,7 +122,17 @@ class GameLog:
             actions=[{int(p): norm_action(a) for p, a in dec.items()} for dec in d["actions"]],
             final_scores=[dict(b) for b in d.get("final_scores", [])],
             placing=list(d.get("placing", [])), annotations=anns, version=d["version"],
+            initial=_plain(d["initial"]) if d.get("initial") is not None else None,
         )
+
+
+def _plain(x: Any) -> Any:
+    """A JSON-shaped deep copy (tuples become lists)."""
+    if isinstance(x, dict):
+        return {str(k): _plain(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_plain(v) for v in x]
+    return x
 
 
 def _ann_to_json(a: dict[str, Any]) -> dict[str, Any]:
@@ -124,6 +160,8 @@ def load(path: str | Path) -> GameLog:
 
 
 def initial_state(log: GameLog) -> State:
+    if log.initial is not None:
+        return new_game_from_deal(log.initial, seed=log.seed)
     return new_game(log.seed, n_players=log.n_players, wonders=log.wonders, sides=log.sides)
 
 

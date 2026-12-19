@@ -43,6 +43,9 @@ class TrainConfig:
     workers: int = 3
     envs_per_worker: int = 32
     worker_threads: int = 1
+    # batched env (wonders.rl.vecenv): "auto" uses the game's VecGameEnv when it
+    # has one that loads, "on" requires it, "off" keeps the per-env path
+    vec_env: str = "auto"
     games_per_iter: int = 512
     gamma: float = 1.0
     lam: float = 0.95
@@ -168,6 +171,8 @@ class Trainer:
         self.mix = Mix(cfg.p_self, cfg.p_frozen, cfg.p_scripted, scripted,
                        cfg.min_opp_seats, cfg.max_opp_seats)
         del env
+        from .vecenv import resolve_vec
+        self.vec = resolve_vec(cfg.game, cfg.vec_env)   # warns once if "auto" falls back
 
         if cfg.device == "auto":
             self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -255,7 +260,7 @@ class Trainer:
         from .rollout import RolloutPool
         c = self.cfg
         self.rollout = RolloutPool(c.game, c.env_kwargs, c.workers, c.envs_per_worker,
-                                   c.worker_threads)
+                                   c.worker_threads, "on" if self.vec else "off")
         self._sent_pool = -1
 
     def close(self) -> None:
@@ -295,6 +300,8 @@ class Trainer:
             "games_per_s": games / t_sim if t_sim else None,
             "decisions_per_s": dec / t_sim if t_sim else None,
             "worker_t_env": st.get("t_env_sum"), "worker_t_infer": st.get("t_infer_sum"),
+            "worker_t_bot": st.get("t_bot_sum"), "worker_t_collect": st.get("t_collect_sum"),
+            "vec_env": bool(self.vec),
             "ent_coef": ent_coef, "pool": self.pool.ids(),
             **summarize(st), **ps,
         }
@@ -413,7 +420,8 @@ def main(argv=None) -> int:
         tr = Trainer(TrainConfig.from_dict(over), a.run_dir)
     c = tr.cfg
     print(f"{c.game}: obs {tr.spec.obs_dim} actions {tr.spec.action_dim} | device {tr.device} | "
-          f"workers {c.workers}x{c.envs_per_worker} | {c.games_per_iter} games/iter | "
+          f"workers {c.workers}x{c.envs_per_worker} ({'batched' if tr.vec else 'per-env'}) | "
+          f"{c.games_per_iter} games/iter | "
           f"start at iteration {tr.iteration}", flush=True)
     try:
         tr.run(minutes=a.minutes, iters=a.iters, log=lambda s: print(s, flush=True))

@@ -7,5 +7,7 @@ from .env import (
     placement_rewards, random_rollout,
 )
 
-__all__ = ["EnvSpec", "GameEnv", "RolloutResult", "available_envs", "make_env",
+from .vecenv import VecGameEnv, make_vec_env, resolve_vec
+
+__all__ = ["VecGameEnv", "make_vec_env", "resolve_vec", "EnvSpec", "GameEnv", "RolloutResult", "available_envs", "make_env",
            "margin_rewards", "placement_rewards", "random_rollout"]
