@@ -1,0 +1,24 @@
+[project]
+name = "wonders"
+version = "0.1.0"
+description = "Self-play RL agent for 3-player 7 Wonders (2nd edition)"
+requires-python = ">=3.12"
+dependencies = ["numpy>=1.26"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+ui = ["fastapi>=0.110", "uvicorn>=0.29"]
+rl = ["torch>=2.3"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["wonders*"]
+
+[tool.setuptools.package-data]
+"wonders.engine" = ["data/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
