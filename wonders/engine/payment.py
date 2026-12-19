@@ -140,12 +140,12 @@ def _canon(need, own_fixed, own_flex, lfix, lflex, rfix, rflex, lprice, rprice):
 
 # two cache levels: exact signatures (cheap to hash, hit most of the time),
 # then canonical inputs (so equivalent positions share the solver's work)
-@lru_cache(maxsize=1 << 18)
+@lru_cache(maxsize=1 << 15)
 def _solve_raw(*key):
     return _solve(*_canon(*key))
 
 
-@lru_cache(maxsize=1 << 16)
+@lru_cache(maxsize=1 << 14)
 def _options_raw(*key):
     return _options(*_canon(*key))
 
@@ -170,7 +170,7 @@ def payment_options(state: State, p: int, cost: Cost) -> list[Payment]:
     return [Payment(l, r, cost.coin) for l, r in splits if l + r <= budget]
 
 
-@lru_cache(maxsize=1 << 16)
+@lru_cache(maxsize=1 << 14)
 def _options(need, own_fixed, own_flex, lfix, lflex, rfix, rflex, lprice, rprice):
     """All (pay_left, pay_right) splits, ignoring the coin budget, sorted by
     (total, right). Memoised on the production signatures like ``_solve``."""
@@ -250,7 +250,7 @@ def _options(need, own_fixed, own_flex, lfix, lflex, rfix, rflex, lprice, rprice
     return tuple(sorted(splits, key=lambda x: (x[0] + x[1], x[1])))
 
 
-@lru_cache(maxsize=1 << 18)
+@lru_cache(maxsize=1 << 15)
 def _solve(need, own_fixed, own_flex, lfix, lflex, rfix, rflex, lprice, rprice):
     """Min-cost purchase. Returns (pay_left, pay_right) or None if impossible.
 
