@@ -218,3 +218,56 @@ def test_toy_plugin_through_generic_shell(tmp_path):
     assert [e["path"] for e in listed] == ["t.json"]
     d = c.get("/api/logs/t.json").json()
     assert d["game"] == "toy" and len(d["views"]) == 3 and d["renderer"] == "/static/games/toy.js"
+
+
+# --------------------------------------------------------------------------- #
+# Table renderer data: structured cards / boards and per-step moves
+# --------------------------------------------------------------------------- #
+def test_context_has_structured_cards_and_boards():
+    log = load(LOGS / SAMPLE)
+    ctx = PLUGIN.context(log)
+    temple = next(c for c in ctx["cards"].values() if c["name"] == "Temple")
+    assert temple["cost_data"] == {"wood": 1, "clay": 1, "glass": 1}
+    assert temple["effects"] == [{"type": "vp", "n": 4}]
+    statue = next(c for c in ctx["cards"].values() if c["name"] == "Statue")
+    assert statue["chain_in"] == ["hammer"] and "Well" in statue["free_from"]
+    for seat, wid in zip(ctx["seats"], log.wonders):
+        assert seat["wonder_id"] == wid
+        for st in seat["stages"]:
+            assert isinstance(st["cost_data"], dict) and st["effects"]
+
+
+def test_moves_account_for_every_card(tmp_path):
+    """Each view's moves explain exactly how cities, wonders and the discard
+    pile changed since the previous view."""
+    for i in range(6):
+        log, _ = run_game(3000 + i, [make_bot("greedy"), make_bot("random"), make_bot("greedy")],
+                          wonders=["babylon", "halikarnassos", "olympia"],
+                          sides=["night", "day" if i % 2 else "night", "night"])
+        views = PLUGIN.views(log)
+        for prev, v in zip(views, views[1:]):
+            to_discard = []
+            for p, (a, b) in enumerate(zip(prev["players"], v["players"])):
+                city_new = sum(len(x) for x in b["city"].values()) - sum(len(x) for x in a["city"].values())
+                moves = b["moves"]
+                assert sum(m["dst"] == "city" for m in moves) == city_new
+                assert sum(m["dst"] == "wonder" for m in moves) == b["stages_built"] - a["stages_built"]
+                assert b["coins_delta"] == b["coins"] - a["coins"]
+                assert b["military_new"] == b["military"][len(a["military"]):]
+                for m in moves:
+                    assert m["src"] in ("hand", "discard") and m["dst"] in ("city", "wonder", "discard")
+                    if m["src"] == "hand":
+                        assert m["card"] in a["hand"]
+                    if m["dst"] == "discard":
+                        to_discard.append(m["card"])
+                    if m["dst"] == "wonder":
+                        assert b["wonder_cards"][m["stage"]] == m["card"]
+            from_discard = [m["card"] for pl in v["players"] for m in pl["moves"] if m["src"] == "discard"]
+            assert Counter(v["discard"]) == Counter(prev["discard"]) - Counter(from_discard) + Counter(to_discard)
+
+
+def test_renderer_is_a_table():
+    js = (UI_DIR / "static" / "games" / "seven_wonders.js").read_text(encoding="utf-8")
+    for name in ("renderCard", "renderCity", "renderHand", "renderTable", "renderChooser", "setInteraction"):
+        assert f"export function {name}" in js
+    assert "<img" not in js and "url(" not in js   # our own inline SVG, no image assets

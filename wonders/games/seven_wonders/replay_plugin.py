@@ -111,6 +111,30 @@ def effect_text(e: Effect) -> str:
     return t
 
 
+def effect_data(e: Effect) -> dict[str, Any]:
+    """An effect as plain JSON for the icon renderer (default fields left out)."""
+    d: dict[str, Any] = {"type": e.type}
+    if e.resources:
+        d["resources"] = list(e.resources)
+        d["tradable"] = e.tradable
+    if e.n:
+        d["n"] = e.n
+    for k in ("symbol", "kinds", "of", "scope"):
+        v = getattr(e, k)
+        if v is not None:
+            d[k] = v
+    if e.directions:
+        d["directions"] = list(e.directions)
+    return d
+
+
+def cost_data(cost: Cost) -> dict[str, int]:
+    """``{"coin": n, resource: n, ...}`` with zero entries left out."""
+    d = {"coin": cost.coin} if cost.coin else {}
+    d.update(cost.resources())
+    return d
+
+
 def effects_text(effects) -> str:
     return "; ".join(effect_text(e) for e in effects) or "no effect"
 
@@ -137,7 +161,12 @@ def _card_catalog() -> dict[str, dict[str, Any]]:
             tip.append(f"Chains to (free): {', '.join(upgrades)}")
         out[c.id] = {"name": c.name, "color": c.color, "age": c.age,
                      "cost": cost_text(c.cost), "effect": effects_text(c.effects),
-                     "tip": "\n".join(tip)}
+                     "tip": "\n".join(tip),
+                     # structured, for the card faces
+                     "cost_data": cost_data(c.cost),
+                     "effects": [effect_data(e) for e in c.effects],
+                     "chain_in": list(c.chain_in), "chain_out": list(c.chain_out),
+                     "free_from": free_from, "upgrades": upgrades}
     return out
 
 
@@ -237,10 +266,13 @@ class SevenWondersPlugin:
             seats.append({
                 "label": seat_label(p),
                 "bot": log.bots[p] if p < len(log.bots) else "?",
+                "wonder_id": log.wonders[p],
                 "wonder": side.name,
                 "side": log.sides[p],
                 "resource": side.resource,
-                "stages": [{"cost": cost_text(st.cost), "effect": effects_text(st.effects)}
+                "stages": [{"cost": cost_text(st.cost), "effect": effects_text(st.effects),
+                            "cost_data": cost_data(st.cost),
+                            "effects": [effect_data(e) for e in st.effects]}
                            for st in side.stages],
             })
         return {"cards": card_catalog(), "colors": list(COLORS), "seats": seats}
@@ -270,6 +302,7 @@ class SevenWondersPlugin:
         sc = score(s)
         per_player_events, events = self._events(s, prev, acts) if prev is not None else (
             [[] for _ in range(n)], ["Cards dealt for Age I"])
+        moves = self._moves(s, prev) if prev is not None else [[] for _ in range(n)]
         players = []
         for p in range(n):
             info = s.info(p)
@@ -286,6 +319,7 @@ class SevenWondersPlugin:
                 "military_points": sum(s.military[p]),
                 "science": science_counts(s, p),
                 "stages_built": len(s.wonder_cards[p]),
+                "wonder_cards": list(s.wonder_cards[p]),
                 "vp": sc[p].total,
                 "production": ", ".join(prod_parts),
                 "city": city,
@@ -293,6 +327,10 @@ class SevenWondersPlugin:
                 "pending": kind if p in s.pending.players else None,
                 "next": None,
                 "events": per_player_events[p],
+                "moves": moves[p],
+                # change since the previous view (for badges / coin pulses)
+                "coins_delta": s.coins[p] - prev.coins[p] if prev is not None else 0,
+                "military_new": list(s.military[p][len(prev.military[p]):]) if prev is not None else [],
             }
             if p in nxt:
                 a = nxt[p]
@@ -334,6 +372,58 @@ class SevenWondersPlugin:
             "discard": list(s.discard),
             "events": events,
         }
+
+    # ------------------------------------------------------------- moves
+    def _moves(self, s: State, prev: State) -> list[list[dict[str, Any]]]:
+        """Structured per-seat card movements of the decision that led to ``s``
+        (for badges and the step animation). Each move: ``card``, ``kind``
+        (build | build_free | wonder | discard | leftover), ``src`` (hand |
+        discard), ``dst`` (city | wonder | discard), plus for played cards
+        ``pay`` [left, right, bank], ``gain`` (coins this turn incl. trade
+        income), ``via`` (paid | own | nocost | chain | olympia | discard_pile),
+        ``stage`` (wonder stage index) and ``seventh`` (Babylon's extra card)."""
+        n = s.n_players
+        out: list[list[dict[str, Any]]] = [[] for _ in range(n)]
+        if s.pending.kind == PAY and prev.pending.kind != PAY:
+            return out   # picks are held, nothing has moved yet
+        src_kind = prev.held_kind if prev.pending.kind == PAY else prev.pending.kind
+        for e in s.last:
+            p, cid, k = e["player"], e["card"], e["kind"]
+            left, right, bank = e.get("pay", [0, 0, 0])
+            m: dict[str, Any] = {"card": cid, "kind": k, "src": "hand",
+                                 "pay": [left, right, bank], "gain": e.get("gain", 0),
+                                 "seventh": src_kind == "seventh"}
+            if e.get("from_discard"):
+                m.update(src="discard", dst="city", via="discard_pile", kind="build")
+            elif k in ("build", "build_free"):
+                m["dst"] = "city"
+                card = CARDS[cid]
+                if k == "build_free":
+                    m["via"] = "olympia"
+                elif left or right or bank:
+                    m["via"] = "paid"
+                elif card.cost.is_free:
+                    m["via"] = "nocost"
+                elif set(card.chain_in) & prev.info(p).chain_symbols:
+                    m["via"] = "chain"
+                else:
+                    m["via"] = "own"
+            elif k == "wonder":
+                m.update(dst="wonder", stage=e.get("stage", 0),
+                         via="paid" if (left or right or bank) else "own")
+            else:
+                m["dst"] = "discard"
+            out[p].append(m)
+        if src_kind == "pick" and prev.turn == TURNS_PER_AGE:
+            played = {e["player"]: e["card"] for e in s.last}
+            for p in range(n):
+                left_over = list(prev.hands[p])
+                if p in played and played[p] in left_over:
+                    left_over.remove(played[p])
+                for cid in left_over:
+                    if cid in s.discard and not (s.pending.kind == "seventh" and p in s.pending.players):
+                        out[p].append({"card": cid, "kind": "leftover", "src": "hand", "dst": "discard"})
+        return out
 
     # ------------------------------------------------------------- events
     def _events(self, s: State, prev: State, acts: dict[int, Action]):

@@ -3,6 +3,11 @@
 // render(container, view, context) for the current step.
 //
 // View fields used here: title, marker (optional), events (list of strings).
+//
+// Layout: a thin bar (transport + step title), a timeline with jump-to
+// markers, and the board, which the game renderer owns edge to edge. The log
+// list (left) and the details drawer (right: events, bot thinking, final
+// score) collapse so the board can take the whole window.
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
@@ -15,6 +20,8 @@ const ui = {
   step: 0,
   timer: null,
   showAllMoves: false,
+  sidebarAuto: false,  // the log list was opened for lack of a log: fold it on first pick
+  wasAtEnd: false,
 };
 const rendererCache = new Map();
 
@@ -91,11 +98,14 @@ async function openLog(path, step = 0) {
     + (m.seed !== undefined ? ` · seed ${esc(m.seed)}` : "")
     + (m.winner ? ` · winner <b>${esc(m.winner)}</b>` : "");
   $("controls").hidden = false;
-  $("lower").hidden = false;
+  $("timeline").hidden = false;
   $("scrubber").max = data.views.length - 1;
+  const last = Math.max(1, data.views.length - 1);
   $("markers").innerHTML = data.views
-    .map((v, i) => (v.marker ? `<button data-step="${i}">${esc(v.marker)}</button>` : ""))
+    .map((v, i) => (v.marker ? `<button data-step="${i}" style="left:${(i / last) * 100}%"
+      title="Jump to ${esc(v.marker)}">${esc(v.marker)}</button>` : ""))
     .join("");
+  if (ui.sidebarAuto) setSidebar(false);
   renderFinal();
   renderList();
   go(Math.min(Math.max(step, 0), data.views.length - 1));
@@ -125,7 +135,10 @@ function go(step) {
   $("events").innerHTML = ev.length ? ev.map((e) => `<li>${esc(e)}</li>`).join("")
     : `<li class="muted">Nothing yet.</li>`;
   renderAnnotations();
-  document.querySelector(".final-wrap")?.classList.toggle("at-end", ui.step === n - 1);
+  const atEnd = ui.step === n - 1;
+  document.querySelector(".final-wrap")?.classList.toggle("at-end", atEnd);
+  if (atEnd && !ui.wasAtEnd) $("final-section").open = true;
+  ui.wasAtEnd = atEnd;
   history.replaceState(null, "", `#log=${encodeURIComponent(ui.data.path)}&step=${ui.step}`);
 }
 
@@ -211,7 +224,21 @@ $("log-list").addEventListener("click", (e) => {
   if (b) openLog(b.dataset.path);
 });
 $("log-filter").addEventListener("input", renderList);
-$("toggle-sidebar").addEventListener("click", () => $("sidebar").classList.toggle("hidden"));
+function setSidebar(open) {
+  $("sidebar").classList.toggle("hidden", !open);
+  $("toggle-sidebar").setAttribute("aria-expanded", String(open));
+  ui.sidebarAuto = false;
+  window.dispatchEvent(new Event("resize"));
+}
+function setDrawer(open) {
+  $("drawer").hidden = !open;
+  $("toggle-drawer").setAttribute("aria-expanded", String(open));
+  $("toggle-drawer").querySelector("span").textContent = open ? "◂" : "▸";
+  try { localStorage.setItem("replay.drawer", open ? "1" : "0"); } catch { /* private mode */ }
+  window.dispatchEvent(new Event("resize"));
+}
+$("toggle-sidebar").addEventListener("click", () => setSidebar($("sidebar").classList.contains("hidden")));
+$("toggle-drawer").addEventListener("click", () => setDrawer($("drawer").hidden));
 $("btn-first").addEventListener("click", () => { stopPlay(); go(0); });
 $("btn-prev").addEventListener("click", () => { stopPlay(); go(ui.step - 1); });
 $("btn-next").addEventListener("click", () => { stopPlay(); go(ui.step + 1); });
@@ -238,6 +265,10 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (e.key !== " ") stopPlay();
     keys[e.key]();
+  } else if (e.key === "d" || e.key === "D") {
+    setDrawer($("drawer").hidden);
+  } else if (e.key === "l" || e.key === "L") {
+    setSidebar($("sidebar").classList.contains("hidden"));
   }
 });
 
@@ -254,6 +285,14 @@ window.addEventListener("hashchange", () => {
   else openLog(h.log, h.step);
 });
 
+let drawerPref = null;
+try { drawerPref = localStorage.getItem("replay.drawer"); } catch { /* private mode */ }
+setDrawer(drawerPref === null ? window.innerWidth >= 1600 : drawerPref === "1");
+
 await loadList();
 const initial = fromHash();
+// the log list starts open only when there is nothing to watch yet; picking a
+// log then folds it away so the board gets the room
+setSidebar(!initial.log);
+ui.sidebarAuto = !initial.log;
 if (initial.log) openLog(initial.log, initial.step);
