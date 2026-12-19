@@ -6,16 +6,20 @@
 //! encoding as Python (`action_index`): card actions `kind * N_NAMES + name`,
 //! pay actions `PAY_BASE + left * PAY_K + right`.
 
+pub mod bots;
 pub mod data;
 pub mod game;
+pub mod obs;
 pub mod payment;
 pub mod rng;
+pub mod vecenv;
 
 use std::collections::HashMap;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
+use numpy::{PyArray1, PyArrayMethods};
 
 use data::{data, SIDES};
 use game::{ActKind, Act, CardAct, Decision, LastEntry, CATEGORIES};
@@ -347,6 +351,31 @@ impl Game {
         k
     }
 
+    /// The action a scripted bot picks for seat `p` now: (action index,
+    /// whether the RNG decided it -- a tie break, noise or the random bot).
+    fn bot_act(&self, p: usize, bot: &str, seed: u64) -> PyResult<(usize, bool)> {
+        let b = bots::Bot::parse(bot).ok_or_else(|| verr(format!("unknown bot {bot:?}")))?;
+        if !self.g.players.contains(&(p as u8)) {
+            return Err(verr(format!("seat {p} is not to act")));
+        }
+        let mut rng = rng::Rng::new(seed);
+        let c = bots::act(b, &self.g, p, &mut rng, &mut bots::Scratch::default());
+        Ok((c.action, c.random))
+    }
+
+    /// Debug: (card id, value) of each card in seat `p`'s hand as seat
+    /// `ev_seat`'s greedy evaluator values building it (None: cannot build).
+    fn _card_values(&self, p: usize, ev_seat: usize, bot: &str) -> PyResult<Vec<(&'static str, Option<f64>)>> {
+        let w = match bots::Bot::parse(bot) {
+            Some(bots::Bot::Greedy(w)) => w,
+            _ => return Err(verr("a greedy-family bot name")),
+        };
+        if p >= self.g.n || ev_seat >= self.g.n {
+            return Err(verr("seat out of range"));
+        }
+        Ok(bots::card_values(&w, &self.g, p, ev_seat).into_iter().map(|(c, v)| (card_id(c), v)).collect())
+    }
+
     #[getter]
     fn is_terminal(&self) -> bool {
         self.g.is_terminal()
@@ -397,10 +426,79 @@ fn simulate_random(py: Python<'_>, n_games: usize, seed: u64, n_players: usize) 
     })
 }
 
+/// Play one Rust-dealt game per seed with scripted bots (`bots[seat]`),
+/// entirely in Rust. Seat `p`'s bot draws from an RNG seeded with
+/// `seed * 1_000_003 + 7919 * p + 1` (as `wonders.sim.run_game`). Returns
+/// (scores int32 (games, n, 8): the categories then total, ranks int64
+/// (games, n): 1 = first, ties share, decisions int64 (games,)).
+#[pyfunction]
+#[pyo3(signature = (bots, seeds, wonders = None, sides = None))]
+#[allow(clippy::type_complexity)]
+fn play_bot_games<'py>(py: Python<'py>, bots: Vec<String>, seeds: Vec<u64>, wonders: Option<Vec<String>>,
+                       sides: Option<Vec<String>>)
+                       -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>, Bound<'py, PyArray1<i64>>)> {
+    let n = bots.len();
+    let bs: Vec<bots::Bot> = bots.iter()
+        .map(|b| bots::Bot::parse(b).ok_or_else(|| verr(format!("unknown bot {b:?}"))))
+        .collect::<PyResult<_>>()?;
+    let w = match wonders {
+        Some(v) => Some(v.iter().map(|s| wonder_idx(s)).collect::<PyResult<Vec<u8>>>()?),
+        None => None,
+    };
+    let sd = match sides {
+        Some(v) => Some(v.iter().map(|s| side_idx(s)).collect::<PyResult<Vec<u8>>>()?),
+        None => None,
+    };
+    let res: Result<(Vec<i32>, Vec<i64>, Vec<i64>), String> = py.detach(|| {
+        let mut scores = Vec::with_capacity(seeds.len() * n * 8);
+        let mut ranks = Vec::with_capacity(seeds.len() * n);
+        let mut decisions = Vec::with_capacity(seeds.len());
+        let mut sc = bots::Scratch::default();
+        let mut acts: Vec<(usize, usize)> = Vec::new();
+        for &seed in &seeds {
+            let mut g = game::Game::new(seed, n, w.clone(), sd.clone())?;
+            let mut rngs: Vec<rng::Rng> = (0..n as u64)
+                .map(|p| rng::Rng::new(seed.wrapping_mul(1_000_003).wrapping_add(7919 * p + 1)))
+                .collect();
+            while !g.is_terminal() {
+                acts.clear();
+                for &p in &g.players {
+                    let p = p as usize;
+                    acts.push((p, bots::act(bs[p], &g, p, &mut rngs[p], &mut sc).action));
+                }
+                g.step(&acts)?;
+            }
+            for b in g.score() {
+                scores.extend_from_slice(&b.0);
+                scores.push(b.total());
+            }
+            ranks.extend(g.ranks().into_iter().map(|r| r as i64));
+            decisions.push(g.decisions);
+        }
+        Ok((scores, ranks, decisions))
+    });
+    let (scores, ranks, decisions) = res.map_err(verr)?;
+    let k = seeds.len();
+    let scores = PyArray1::from_vec(py, scores).reshape([k, n, 8])?.into_any();
+    let ranks = PyArray1::from_vec(py, ranks).reshape([k, n])?.into_any();
+    Ok((scores, ranks, PyArray1::from_vec(py, decisions)))
+}
+
+/// Python ``OBS_LAYOUT`` as ``{name: (start, stop)}``.
+#[pyfunction]
+fn obs_layout() -> Vec<(String, usize, usize)> {
+    obs::layout().parts.clone()
+}
+
 #[pymodule]
 fn wonders_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Game>()?;
+    m.add_class::<vecenv::VecEnv>()?;
     m.add_function(wrap_pyfunction!(simulate_random, m)?)?;
+    m.add_function(wrap_pyfunction!(play_bot_games, m)?)?;
+    m.add_function(wrap_pyfunction!(obs_layout, m)?)?;
+    m.add("OBS_DIM", obs::obs_dim())?;
+    m.add("BOT_NAMES", bots::BOT_NAMES.to_vec())?;
     m.add("ACTION_SIZE", game::action_size())?;
     m.add("PAY_BASE", game::pay_base())?;
     m.add("PAY_K", game::pay_k())?;

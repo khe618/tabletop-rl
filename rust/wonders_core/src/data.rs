@@ -76,6 +76,8 @@ pub struct Card {
     pub cost: Cost,
     pub chain_in: u32,
     pub chain_out: u32,
+    /// `chain_out` symbols one bit each, in JSON order (bots iterate them in order).
+    pub chain_out_list: Vec<u32>,
     pub effects: Vec<Effect>,
 }
 
@@ -254,8 +256,11 @@ fn load() -> Data {
             chain_in |= sym(s.as_str().unwrap());
         }
         let mut chain_out = 0u32;
+        let mut chain_out_list = Vec::new();
         for s in c["chain_out"].as_array().unwrap() {
-            chain_out |= sym(s.as_str().unwrap());
+            let b = sym(s.as_str().unwrap());
+            chain_out |= b;
+            chain_out_list.push(b);
         }
         cards.push(Card {
             id: c["id"].as_str().unwrap().to_string(),
@@ -267,6 +272,7 @@ fn load() -> Data {
             cost: parse_cost(&c["cost"]),
             chain_in,
             chain_out,
+            chain_out_list,
             effects: c["effects"].as_array().unwrap().iter().map(parse_effect).collect(),
         });
     }

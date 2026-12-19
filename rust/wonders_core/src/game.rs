@@ -497,7 +497,7 @@ impl Game {
         self.pay_options(p, &data().cards[card as usize].cost)
     }
 
-    fn build_cheapest(&self, p: usize, card: u8) -> Option<Pay> {
+    pub fn build_cheapest(&self, p: usize, card: u8) -> Option<Pay> {
         if self.is_dup(p, card) {
             return None;
         }
@@ -516,7 +516,7 @@ impl Game {
         self.pay_options(p, &side.stages[k].cost)
     }
 
-    fn stage_cheapest(&self, p: usize) -> Option<Pay> {
+    pub fn stage_cheapest(&self, p: usize) -> Option<Pay> {
         let side = self.side(p);
         let k = self.wonder_cards[p].len();
         if k >= side.stages.len() {
