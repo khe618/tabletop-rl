@@ -61,9 +61,13 @@ def test_view_count_and_final_scores(client):
     assert all(isinstance(v["title"], str) and isinstance(v["events"], list) for v in d["views"])
     assert [v["marker"] for v in d["views"] if v.get("marker")] == ["Age I", "Age II", "Age III", "End"]
     rows = {row["label"]: row["values"] for row in d["final"]["rows"]}
-    for i, cat in enumerate(CATEGORIES):
+    # Place first, then one row per scoring category, then Total and extra stats.
+    ordinal = {1: "1st", 2: "2nd", 3: "3rd"}
+    assert rows["Place"] == [ordinal[log.placing.index(p) + 1] for p in range(log.n_players)]
+    for i, cat in enumerate(CATEGORIES, start=1):
         assert d["final"]["rows"][i]["values"] == [b[cat] for b in log.final_scores]
     assert rows["Total"] == [b["total"] for b in log.final_scores]
+    assert {"Coins left (tiebreak)", "Cards built", "Wonder stages"} <= rows.keys()
     assert d["final"]["placing"] == log.placing
     # the last view's running VP agrees with the final totals
     assert [p["vp"] for p in d["views"][-1]["players"]] == rows["Total"]

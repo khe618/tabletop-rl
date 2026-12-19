@@ -528,11 +528,19 @@ class SevenWondersPlugin:
         players = [self._seat_name(log, p) for p in range(log.n_players)]
         rows = []
         if log.final_scores:
+            place = {seat: i + 1 for i, seat in enumerate(log.placing)}
+            rows.append({"label": "Place", "values": [_ordinal(place[p]) for p in range(log.n_players)]})
             for c in CATEGORIES:
                 rows.append({"label": CATEGORY_LABELS.get(c, c),
                              "values": [b[c] for b in log.final_scores]})
             rows.append({"label": "Total", "values": [b["total"] for b in log.final_scores],
                          "total": True})
+            end = replay(log, check=False)[-1]
+            seats = range(log.n_players)
+            rows.append({"label": "Coins left (tiebreak)", "values": [end.coins[p] for p in seats]})
+            rows.append({"label": "Cards built", "values": [len(end.cities[p]) for p in seats]})
+            rows.append({"label": "Wonder stages", "values": [
+                f"{len(end.wonder_cards[p])}/{len(end.wonder_side(p).stages)}" for p in seats]})
         return {"players": players, "rows": rows, "placing": list(log.placing)}
 
     # ------------------------------------------------------------- annotations
@@ -557,6 +565,10 @@ class SevenWondersPlugin:
                 rows.append(row)
             out[i] = rows
         return out
+
+
+def _ordinal(n: int) -> str:
+    return f"{n}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(n if n < 20 else n % 10, 'th') }"
 
 
 PLUGIN = SevenWondersPlugin()

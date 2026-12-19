@@ -319,7 +319,6 @@ export function renderBoard(seat, pl, view, ctx, { role = "me", rank = null } = 
       <span class="wb-side" title="${seat.side === "day" ? "Day" : "Night"} side">${icon(seat.side === "day" ? "sun" : "moon")}</span>
     </div>
     <div class="wb-stats">
-      ${rank ? `<span class="rank r${rank}" title="Final placing">${rank === 1 ? "Winner" : `${rank}${rank === 2 ? "nd" : rank === 3 ? "rd" : "th"}`}</span>` : ""}
       <span class="stat" title="Coins">${coin(pl.coins, `purse${ui.pulse && delta > 0 ? " up" : ui.pulse && delta < 0 ? " down" : ""}`)}${
         delta ? `<i class="delta ${delta > 0 ? "up" : "down"}">${delta > 0 ? "+" : "−"}${Math.abs(delta)}</i>` : ""}</span>
       <span class="stat" title="Victory points if the game ended now">${laurel(pl.vp, "vp")}</span>
