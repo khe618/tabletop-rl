@@ -1,0 +1,713 @@
+{
+  "edition": "7 Wonders 2nd edition (2020), base game",
+  "note": "Transcribed from community YAML + knowledge, unverified. See docs/verification/card-checklist.md.",
+  "wonders": [
+    {
+      "id": "alexandria",
+      "name": "Alexandria",
+      "sides": {
+        "day": {
+          "resource": "glass",
+          "stages": [
+            {
+              "cost": {
+                "stone": 2
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 3
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "ore": 2
+              },
+              "effects": [
+                {
+                  "type": "produce",
+                  "resources": [
+                    "wood",
+                    "stone",
+                    "clay",
+                    "ore"
+                  ],
+                  "tradable": false
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "papyrus": 1,
+                "loom": 1
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 7
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet; 1st-ed A was 2 glass"
+            }
+          ]
+        },
+        "night": {
+          "resource": "glass",
+          "stages": [
+            {
+              "cost": {
+                "clay": 2
+              },
+              "effects": [
+                {
+                  "type": "produce",
+                  "resources": [
+                    "wood",
+                    "stone",
+                    "clay",
+                    "ore"
+                  ],
+                  "tradable": false
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "ore": 3
+              },
+              "effects": [
+                {
+                  "type": "produce",
+                  "resources": [
+                    "glass",
+                    "papyrus",
+                    "loom"
+                  ],
+                  "tradable": false
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "wood": 4
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 7
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "babylon",
+      "name": "Babylon",
+      "sides": {
+        "day": {
+          "resource": "wood",
+          "stages": [
+            {
+              "cost": {
+                "clay": 2
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 3
+                }
+              ],
+              "verified": false,
+              "source": "CONFLICT: yaml effect says 3 VP but its medallion lists wood/stone/clay/ore; chose 3 VP (every other 2nd-ed Day side is 3 VP / power / 7 VP); cost yaml only"
+            },
+            {
+              "cost": {
+                "ore": 2,
+                "loom": 1
+              },
+              "effects": [
+                {
+                  "type": "science_choice"
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "wood": 4
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 7
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            }
+          ]
+        },
+        "night": {
+          "resource": "wood",
+          "stages": [
+            {
+              "cost": {
+                "stone": 2
+              },
+              "effects": [
+                {
+                  "type": "play_seventh_card"
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet; 2-stage side (rulebook: sides have 2-4 stages)"
+            },
+            {
+              "cost": {
+                "clay": 3,
+                "glass": 1
+              },
+              "effects": [
+                {
+                  "type": "science_choice"
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "olympia",
+      "name": "Olympia",
+      "sides": {
+        "day": {
+          "resource": "clay",
+          "stages": [
+            {
+              "cost": {
+                "stone": 2
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 3
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "wood": 2
+              },
+              "effects": [
+                {
+                  "type": "free_first_of_each_color"
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "clay": 3
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 7
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            }
+          ]
+        },
+        "night": {
+          "resource": "clay",
+          "stages": [
+            {
+              "cost": {
+                "ore": 2
+              },
+              "effects": [
+                {
+                  "type": "free_first_of_age"
+                },
+                {
+                  "type": "vp",
+                  "n": 2
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "clay": 3
+              },
+              "effects": [
+                {
+                  "type": "free_last_of_age"
+                },
+                {
+                  "type": "vp",
+                  "n": 3
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "glass": 1,
+                "papyrus": 1,
+                "loom": 1
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 5
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "halikarnassos",
+      "name": "Halikarnassos",
+      "sides": {
+        "day": {
+          "resource": "loom",
+          "stages": [
+            {
+              "cost": {
+                "ore": 2
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 3
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "glass": 1,
+                "papyrus": 1
+              },
+              "effects": [
+                {
+                  "type": "build_from_discard"
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "stone": 3
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 7
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            }
+          ]
+        },
+        "night": {
+          "resource": "loom",
+          "stages": [
+            {
+              "cost": {
+                "clay": 2
+              },
+              "effects": [
+                {
+                  "type": "build_from_discard"
+                },
+                {
+                  "type": "vp",
+                  "n": 2
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "glass": 1,
+                "papyrus": 1
+              },
+              "effects": [
+                {
+                  "type": "build_from_discard"
+                },
+                {
+                  "type": "vp",
+                  "n": 1
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "wood": 3
+              },
+              "effects": [
+                {
+                  "type": "build_from_discard"
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "gizah",
+      "name": "Gizah",
+      "sides": {
+        "day": {
+          "resource": "stone",
+          "stages": [
+            {
+              "cost": {
+                "wood": 2
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 3
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "clay": 2,
+                "loom": 1
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 5
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "stone": 4
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 7
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            }
+          ]
+        },
+        "night": {
+          "resource": "stone",
+          "stages": [
+            {
+              "cost": {
+                "wood": 2
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 3
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet; 4-stage side, matches 1st-ed B"
+            },
+            {
+              "cost": {
+                "stone": 3
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 5
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "clay": 3
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 5
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "stone": 4,
+                "papyrus": 1
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 7
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ephesos",
+      "name": "Ephesos",
+      "sides": {
+        "day": {
+          "resource": "papyrus",
+          "stages": [
+            {
+              "cost": {
+                "clay": 2
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 3
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "wood": 2
+              },
+              "effects": [
+                {
+                  "type": "coins",
+                  "n": 9
+                }
+              ],
+              "verified": false,
+              "source": "CONFLICT: yaml effect says 9 coins but its medallion says 5 coins; chose 9 (1st-ed A value); cost yaml only"
+            },
+            {
+              "cost": {
+                "ore": 2,
+                "glass": 1
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 7
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            }
+          ]
+        },
+        "night": {
+          "resource": "papyrus",
+          "stages": [
+            {
+              "cost": {
+                "stone": 2
+              },
+              "effects": [
+                {
+                  "type": "coins",
+                  "n": 4
+                },
+                {
+                  "type": "vp",
+                  "n": 2
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "wood": 2
+              },
+              "effects": [
+                {
+                  "type": "coins",
+                  "n": 4
+                },
+                {
+                  "type": "vp",
+                  "n": 3
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "ore": 2,
+                "loom": 1
+              },
+              "effects": [
+                {
+                  "type": "coins",
+                  "n": 4
+                },
+                {
+                  "type": "vp",
+                  "n": 5
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "rhodes",
+      "name": "Rhodes",
+      "sides": {
+        "day": {
+          "resource": "ore",
+          "stages": [
+            {
+              "cost": {
+                "wood": 2
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 3
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "clay": 3
+              },
+              "effects": [
+                {
+                  "type": "shields",
+                  "n": 2
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            },
+            {
+              "cost": {
+                "ore": 4
+              },
+              "effects": [
+                {
+                  "type": "vp",
+                  "n": 7
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            }
+          ]
+        },
+        "night": {
+          "resource": "ore",
+          "stages": [
+            {
+              "cost": {
+                "stone": 3
+              },
+              "effects": [
+                {
+                  "type": "shields",
+                  "n": 1
+                },
+                {
+                  "type": "coins",
+                  "n": 3
+                },
+                {
+                  "type": "vp",
+                  "n": 3
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet; 2-stage side, matches 1st-ed B"
+            },
+            {
+              "cost": {
+                "ore": 4
+              },
+              "effects": [
+                {
+                  "type": "shields",
+                  "n": 1
+                },
+                {
+                  "type": "coins",
+                  "n": 4
+                },
+                {
+                  "type": "vp",
+                  "n": 4
+                }
+              ],
+              "verified": false,
+              "source": "yaml only (2nd-ed board costs not printed on chart); plausibility-checked vs effects sheet"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
