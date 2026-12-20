@@ -466,7 +466,8 @@ class SevenWondersPlugin:
         """What happened in the step ``prev -> s``: ``(per_seat, all)`` texts.
         ``viewer`` None: omniscient (replays). Otherwise only what seat
         ``viewer`` may know (play mode): held picks, the card under a wonder
-        stage, other seats' discarded cards and leftover cards stay hidden."""
+        stage, other seats' discarded cards and leftover cards stay hidden
+        (``SPECTATOR``: a viewer who owns no seat sees only public events)."""
         n = s.n_players
         own = lambda p: viewer is None or p == viewer  # noqa: E731
         per: list[list[str]] = [[] for _ in range(n)]
@@ -626,6 +627,8 @@ class SevenWondersPlugin:
     # ``legal`` (every legal move with its action index and cheapest
     # payment), ``blocked`` (why a hand card cannot be built / used for a
     # stage) and indexed, cheapest-first ``pay_options``.
+    # ``seat`` None is a spectator: every seat is shown as an "other" seat,
+    # nobody gets ``legal`` / ``blocked`` / ``pay_options``, and ``you`` is None.
     def play_snapshot(self, env) -> State:
         return env.state   # states are immutable: step() returns a new one
 
@@ -635,17 +638,17 @@ class SevenWondersPlugin:
                       sides=list(s.sides), bots=list(names))
         return self.context(log)
 
-    def play_events(self, prev: State | None, env, seat: int) -> list[str]:
+    def play_events(self, prev: State | None, env, seat: int | None) -> list[str]:
         if prev is None:
             return ["Cards dealt for Age I"]
-        return self._events(env.state, prev, {}, viewer=seat)[1]
+        return self._events(env.state, prev, {}, viewer=_viewer(seat))[1]
 
-    def play_view(self, env, seat: int, prev: State | None, step: int) -> dict[str, Any]:
+    def play_view(self, env, seat: int | None, prev: State | None, step: int) -> dict[str, Any]:
         s: State = env.state
         n = s.n_players
         v = self._view(step, s, prev, {}, {})
         if prev is not None:
-            per, events = self._events(s, prev, {}, viewer=seat)
+            per, events = self._events(s, prev, {}, viewer=_viewer(seat))
         else:
             per, events = [[] for _ in range(n)], ["Cards dealt for Age I"]
         v["events"] = events
@@ -693,9 +696,8 @@ class SevenWondersPlugin:
                     m = {**m, "card": None, "age": CARDS[m["card"]].age}
                 moves.append(m)
             pl["moves"] = moves
-        me = v["players"][seat]
-        if seat in s.pending.players:
-            self._play_choices(s, seat, me)
+        if seat is not None and seat in s.pending.players:
+            self._play_choices(s, seat, v["players"][seat])
         return v
 
     def _play_choices(self, s: State, seat: int, me: dict[str, Any]) -> None:
@@ -741,6 +743,15 @@ class SevenWondersPlugin:
                                  else "can't afford the stage")
             blocked[cid] = why
         me["blocked"] = blocked
+
+
+SPECTATOR = -1   # ``_events`` viewer for a spectator: no seat is "own"
+
+
+def _viewer(seat: int | None) -> int:
+    """The ``_events`` viewer of a play seat (None: a spectator, who must
+    not get the omniscient replay text that ``viewer=None`` means there)."""
+    return SPECTATOR if seat is None else seat
 
 
 def _ordinal(n: int) -> str:
