@@ -268,8 +268,6 @@ button.primary.big { font-size: 16px; padding: 10px 22px; }
 .dot.off { background: transparent; border: 2px solid var(--muted); }
 .dot.bot { background: #7d93b8; border-radius: 2px; }
 .dot.open { background: transparent; border: 2px dashed var(--line); }
-.lobby-options { margin-top: 10px; }
-.lobby-options[hidden] { display: none; }
 .lobby-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-top: 14px; }
 .lobby-actions p { margin: 0; align-self: stretch; }
 .lobby-actions p.muted { text-align: center; }

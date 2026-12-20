@@ -4,8 +4,11 @@ replacing an away player with a bot, and the WebSocket hub with presence."""
 
 from __future__ import annotations
 
+import asyncio
+import itertools
 import json
 import random
+import time
 from collections import Counter
 
 import pytest
@@ -53,11 +56,42 @@ def host_h(token):
     return {"X-Host-Token": token}
 
 
-def create(client, name="Ann", ip=None, **body):
-    headers = {"X-Forwarded-For": ip} if ip else {}
-    r = client.post("/api/rooms", json={"game": GAME, "name": name, **body}, headers=headers)
+_ips = itertools.count(1)
+
+
+def create(client, name="Ann", ip=None, seed=None, **body):
+    """A new room (from a fresh address unless ``ip``). ``seed``: preset the
+    room's seed server-side (the API never takes one) so the deal is fixed."""
+    if ip is None:
+        n = next(_ips)
+        ip = f"203.0.113.7, 10.{n // 250 % 250}.{n % 250}.1"   # the last entry is the address
+    r = client.post("/api/rooms", json={"game": GAME, "name": name, **body},
+                    headers={"X-Forwarded-For": ip})
     assert r.status_code == 200, r.text
-    return r.json()
+    d = r.json()
+    if seed is not None:
+        client.app.state.rooms.rooms[d["room"]["id"]].seed = seed
+    return d
+
+
+def ws_connect(client, rid, token=None, ip=None):
+    """A room socket that has sent its auth message (``token`` None: a spectator)."""
+    headers = {"X-Forwarded-For": ip} if ip else {}
+    ws = client.websocket_connect(f"/ws/rooms/{rid}", headers=headers)
+    sock = ws.__enter__()
+    sock.send_json({"type": "auth", "token": token})
+    return _Ctx(ws, sock)
+
+
+class _Ctx:
+    def __init__(self, cm, sock):
+        self.cm, self.sock = cm, sock
+
+    def __enter__(self):
+        return self.sock
+
+    def __exit__(self, *exc):
+        return self.cm.__exit__(*exc)
 
 
 def join(client, rid, seat, name):
@@ -179,12 +213,12 @@ def test_lobby_with_bots_and_options(client, app):
     assert client.post(f"/api/rooms/{rid}/start", headers=H).status_code == 409   # seat 2 open
     assert client.post(f"/api/rooms/{rid}/options", json={"options": {"wonders": ["atlantis"] * 3}},
                        headers=H).status_code == 400
-    assert client.post(f"/api/rooms/{rid}/options", json={"seed": "x"}, headers=H).status_code == 400
-    r = client.post(f"/api/rooms/{rid}/options", json={"options": POWER_SETUP, "seed": 9}, headers=H)
-    assert r.status_code == 200 and r.json()["options"] == POWER_SETUP and r.json()["seed"] == 9
-    # only the host sees a chosen seed before the game ends
-    assert client.get(f"/api/rooms/{rid}").json()["seed"] is None
-    assert client.get(f"/api/rooms/{rid}", headers=H).json()["seed"] == 9
+    # nobody chooses a room's seed (the deal is a pure function of it)
+    for seed in ("x", 9, 0):
+        assert client.post(f"/api/rooms/{rid}/options", json={"seed": seed}, headers=H).status_code == 400
+    r = client.post(f"/api/rooms/{rid}/options", json={"options": POWER_SETUP}, headers=H)
+    assert r.status_code == 200 and r.json()["options"] == POWER_SETUP and r.json()["seed"] is None
+    assert client.get(f"/api/rooms/{rid}", headers=H).json()["seed"] is None
     assert client.post(f"/api/rooms/{rid}/seats/2", json={"kind": "bot", "bot": "greedy"}, headers=H).status_code == 200
     v0 = client.get(f"/api/rooms/{rid}").json()["version"]
     r = client.post(f"/api/rooms/{rid}/start", headers=H)
@@ -193,7 +227,10 @@ def test_lobby_with_bots_and_options(client, app):
     assert room["state"] == "playing" and room["status"]["waiting"] == [0]
     assert room["context"]["seats"][0]["bot"] == "Ann"
     assert client.post(f"/api/rooms/{rid}/start", headers=H).status_code == 409
-    assert client.post(f"/api/rooms/{rid}/options", json={"seed": 1}, headers=H).status_code == 409
+    assert client.post(f"/api/rooms/{rid}/options", json={"options": {}}, headers=H).status_code == 409
+    seed = app.state.rooms.rooms[rid].seed
+    assert seed.bit_length() > 31   # drawn server-side from 53 bits: not searchable
+    assert client.get(f"/api/rooms/{rid}", headers=H).json()["seed"] is None
     assert client.post(f"/api/rooms/{rid}/seats/1", json={"kind": "bot", "bot": "greedy"}, headers=H).status_code == 409
     assert client.post(f"/api/rooms/{rid}/join", json={"seat": 1, "name": "Zed"}).status_code == 409
     # a game with bots plays to the end with one human
@@ -205,6 +242,11 @@ def test_lobby_with_bots_and_options(client, app):
         assert r.status_code == 200, r.text
         room = r.json()
     assert room["state"] == "over" and room["log_path"]
+    assert room["seed"] == seed
+    # the saved log of a big-seed game replays (the deal is re-derived from the seed)
+    rep = client.get(f"/api/logs/{room['log_path']}")
+    assert rep.status_code == 200, rep.text
+    assert rep.json()["meta"]["seed"] == seed and rep.json()["final"] == room["status"]["final"]
 
 
 def test_join_rules_and_names(client):
@@ -224,6 +266,7 @@ def test_join_rules_and_names(client):
     assert client.get("/api/rooms/nope").status_code == 404
     assert client.post("/api/rooms/nope/join", json={"seat": 1, "name": "x"}).status_code == 404
     for bad in ({"game": "chess", "name": "x"}, {"game": GAME, "name": "x", "seed": "1"},
+                {"game": GAME, "name": "x", "seed": 4242},
                 {"game": GAME, "name": "x", "options": []}, {"game": GAME, "name": "x", "options": {"bogus": 1}}):
         assert client.post("/api/rooms", json=bad).status_code == 400, bad
 
@@ -284,34 +327,85 @@ def test_tokens_guard_every_private_endpoint(client, app):
 # --------------------------------------------------------------------------- #
 # Limits
 # --------------------------------------------------------------------------- #
-def test_room_limit_rate_limit_and_idle_cleanup(client, app, clock, monkeypatch):
+def _post_room(client, ip):
+    return client.post("/api/rooms", json={"game": GAME, "name": "x"}, headers={"X-Forwarded-For": ip})
+
+
+def test_room_limits_use_the_proxy_appended_address(client, app, clock, monkeypatch):
     monkeypatch.setattr(rooms_mod, "MAX_ROOMS", 12)
-    # per-IP creation: 10 per 10 minutes (first X-Forwarded-For hop)
-    for i in range(10):
-        create(client, ip=f"1.2.3.4, 10.0.0.{i}")
-    r = client.post("/api/rooms", json={"game": GAME, "name": "x"}, headers={"X-Forwarded-For": "1.2.3.4"})
-    assert r.status_code == 429
-    create(client, ip="5.6.7.8")
-    clock.t += 9 * 60
-    assert client.post("/api/rooms", json={"game": GAME, "name": "x"},
-                       headers={"X-Forwarded-For": "1.2.3.4"}).status_code == 429
-    create(client, ip="9.9.9.9")                       # the 12th room
-    r = client.post("/api/rooms", json={"game": GAME, "name": "x"}, headers={"X-Forwarded-For": "7.7.7.7"})
+    rm = app.state.rooms
+    # the address is the LAST X-Forwarded-For entry (appended by the proxy):
+    # the client-supplied entries before it change nothing
+    for i in range(3):
+        create(client, ip=f"10.0.0.{i}, 1.2.3.4")
+    r = _post_room(client, "10.0.0.99, 1.2.3.4")
+    assert r.status_code == 429 and "open rooms" in r.text   # MAX_ROOMS_PER_IP live rooms
+    assert {room.ip for room in rm.rooms.values()} == {"1.2.3.4"}
+    # without the header it is the socket peer
+    assert TestClient(app).post("/api/rooms", json={"game": GAME, "name": "x"}).status_code == 200
+    assert rm.rooms[list(rm.rooms)[-1]].ip == "testclient"
+    # creation rate: 10 per 10 minutes, even when the rooms are gone again
+    for i in range(8):
+        rid = create(client, ip="5.6.7.8")["room"]["id"]
+        rm.rooms.pop(rid)
+    assert _post_room(client, "5.6.7.8").status_code == 200
+    assert _post_room(client, "5.6.7.8").status_code == 200
+    assert len([r for r in rm.rooms.values() if r.ip == "5.6.7.8"]) == 2
+    rm.rooms.pop(list(rm.rooms)[-1])
+    assert _post_room(client, "5.6.7.8").status_code == 429 and "too many rooms" in _post_room(client, "5.6.7.8").text
+    while len(rm.rooms) < 12:
+        create(client)
+    r = _post_room(client, "7.7.7.7")
     assert r.status_code == 409 and "full" in r.text   # MAX_ROOMS
-    clock.t += 60                                      # t0 + 10 min: the window has passed
-    assert len(app.state.rooms.rooms) == 12
-    # idle rooms go after 2 hours untouched; a room that changes or is viewed stays
-    first, *_, last = list(app.state.rooms.rooms)
-    clock.t += rooms_mod.IDLE_SECONDS - 700            # t0 + 1 h 58 min 20 s
-    client.post(f"/api/rooms/{first}/join", json={"seat": 1, "name": "Bob"})
-    clock.t += 200                                     # rooms made at t0 are now idle
-    assert client.get(f"/api/rooms/{first}").status_code == 200
-    assert set(app.state.rooms.rooms) == {first, last}
-    assert app.state.rooms.cleanup() == 0
-    clock.t += rooms_mod.IDLE_SECONDS
-    assert app.state.rooms.cleanup() == 2 and app.state.rooms.rooms == {}
-    assert client.get(f"/api/rooms/{first}").status_code == 404
-    create(client, ip="1.2.3.4")                       # the window has passed
+
+
+def test_rooms_expire_and_only_seat_activity_keeps_them(client, app, clock):
+    rm = app.state.rooms
+    # a lobby goes LOBBY_SECONDS after its last change, whatever reads it meanwhile
+    d = create(client)
+    lobby, host = d["room"]["id"], d["host_token"]
+    clock.t += rooms_mod.LOBBY_SECONDS - 60
+    assert client.get(f"/api/rooms/{lobby}").status_code == 200
+    assert client.get(f"/api/rooms/{lobby}/view").status_code == 409
+    assert client.get(f"/api/rooms/{lobby}", headers=seat_h(d["seat_token"])).status_code == 200
+    clock.t += 60
+    assert rm.cleanup() == 1 and client.get(f"/api/rooms/{lobby}").status_code == 404
+    # a running game: unauthenticated views (and refused ones) never touch it
+    rid, host, toks = three_humans(client)
+    room = rm.rooms[rid]
+    t0 = room.touched
+    clock.t += 600
+    assert client.get(f"/api/rooms/{rid}/view").status_code == 200
+    assert client.get(f"/api/rooms/{rid}/view", headers=seat_h("nope")).status_code == 403
+    assert client.get(f"/api/rooms/{rid}").status_code == 200
+    assert client.post(f"/api/rooms/{rid}/act", json={"action_index": 0},
+                       headers=seat_h("nope")).status_code == 403
+    assert room.touched == t0
+    # a seat's view is activity
+    assert client.get(f"/api/rooms/{rid}/view", headers=seat_h(toks[1])).status_code == 200
+    assert room.touched == clock.t
+    clock.t += rooms_mod.IDLE_SECONDS - 1
+    for _ in range(3):
+        client.get(f"/api/rooms/{rid}/view")
+    assert rm.cleanup() == 0
+    clock.t += 1
+    assert rm.cleanup() == 1 and rid not in rm.rooms
+    # a finished game goes OVER_SECONDS after it ended, even if its players keep reading it
+    d = create(client)
+    rid, host = d["room"]["id"], d["host_token"]
+    for s in (1, 2):
+        client.post(f"/api/rooms/{rid}/seats/{s}", json={"kind": "bot", "bot": "greedy"}, headers=host_h(host))
+    client.post(f"/api/rooms/{rid}/start", headers=host_h(host))
+    rng = random.Random(3)
+    while rm.rooms[rid].state == "playing":
+        v = client.get(f"/api/rooms/{rid}/view", headers=seat_h(d["seat_token"])).json()
+        client.post(f"/api/rooms/{rid}/act", headers=seat_h(d["seat_token"]),
+                    json={"action_index": rng.choice(choices(v["view"], 0))})
+    for _ in range(3):
+        clock.t += rooms_mod.OVER_SECONDS / 4
+        assert client.get(f"/api/rooms/{rid}", headers=seat_h(d["seat_token"])).status_code == 200
+    clock.t += rooms_mod.OVER_SECONDS / 4
+    assert rm.cleanup() == 1
 
 
 # --------------------------------------------------------------------------- #
@@ -378,13 +472,13 @@ def _until(ws, pred, limit=20):
 def test_websocket_pushes_versions_and_presence(app, clock):
     with TestClient(app) as client:
         rid, host, toks = three_humans(client, seed=12)
-        with client.websocket_connect(f"/ws/rooms/{rid}?token={toks[0]}") as ws0:
+        with ws_connect(client, rid, toks[0]) as ws0:
             m = ws0.receive_json()
             assert m["type"] == "state" and m["state"] == "playing" and m["seats"][0]["connected"]
             assert not m["seats"][1]["connected"] and m["seats"][1]["away_since"] is not None
             ws0.send_json({"type": "ping"})
             assert _until(ws0, lambda x: x["type"] == "pong")
-            with client.websocket_connect(f"/ws/rooms/{rid}?token={toks[1]}") as ws1:
+            with ws_connect(client, rid, toks[1]) as ws1:
                 m1 = ws1.receive_json()
                 assert m1["seats"][1]["connected"] and m1["seats"][1]["away_since"] is None
                 _until(ws0, lambda x: x["type"] == "state" and x["seats"][1]["connected"])
@@ -401,7 +495,7 @@ def test_websocket_pushes_versions_and_presence(app, clock):
                 assert pushed["version"] == r.json()["version"]
                 assert "token" not in json.dumps(pushed)
                 # a spectator socket gets pushes too and changes no presence
-                with client.websocket_connect(f"/ws/rooms/{rid}") as spec:
+                with ws_connect(client, rid) as spec:
                     assert spec.receive_json()["version"] == r.json()["version"]
             # seat 1 closed its socket: seat 0 sees it go away
             gone = _until(ws0, lambda x: x["type"] == "state" and not x["seats"][1]["connected"])
@@ -423,12 +517,12 @@ def test_websocket_refusals_and_cleanup(app, clock):
         d = create(client)
         rid = d["room"]["id"]
         with pytest.raises(WebSocketDisconnect) as e:
-            with client.websocket_connect(f"/ws/rooms/{rid}?token=wrong") as ws:
+            with ws_connect(client, rid, "wrong") as ws:
                 ws.receive_json()
         assert e.value.code == 4403
         # the host frees a seat: its socket is closed
         tok1 = join(client, rid, 1, "Bob")
-        with client.websocket_connect(f"/ws/rooms/{rid}?token={tok1}") as ws:
+        with ws_connect(client, rid, tok1) as ws:
             assert ws.receive_json()["seats"][1]["connected"]
             client.post(f"/api/rooms/{rid}/seats/1", json={"kind": "open"}, headers=host_h(d["host_token"]))
             with pytest.raises(WebSocketDisconnect) as e:
@@ -436,7 +530,7 @@ def test_websocket_refusals_and_cleanup(app, clock):
                     ws.receive_json()
             assert e.value.code == 4403
         # an idle room is dropped and its sockets closed
-        with client.websocket_connect(f"/ws/rooms/{rid}?token={d['seat_token']}") as ws:
+        with ws_connect(client, rid, d['seat_token']) as ws:
             ws.receive_json()
             clock.t += rooms_mod.IDLE_SECONDS
             assert app.state.rooms.cleanup() == 1
@@ -445,3 +539,160 @@ def test_websocket_refusals_and_cleanup(app, clock):
                     ws.receive_json()
             assert e.value.code == 4410
         assert client.get(f"/api/rooms/{rid}").status_code == 404
+
+
+def test_websocket_auth_comes_in_the_first_message(app, monkeypatch):
+    import tabletop_rl.ui.app as app_mod
+    monkeypatch.setattr(app_mod, "AUTH_TIMEOUT", 0.3)
+    with TestClient(app) as client:
+        rid, host, toks = three_humans(client)
+        # a token in the URL is not read: no auth message -> closed
+        with pytest.raises(WebSocketDisconnect) as e:
+            with client.websocket_connect(f"/ws/rooms/{rid}?token={toks[0]}") as ws:
+                ws.receive_json()
+        assert e.value.code == rooms_mod.CLOSE_AUTH
+        with pytest.raises(WebSocketDisconnect) as e:
+            with client.websocket_connect(f"/ws/rooms/{rid}") as ws:
+                ws.send_json({"type": "ping"})
+                ws.receive_json()
+        assert e.value.code == rooms_mod.CLOSE_AUTH
+        with ws_connect(client, rid, toks[2]) as ws:
+            assert ws.receive_json()["seats"][2]["connected"]
+        with ws_connect(client, rid, None) as ws:   # null token: a spectator
+            m = ws.receive_json()
+            assert m["type"] == "state" and not m["seats"][0]["connected"]
+
+
+def test_websocket_caps_per_room_and_per_address(app, monkeypatch):
+    monkeypatch.setattr(rooms_mod, "MAX_SOCKETS_PER_ROOM", 3)
+    monkeypatch.setattr(rooms_mod, "MAX_SOCKETS_PER_IP", 2)
+    rm = app.state.rooms
+    with TestClient(app) as client:
+        rid, host, toks = three_humans(client)
+        other = create(client)["room"]["id"]
+        with ws_connect(client, rid, toks[0], ip="1.1.1.1") as a, ws_connect(client, rid, None, ip="1.1.1.1") as b:
+            a.receive_json(), b.receive_json()
+            with pytest.raises(WebSocketDisconnect) as e:   # the address's third socket, another room
+                with ws_connect(client, other, None, ip="9.9.9.9, 1.1.1.1") as c:
+                    c.receive_json()
+            assert e.value.code == rooms_mod.CLOSE_LIMIT
+            with ws_connect(client, rid, None, ip="2.2.2.2") as c:   # the room's third
+                c.receive_json()
+                with pytest.raises(WebSocketDisconnect) as e:        # the room's fourth
+                    with ws_connect(client, rid, toks[1], ip="3.3.3.3") as d:
+                        d.receive_json()
+                assert e.value.code == rooms_mod.CLOSE_LIMIT
+        # closed sockets give their slots back (the server notices the close a moment later)
+        for _ in range(200):
+            if not rm._ip_sockets and not rm.rooms[rid].conns:
+                break
+            time.sleep(0.01)
+        assert rm._ip_sockets == {} and rm.rooms[rid].conns == {}
+        with ws_connect(client, other, None, ip="1.1.1.1") as c:
+            c.receive_json()
+
+
+def test_outbox_keeps_the_newest_messages_and_a_close_wins():
+    async def run():
+        box = rooms_mod.Outbox(maxsize=3)
+        for v in range(10):
+            box.put({"v": v})
+        got = [await box.get() for _ in range(3)]
+        assert [m["v"] for m in got] == [7, 8, 9]
+        box.put({"v": 10})
+        box.put(("close", 4410))
+        box.put({"v": 11})
+        assert await box.get() == ("close", 4410)
+        assert await box.get() == ("close", 4410)
+        waiter = asyncio.create_task(rooms_mod.Outbox().get())
+        await asyncio.sleep(0)
+        assert not waiter.done()
+        waiter.cancel()
+    asyncio.run(run())
+
+
+def test_polling_player_counts_as_present(client, app, clock):
+    rid, host, toks = three_humans(client)
+    H = host_h(host)
+    clock.t += 300
+    # seat 1 polls the room (no socket): connected, and cannot be replaced
+    room = client.get(f"/api/rooms/{rid}", headers=seat_h(toks[1])).json()
+    assert room["seats"][1]["connected"] and room["seats"][1]["away_since"] is None
+    assert not room["seats"][2]["connected"]
+    clock.t += rooms_mod.PRESENT_SECONDS - 1
+    assert client.post(f"/api/rooms/{rid}/replace/1", json={"bot": "greedy"}, headers=H).status_code == 409
+    clock.t += 1
+    room = client.get(f"/api/rooms/{rid}").json()
+    assert not room["seats"][1]["connected"] and room["seats"][1]["away_seconds"] == rooms_mod.PRESENT_SECONDS
+    # away counts from the last time it was seen, not from when it sat down
+    r = client.post(f"/api/rooms/{rid}/replace/1", json={"bot": "greedy"}, headers=H)
+    assert r.status_code == 409 and "away for 10 s" in r.text
+    assert client.post(f"/api/rooms/{rid}/replace/2", json={"bot": "greedy"}, headers=H).status_code == 200
+
+
+def test_failed_replace_keeps_the_player_and_their_socket(app, clock, monkeypatch):
+    from tabletop_rl.ui.play import PlayError
+    with TestClient(app) as client:
+        rid, host, toks = three_humans(client)
+        with ws_connect(client, rid, toks[0]) as ws0:
+            ws0.receive_json()
+            with ws_connect(client, rid, toks[1]) as ws1:
+                ws1.receive_json()
+            clock.t += 121
+
+            def refuse(*a, **k):
+                raise PlayError("that bot cannot play now", 409)
+
+            monkeypatch.setattr(app.state.play, "set_seat_bot", refuse)
+            r = client.post(f"/api/rooms/{rid}/replace/1", json={"bot": "greedy"}, headers=host_h(host))
+            assert r.status_code == 409
+            assert client.get(f"/api/rooms/{rid}/view", headers=seat_h(toks[1])).status_code == 200
+            assert client.get(f"/api/rooms/{rid}").json()["seats"][1]["kind"] == "human"
+            # a seat-1 socket opened meanwhile was not dropped either
+            with ws_connect(client, rid, toks[1]) as ws1:
+                ws1.receive_json()
+                ws1.send_json({"type": "ping"})
+                assert _until(ws1, lambda x: x["type"] == "pong")
+
+
+def test_connect_refuses_a_dropped_room(client, app):
+    rm = app.state.rooms
+    d = create(client)
+    room = rm.rooms.pop(d["room"]["id"])      # the cleanup sweep got there first
+    with pytest.raises(rooms_mod.PlayError) as e:
+        rm.connect(room, d["seat_token"], None, rooms_mod.Outbox.__new__(rooms_mod.Outbox), "1.1.1.1")
+    assert rooms_mod.close_code(e.value) == rooms_mod.CLOSE_GONE
+    assert rm._ip_sockets == {}
+
+
+def test_spectator_pings_keep_nothing_alive(app, clock):
+    with TestClient(app) as client:
+        rid, host, toks = three_humans(client)
+        room = app.state.rooms.rooms[rid]
+        t0 = room.touched
+        clock.t += 100
+        with ws_connect(client, rid) as spec:
+            spec.receive_json()
+            spec.send_json({"type": "ping"})
+            _until(spec, lambda x: x["type"] == "pong")
+        assert room.touched == t0
+        with ws_connect(client, rid, toks[0]) as ws:
+            ws.receive_json()
+            clock.t += 5
+            ws.send_json({"type": "ping"})
+            _until(ws, lambda x: x["type"] == "pong")
+        assert room.touched == clock.t
+
+
+def test_request_bodies_are_capped(client):
+    big = b'{"game": "x", "name": "' + b"a" * (70 * 1024) + b'"}'
+    r = client.post("/api/rooms", content=big, headers={"Content-Type": "application/json"})
+    assert r.status_code == 413
+
+    def chunks():   # no Content-Length: counted as it arrives
+        for _ in range(80):
+            yield b"a" * 1024
+
+    r = client.post("/api/rooms", content=chunks(), headers={"Content-Type": "application/json"})
+    assert r.status_code == 413
+    assert client.post("/api/rooms", json={"game": GAME, "name": "ok"}).status_code == 200

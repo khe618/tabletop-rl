@@ -9,9 +9,10 @@
 // localStorage under "room.<id>" = {seat, seat_token, host_token}, so
 // reopening the link in the same browser puts the player back in their
 // seat. Tokens travel in headers (X-Seat-Token / X-Host-Token), never in a
-// page URL; the only exception is the WebSocket query string.
+// URL; the WebSocket gets the seat token in its first message
+// ({type: "auth", token}).
 //
-// Live updates: a WebSocket (/ws/rooms/<id>?token=) pushes {type: "state",
+// Live updates: a WebSocket (/ws/rooms/<id>) pushes {type: "state",
 // version, state, seats: [presence]}. A new version means "refetch": the
 // room (GET /api/rooms/<id>) and, in a game, this seat's view. While the
 // socket is down the page polls every 3 s and reconnects with backoff
@@ -145,10 +146,10 @@ export async function openRoom(id) {
   $("log-meta").textContent = "Loading room…";
   $("board").innerHTML = `<p class="muted">Loading room…</p>`;
   setDrawer({});
+  const g = gen;   // captured before awaiting: leaving / reopening meanwhile bumps it
   const ok = await sync();
-  if (!ok || !R.active || R.id !== id) return;
+  if (!ok || g !== gen || !R.active || R.id !== id) return;
   connect();
-  const g = gen;
   // presence ages ("away 3 min") and the 2-minute replace rule tick on the client
   R.tickTimer = setInterval(() => { if (g === gen && R.room) renderChrome(); }, 10000);
 }
@@ -197,7 +198,7 @@ async function sync() {
       } catch (e) {
         if (g !== gen) return false;
         if (e.status === 404) {
-          gone("Rooms live in the server's memory: one ends after two idle hours, or when the server restarts or goes to sleep.");
+          gone("Rooms live in the server's memory: a room ends a while after its last activity (sooner once its game is over), or when the server restarts or goes to sleep.");
           return false;
         }
         if (!R.room) $("board").innerHTML = `<div class="error-box">Could not load the room: ${esc(e.message)}</div>`;
@@ -250,7 +251,7 @@ async function draw(g) {
 // ------------------------------------------------------------------ socket
 function wsUrl() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  return `${proto}://${location.host}/ws/rooms/${rid()}?token=${encodeURIComponent(R.creds.seat_token || "")}`;
+  return `${proto}://${location.host}/ws/rooms/${rid()}`;
 }
 
 function connect() {
@@ -264,6 +265,8 @@ function connect() {
   const live = () => g === gen && R.ws === ws;
   ws.onopen = () => {
     if (!live()) return;
+    // the seat token goes in the first message, not the URL (URLs end up in proxy logs)
+    try { ws.send(JSON.stringify({ type: "auth", token: R.creds.seat_token || null })); } catch { /* closing */ }
     R.wsDelay = WS_MIN;
     setDown(false);
     clearInterval(R.pingTimer);
@@ -285,8 +288,18 @@ function connect() {
     if (!live()) return;
     R.ws = null;
     clearInterval(R.pingTimer);
+    if ((ev.code === 4404 || ev.code === 4410) && R.room?.state === "over") {
+      // a finished game's room is dropped after a while: keep its final table on screen
+      stopLive();
+      R.gone = true;
+      saveCreds(R.id, {});
+      R.down = false;
+      clearInterval(R.pollTimer);
+      if ($("room-float")) $("room-float").hidden = true;
+      return;
+    }
     if (ev.code === 4404) { gone("The server does not know this room (it may have restarted)."); return; }
-    if (ev.code === 4410) { gone("It was closed after two hours without activity."); return; }
+    if (ev.code === 4410) { gone("It was closed after a while without activity."); return; }
     if (ev.code === 4403) {
       // our seat token stopped working: carry on as a spectator
       dropSeat("Your seat in this room was freed by the host. You can sit down again in an open seat.");
@@ -361,9 +374,6 @@ async function renderLobby(g) {
           <input id="join-name" type="text" maxlength="24" placeholder="Your name" autocomplete="off" value="${esc(roomName())}">
         </label>
         <ul id="lobby-seats" class="lobby-seats"></ul>
-        <div id="lobby-options" class="lobby-options" hidden>
-          <label class="setup-row">Seed <input id="room-seed" type="number" min="0" step="1" placeholder="random" inputmode="numeric"></label>
-        </div>
         <div id="lobby-actions" class="lobby-actions"></div>
       </div></div>`;
     const box = $("lobby");
@@ -389,10 +399,6 @@ function updateLobby() {
   const hasOpen = room.seats.some((s) => s.kind === "open");
   $("lobby-join").hidden = !(you == null && hasOpen);
   $("lobby-seats").innerHTML = room.seats.map((s, i) => seatRow(s, i, you, host)).join("");
-  // options (host): the seed only; leave the box alone while it is being edited
-  $("lobby-options").hidden = !host;
-  const seed = $("room-seed");
-  if (host && document.activeElement !== seed) seed.value = room.seed ?? "";
   const filled = !hasOpen;
   let actions;
   if (host) {
@@ -487,10 +493,6 @@ function onLobbyChange(e) {
     const seat = Number(t.dataset.seatKind);
     const body = t.value ? { kind: "bot", bot: t.value } : { kind: "open" };
     hostCall(`/api/rooms/${rid()}/seats/${seat}`, body);
-  } else if (t.id === "room-seed") {
-    const v = t.value.trim();
-    if (v !== "" && !/^\d+$/.test(v)) { toast("The seed is a whole number (or empty for random)."); return; }
-    hostCall(`/api/rooms/${rid()}/options`, { seed: v === "" ? null : Number(v) });
   }
 }
 

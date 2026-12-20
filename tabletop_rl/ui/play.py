@@ -5,6 +5,10 @@ Game-agnostic. A game is played through its ``GameEnv`` (``tabletop_rl.rl.env``:
 play hooks (see ``plugins.py``): ``play_snapshot``, ``play_context``,
 ``play_view`` and ``play_events``.
 
+Seeds. A deal is a pure function of its seed, so nobody chooses one: every
+game gets a large random seed (``random_seed``), kept server-side until the
+game is over (the saved log records it).
+
 Sessions live in memory. Each has a secret ``token`` (returned once when the
 game is created); seat views and moves require it, so a game id alone does
 not reveal anyone's hand. Bots act server-side as soon as they are
@@ -43,7 +47,17 @@ from tabletop_rl.rl.env import make_env
 
 AGENT_PREFIX = "agent:"
 MAX_SESSIONS = 64
+# Random seeds: a deal is a pure function of its seed, so a small seed space
+# could be searched for the one matching a player's own hand (+ the public
+# setup), revealing everyone's cards. 53 bits keeps that out of reach and is
+# still exact in a browser's JSON numbers (the seed is shown in replays).
+SEED_BITS = 53
 HISTORY = 40   # events kept per seat for the "what happened" list
+
+
+def random_seed() -> int:
+    """A fresh unguessable game seed (1 .. 2**SEED_BITS - 1)."""
+    return secrets.randbits(SEED_BITS) or 1
 
 
 class PlayError(Exception):
@@ -250,7 +264,8 @@ class PlayManager:
 
     def new(self, game: str, seats: list[dict], seed: int | None = None,
             options: dict | None = None, register: bool = True) -> Session:
-        """Start a game. ``register`` False: the session is not kept in
+        """Start a game (``seed`` None: a random one; only server code and
+        tests pass one, never a client). ``register`` False: the session is not kept in
         ``sessions`` (so the hot-seat endpoints cannot reach it; online rooms
         own theirs) and it also keeps a spectator's history."""
         plugin = self._plugin(game)
@@ -262,7 +277,7 @@ class PlayManager:
         if len(seats) != n:
             raise PlayError(f"{game} needs exactly {n} seats")
         if seed is None:
-            seed = random.SystemRandom().randrange(1, 2**31)
+            seed = random_seed()
         seed = int(seed)
         made = []
         for i, sd in enumerate(seats):

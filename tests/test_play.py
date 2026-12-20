@@ -8,6 +8,7 @@ import random
 import re
 from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -55,10 +56,13 @@ AGENT = "agent:tiny/latest.npz"
 
 
 def new_game(client, seats, seed=3, options=None):
-    body = {"game": GAME, "seats": seats, "seed": seed}
+    """A hot-seat game. The API never takes a seed; ``seed`` fixes the deal
+    through the server's own random draw."""
+    body = {"game": GAME, "seats": seats}
     if options:
         body["options"] = options
-    r = client.post("/api/play/new", json=body)
+    with mock.patch("tabletop_rl.ui.play.random_seed", lambda: seed):
+        r = client.post("/api/play/new", json=body)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -157,6 +161,8 @@ def test_bad_new_game_requests(client):
         {"game": GAME, "seats": [{"kind": "alien"}] * 3},
         {"game": GAME, "seats": [{"kind": "bot", "bot": "agent:../../pyproject.toml"}] + [{"kind": "human"}] * 2},
         {"game": GAME, "seats": [{"kind": "human"}] * 3, "seed": "x"},
+        {"game": GAME, "seats": [{"kind": "human"}] * 3, "seed": 3},     # nobody picks the deal
+        {"game": GAME, "seats": [{"kind": "human"}] * 3, "seed": None},
         {"game": "chess", "seats": [{"kind": "human"}] * 3},
         {"game": GAME, "seats": "me"},
     ]
@@ -279,3 +285,25 @@ def test_view_and_act_need_the_token(client, app):
     # the public status never carries the token
     g = client.get(f"/api/play/{sid}")
     assert g.status_code == 200 and "token" not in g.json() and token not in g.text
+
+
+def test_seed_is_random_large_and_hidden_until_the_game_is_over(client, app):
+    d = client.post("/api/play/new", json={"game": GAME, "seats": [
+        {"kind": "human", "name": "Me"}, {"kind": "bot", "bot": "greedy"}, {"kind": "bot", "bot": "random"}]}).json()
+    sid, h = d["id"], tok(d)
+    seed = app.state.play.sessions[sid].seed
+    assert seed.bit_length() > 31   # 53 random bits: no searching for the deal that fits a hand
+    assert "seed" not in d and "seed" not in client.get(f"/api/play/{sid}").json()
+    rng = random.Random(0)
+    while True:
+        v = client.get(f"/api/play/{sid}/view", params={"seat": 0}, headers=h).json()
+        if v["status"]["done"]:
+            break
+        assert "seed" not in v["status"]
+        r = client.post(f"/api/play/{sid}/act", headers=h,
+                        json={"seat": 0, "action_index": rng.choice(choices(v["view"], 0))})
+        assert r.status_code == 200 and ("seed" in r.json()) == r.json()["done"]
+    st = client.get(f"/api/play/{sid}").json()
+    assert st["done"] and st["seed"] == seed
+    rep = client.get(f"/api/logs/{st['log_path']}")
+    assert rep.status_code == 200 and rep.json()["meta"]["seed"] == seed

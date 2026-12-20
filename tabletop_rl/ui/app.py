@@ -17,8 +17,10 @@ Endpoints
 Play mode (see ``play.py``)
 ``GET  /api/play/games``            games whose plugin can be played
 ``GET  /api/play/bots?game=``       agent checkpoints + scripted bots for a game
-``POST /api/play/new``              ``{game, seats: [{kind, bot?, name?}], seed?, options?}``
-                                    (the reply's ``token`` is shown only here)
+``POST /api/play/new``              ``{game, seats: [{kind, bot?, name?}], options?}``
+                                    (the reply's ``token`` is shown only here). Nobody picks
+                                    the seed: it is server-random (``seed`` -> 400) and shown
+                                    once the game is over
 ``GET  /api/play/{id}``             status + static render context (public)
 ``GET  /api/play/{id}/view?seat=s`` seat ``s``'s view (hidden information removed);
                                     header ``X-Play-Token`` required
@@ -26,37 +28,114 @@ Play mode (see ``play.py``)
 
 Online rooms (see ``rooms.py``; seat token in ``X-Seat-Token``, host token in
 ``X-Host-Token``; tokens appear only in the create / join replies)
-``POST /api/rooms``                 ``{game, name, options?, seed?}`` -> ``{room, host_token,
-                                    seat: 0, seat_token}`` (the creator hosts and sits in seat 0)
+``POST /api/rooms``                 ``{game, name, options?}`` -> ``{room, host_token,
+                                    seat: 0, seat_token}`` (the creator hosts and sits in seat 0;
+                                    the seed is always server-random, shown once the game is over)
 ``GET  /api/rooms/{id}``            public room state (+ ``you`` / ``host`` for valid tokens)
 ``POST /api/rooms/{id}/join``       ``{seat, name}`` -> ``{room, seat, seat_token}``; 409 if taken
 ``POST /api/rooms/{id}/seats/{s}``  host: ``{kind: "open"|"bot", bot?}``
-``POST /api/rooms/{id}/options``    host, lobby: ``{options?, seed?}``
+``POST /api/rooms/{id}/options``    host, lobby: ``{options?}``
 ``POST /api/rooms/{id}/start``      host, lobby
 ``POST /api/rooms/{id}/replace/{s}`` host, playing: ``{bot}`` for a seat away >= 120 s
 ``GET  /api/rooms/{id}/view``       the token's seat view, or without a token the spectator view
 ``POST /api/rooms/{id}/act``        ``{action_index}``; seat token required
-``WS   /ws/rooms/{id}?token=``      pushes ``{"type": "state", version, state, seats: [presence]}``
+``WS   /ws/rooms/{id}``             first message from the client: ``{"type": "auth", token}``
+                                    (token null: a spectator) within ``AUTH_TIMEOUT`` s, else
+                                    closed 4401; a wrong token closes 4403, too many sockets 4429.
+                                    Then pushes ``{"type": "state", version, state, seats:
+                                    [presence]}``; ``{"type": "ping"}`` gets ``{"type": "pong"}``
+
+Request bodies are capped at ``MAX_BODY`` bytes (413).
+
+Client address (rate limits, per-address caps). Behind Render's proxy the
+socket peer is the proxy, and ``X-Forwarded-For`` is
+``<whatever the client sent>, ..., <client IP as the proxy saw it>``: the
+proxy appends the real address, so only the LAST entry can be trusted (the
+earlier ones are client-supplied and spoofable). ``TRUSTED_PROXY_HOPS`` (env,
+default 1) is how many trusted proxies append to the header: the address
+used is the entry that many places from the end. Without the header (local
+runs) it is the socket peer.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import os
 from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
 
-from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket
+from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.requests import HTTPConnection
 
 from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
-from .rooms import CLEANUP_EVERY, RoomManager
+from .rooms import CLEANUP_EVERY, CLOSE_AUTH, Outbox, RoomManager, close_code
 
 STATIC_DIR = Path(__file__).parent / "static"
+MAX_BODY = 64 * 1024           # bytes per request body
+AUTH_TIMEOUT = 5.0             # seconds a room socket has to send its auth message
+
+
+def _trusted_hops() -> int:
+    try:
+        return max(1, int(os.environ.get("TRUSTED_PROXY_HOPS", "1")))
+    except ValueError:
+        return 1
+
+
+def client_ip(conn: HTTPConnection) -> str | None:
+    """The client's address (see the module doc): the ``X-Forwarded-For``
+    entry appended by the outermost trusted proxy, else the socket peer."""
+    hops = [h.strip() for h in conn.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    if hops:
+        return hops[-min(_trusted_hops(), len(hops))]
+    return conn.client.host if conn.client else None
+
+
+class BodyLimit:
+    """Refuse (413) a request body over ``limit`` bytes: by its
+    Content-Length, and by counting what actually arrives (chunked bodies)."""
+
+    def __init__(self, app, limit: int = MAX_BODY):
+        self.app = app
+        self.limit = limit
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        length = dict(scope.get("headers") or []).get(b"content-length")
+        if length is not None and (not length.strip().isdigit() or int(length) > self.limit):
+            return await PlainTextResponse("request body too large", 413)(scope, receive, send)
+        seen = 0
+        started = False
+
+        async def limited():
+            nonlocal seen
+            msg = await receive()
+            if msg["type"] == "http.request":
+                seen += len(msg.get("body", b""))
+                if seen > self.limit:
+                    # an HTTPException passes FastAPI's body parsing unchanged
+                    raise HTTPException(413, "request body too large")
+            return msg
+
+        async def tracked(msg):
+            nonlocal started
+            if msg["type"] == "http.response.start":
+                started = True
+            await send(msg)
+
+        try:
+            await self.app(scope, limited, tracked)
+        except HTTPException as e:
+            if e.status_code != 413 or started:
+                raise
+            await PlainTextResponse("request body too large", 413)(scope, receive, send)
 
 
 class RevalidatedStatic(StaticFiles):
@@ -231,6 +310,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
                 await task
 
     app = FastAPI(title="Replay viewer", lifespan=lifespan)
+    app.add_middleware(BodyLimit, limit=MAX_BODY)
     app.state.store = store
     app.state.rooms = rooms
 
@@ -263,27 +343,34 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         seats = body.get("seats")
         if not isinstance(seats, list) or not all(isinstance(x, dict) for x in seats):
             raise HTTPException(400, "seats must be a list of objects")
-        seed = body.get("seed")
-        if seed is not None and not isinstance(seed, int):
-            raise HTTPException(400, "seed must be an integer")
+        if "seed" in body:
+            raise HTTPException(400, "seed is not accepted: every game gets a random seed")
         options = body.get("options")
         if options is not None and not isinstance(options, dict):
             raise HTTPException(400, "options must be an object")
-        s = _play(play.new, str(body.get("game", "")), seats, seed, options)
-        return {**play.status(s), **_render_info(s.plugin), "context": play.context(s),
+        s = _play(play.new, str(body.get("game", "")), seats, None, options)
+        return {**_status(s), **_render_info(s.plugin), "context": play.context(s),
                 "token": s.token}
+
+    def _status(s) -> dict:
+        st = play.status(s)
+        if not st["done"]:
+            st.pop("seed")   # the seed determines every hand: shown once the game is over
+        return st
 
     @app.get("/api/play/{sid}")
     def play_get(sid: str) -> dict:
         s = _play(play.get, sid)
-        return {**play.status(s), **_render_info(s.plugin), "context": play.context(s)}
+        return {**_status(s), **_render_info(s.plugin), "context": play.context(s)}
 
     @app.get("/api/play/{sid}/view")
     def play_view(sid: str, seat: int,
                   x_play_token: str | None = Header(None)) -> dict:
         s = _play(play.get, sid)
         _play(play.check_token, s, x_play_token)
-        return _play(play.view, s, seat)
+        out = _play(play.view, s, seat)
+        out["status"] = _status(s)
+        return out
 
     @app.post("/api/play/{sid}/act")
     def play_act(sid: str, body: dict = Body(...),
@@ -294,31 +381,21 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         if not isinstance(seat, int) or not isinstance(index, int):
             raise HTTPException(400, "seat and action_index must be integers")
         _play(play.act, s, seat, index)
-        return play.status(s)
+        return _status(s)
 
     # ------------------------------------------------------------- rooms
-    def _client_ip(request: Request) -> str | None:
-        fwd = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        if fwd:
-            return fwd
-        return request.client.host if request.client else None
-
-    def _room_state(room, seat_token: str | None, host_token: str | None) -> dict:
-        return rooms.public(room, you=rooms.seat_of(room, seat_token),
-                            host=rooms.is_host(room, host_token))
-
     def _int(v: Any) -> bool:
         return isinstance(v, int) and not isinstance(v, bool)
 
     @app.post("/api/rooms")
     def room_create(request: Request, body: dict = Body(...)) -> dict:
-        options, seed = body.get("options"), body.get("seed")
+        options = body.get("options")
         if options is not None and not isinstance(options, dict):
             raise HTTPException(400, "options must be an object")
-        if seed is not None and not _int(seed):
-            raise HTTPException(400, "seed must be an integer")
+        if body.get("seed") is not None:
+            raise HTTPException(400, "a room's seed is always random")
         room, host_token, seat_token = _play(rooms.create, str(body.get("game", "")), body.get("name"),
-                                             options, seed, _client_ip(request))
+                                             options, client_ip(request))
         return {"room": rooms.public(room, you=0, host=True), "host_token": host_token,
                 "seat": 0, "seat_token": seat_token}
 
@@ -326,7 +403,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     def room_get(rid: str, x_seat_token: str | None = Header(None),
                  x_host_token: str | None = Header(None)) -> dict:
         room = _play(rooms.get, rid)
-        return _room_state(room, x_seat_token, x_host_token)
+        return rooms.state(room, x_seat_token, x_host_token)
 
     @app.post("/api/rooms/{rid}/join")
     def room_join(rid: str, body: dict = Body(...)) -> dict:
@@ -371,41 +448,50 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     @app.get("/api/rooms/{rid}/view")
     def room_view(rid: str, x_seat_token: str | None = Header(None)) -> dict:
         room = _play(rooms.get, rid)
-        seat = _play(rooms.require_seat, room, x_seat_token) if x_seat_token else None
-        rooms.touch(room)
-        return _play(rooms.view, room, seat)
+        return _play(rooms.view, room, x_seat_token)
 
     @app.post("/api/rooms/{rid}/act")
     def room_act(rid: str, body: dict = Body(...),
                  x_seat_token: str | None = Header(None)) -> dict:
         room = _play(rooms.get, rid)
-        seat = _play(rooms.require_seat, room, x_seat_token)
         index = body.get("action_index")
         if not _int(index):
             raise HTTPException(400, "action_index must be an integer")
-        _play(rooms.act, room, seat, index)
+        seat = _play(rooms.act, room, x_seat_token, index)
         return rooms.public(room, you=seat)
 
     @app.websocket("/ws/rooms/{rid}")
-    async def room_socket(websocket: WebSocket, rid: str, token: str = "") -> None:
+    async def room_socket(websocket: WebSocket, rid: str) -> None:
         await websocket.accept()   # accept first so a browser sees the close code
         try:
             room = rooms.get(rid)
         except PlayError:
             await websocket.close(code=4404)
             return
-        seat = None
-        if token:
-            seat = rooms.seat_of(room, token)
-            if seat is None:
-                await websocket.close(code=4403)
-                return
-        queue: asyncio.Queue = asyncio.Queue()
-        cid = rooms.connect(room, seat, asyncio.get_running_loop(), queue)
+        # the seat token comes in the first message, never in the URL (proxy logs)
+        try:
+            first = json.loads(await asyncio.wait_for(websocket.receive_text(), AUTH_TIMEOUT))
+        except (asyncio.TimeoutError, ValueError, KeyError):
+            await websocket.close(code=CLOSE_AUTH)
+            return
+        except WebSocketDisconnect:
+            return
+        if not isinstance(first, dict) or first.get("type") != "auth":
+            await websocket.close(code=CLOSE_AUTH)
+            return
+        token = first.get("token")
+        token = token if isinstance(token, str) else None
+        outbox = Outbox()
+        try:
+            cid, _seat = rooms.connect(room, token, asyncio.get_running_loop(), outbox,
+                                       client_ip(websocket))
+        except PlayError as e:
+            await websocket.close(code=close_code(e))
+            return
 
         async def send() -> None:
             while True:
-                item = await queue.get()
+                item = await outbox.get()
                 if isinstance(item, tuple):   # ("close", code)
                     await websocket.close(code=item[1])
                     return
@@ -414,22 +500,27 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         async def receive() -> None:
             while True:
                 text = await websocket.receive_text()
+                if len(text) > 1024:
+                    continue
                 try:
                     msg = json.loads(text)
                 except ValueError:
                     continue
                 if isinstance(msg, dict) and msg.get("type") == "ping":
-                    rooms.touch(room)
-                    queue.put_nowait({"type": "pong"})
+                    rooms.heartbeat(room, cid)
+                    outbox.put({"type": "pong"})
 
         tasks = [asyncio.create_task(send()), asyncio.create_task(receive())]
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:
+            rooms.disconnect(room, cid)   # before any await: runs even if this handler is cancelled
             for task in tasks:
                 task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            rooms.disconnect(room, cid)
+            # asyncio.wait, not gather: a gather cancelled meanwhile re-raises its
+            # children's CancelledError, which the server's cancel scope (e.g. on
+            # shutdown) cannot tell from its own
+            await asyncio.wait(tasks)
 
     def _rules_file(plugin: GamePlugin) -> Path | None:
         rel = getattr(plugin, "rules_page", None)

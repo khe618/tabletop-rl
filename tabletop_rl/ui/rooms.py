@@ -8,27 +8,42 @@ The room owns that session: it is not registered with the hot-seat
 
 Secrets. Creating a room returns a host token and seat 0's token; joining a
 seat returns that seat's token. Only their sha256 digests are stored, and
-they are compared in constant time. A seat's private view is only ever given
-to the holder of that seat's token; everybody else gets the spectator view
-(``play_view(env, None, ...)``: public information only). While a game runs
-its seed stays hidden (it determines every hand).
+they are compared in constant time, always inside the room's lock (so a
+seat cannot change hands between checking a token and using it). A seat's
+private view is only ever given to the holder of that seat's token;
+everybody else gets the spectator view (``play_view(env, None, ...)``:
+public information only). The seed determines every hand, so nobody
+chooses it: ``start`` draws a large random one (``random_seed``) and it is
+revealed only once the game is over.
+
+Presence. A human seat counts as connected while it has a WebSocket open or
+its token was used on an HTTP request (room state, view, move) in the last
+``PRESENT_SECONDS`` (a browser that fell back to polling is not "away").
 
 Live updates. Every change bumps ``Room.version`` and pushes
 ``{"type": "state", "version", "state", "seats": [{connected, away_since,
 away_seconds}]}`` to the room's WebSocket connections; presence changes push
 the same message. Room changes run in sync code (FastAPI's threadpool), so a
-connection is registered with its event loop and an ``asyncio.Queue``, and
-every push goes through ``loop.call_soon_threadsafe(queue.put_nowait, msg)``.
-A ``("close", code)`` item in a queue tells the socket to close.
+connection is registered with its event loop and an ``Outbox``, and every
+push goes through ``loop.call_soon_threadsafe(outbox.put, msg)``. An outbox
+holds at most ``QUEUE_MAX`` messages (each is a full snapshot, so the oldest
+are dropped first); a ``("close", code)`` item tells the socket to close.
 
-Limits for a public server: ``MAX_ROOMS`` live rooms, names of at most
-``NAME_MAX`` characters, ``CREATE_LIMIT`` rooms per IP per ``CREATE_WINDOW``
-seconds, rooms untouched for ``IDLE_SECONDS`` dropped (lazily, and by the
-app's periodic ``cleanup``). The clock (``RoomManager.clock``) is injectable.
+Limits for a public server: ``MAX_ROOMS`` live rooms, at most
+``MAX_ROOMS_PER_IP`` of them created by one address, ``CREATE_LIMIT`` rooms
+per IP per ``CREATE_WINDOW`` seconds, names of at most ``NAME_MAX``
+characters, ``MAX_SOCKETS_PER_ROOM`` sockets per room and
+``MAX_SOCKETS_PER_IP`` per address. Rooms are dropped (lazily, and by the
+app's periodic ``cleanup``): a lobby ``LOBBY_SECONDS`` after its last change,
+a finished game ``OVER_SECONDS`` after it ended, a running game after
+``IDLE_SECONDS`` without a change or activity by a seat / the host (requests
+without a valid token and spectator sockets never keep a room alive). The
+clock (``RoomManager.clock``) is injectable.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import itertools
@@ -42,18 +57,34 @@ from typing import Any, Callable
 
 from tabletop_rl.rl.env import make_env
 
-from .play import PlayError, PlayManager, Session
+from .play import PlayError, PlayManager, Session, random_seed
 
 MAX_ROOMS = 50
+MAX_ROOMS_PER_IP = 3        # live rooms created from one address
 NAME_MAX = 24
-IDLE_SECONDS = 2 * 3600
+IDLE_SECONDS = 2 * 3600     # a running game without a change or seat / host activity
+LOBBY_SECONDS = 30 * 60     # a lobby without a change
+OVER_SECONDS = 15 * 60      # a finished game, after it ended
 CREATE_LIMIT = 10           # rooms per IP ...
 CREATE_WINDOW = 10 * 60     # ... per this many seconds
 AWAY_BEFORE_REPLACE = 120   # seconds a human must be away before the host may replace them
-CLEANUP_EVERY = 5 * 60      # seconds between the app's idle-room sweeps
+PRESENT_SECONDS = 10        # a seat whose token was used this recently is connected
+CLEANUP_EVERY = 60          # seconds between the app's room sweeps
+MAX_SOCKETS_PER_ROOM = 24
+MAX_SOCKETS_PER_IP = 12
+QUEUE_MAX = 16              # messages waiting per socket
 
 CLOSE_GONE = 4410           # socket close code: the room was dropped
 CLOSE_SEAT_LOST = 4403      # socket close code: the token's seat was freed / replaced
+CLOSE_LIMIT = 4429          # socket close code: too many sockets (room or address)
+CLOSE_AUTH = 4401           # socket close code: no auth message in time
+
+_CLOSE_FOR = {403: CLOSE_SEAT_LOST, 404: CLOSE_GONE, 410: CLOSE_GONE, 429: CLOSE_LIMIT}
+
+
+def close_code(e: PlayError) -> int:
+    """The socket close code for a refused ``connect``."""
+    return _CLOSE_FOR.get(e.status, 4400)
 
 
 def clean_name(raw: Any) -> str:
@@ -77,6 +108,41 @@ def _matches(token: str | None, digest: bytes | None) -> bool:
     return hmac.compare_digest(_digest(token), digest)
 
 
+class Outbox:
+    """A socket's outgoing messages. ``put`` / ``get`` run on the socket's
+    event loop. At most ``maxsize`` messages wait: the oldest are dropped
+    first (every "state" message is a full snapshot, so a newer one
+    supersedes it). A ``("close", code)`` item drops whatever is waiting,
+    ignores anything after it, and is what ``get`` returns from then on."""
+
+    def __init__(self, maxsize: int = QUEUE_MAX):
+        self.maxsize = maxsize
+        self.items: deque = deque()
+        self.closing: int | None = None
+        self._ready = asyncio.Event()
+
+    def put(self, item: Any) -> None:
+        if self.closing is not None:
+            return
+        if isinstance(item, tuple):
+            self.closing = item[1]
+            self.items.clear()
+        else:
+            self.items.append(item)
+            while len(self.items) > self.maxsize:
+                self.items.popleft()
+        self._ready.set()
+
+    async def get(self) -> Any:
+        while True:
+            if self.items:
+                return self.items.popleft()
+            if self.closing is not None:
+                return ("close", self.closing)
+            self._ready.clear()
+            await self._ready.wait()
+
+
 @dataclass
 class RoomSeat:
     kind: str = "open"              # "open" | "human" | "bot"
@@ -85,13 +151,15 @@ class RoomSeat:
     token_hash: bytes | None = None
     replaced_by_bot: bool = False   # a human's seat the host handed to a bot mid-game
     away_since: float | None = None  # human seats: when its last socket closed (or it was taken)
+    last_seen: float | None = None  # human seats: the last HTTP request with its token
 
 
 @dataclass
 class Conn:
     seat: int | None
     loop: Any                       # the socket's asyncio loop
-    queue: Any                      # its asyncio.Queue
+    outbox: Any                     # its Outbox
+    ip: str | None = None
 
 
 @dataclass
@@ -101,11 +169,14 @@ class Room:
     title: str
     n_players: int
     options: dict
-    seed: int | None
     host_hash: bytes
     seats: list[RoomSeat]
     created: float
-    touched: float
+    touched: float                  # last change or seat / host activity
+    changed: float = 0.0            # last change
+    ip: str | None = None           # the creator's address (per-address room cap)
+    seed: int | None = None         # drawn by ``start``; server-side only until the game is over
+    over_at: float | None = None
     state: str = "lobby"            # "lobby" | "playing" | "over"
     session: Session | None = None
     version: int = 1
@@ -120,6 +191,7 @@ class RoomManager:
         self.rooms: dict[str, Room] = {}
         self._lock = threading.Lock()
         self._creates: dict[str, deque] = {}
+        self._ip_sockets: dict[str, int] = {}
         self._conn_ids = itertools.count(1)
 
     # ------------------------------------------------------------- helpers
@@ -143,6 +215,7 @@ class RoomManager:
         return seat
 
     def _rate_check(self, ip: str | None) -> None:
+        """Call with ``self._lock`` held."""
         now = self.clock()
         for key in list(self._creates):
             q = self._creates[key]
@@ -152,13 +225,16 @@ class RoomManager:
                 del self._creates[key]
         if ip is None:
             return
+        if sum(1 for r in self.rooms.values() if r.ip == ip) >= MAX_ROOMS_PER_IP:
+            raise PlayError(f"this address already has {MAX_ROOMS_PER_IP} open rooms; "
+                            "finish or leave one first", 429)
         q = self._creates.setdefault(ip, deque())
         if len(q) >= CREATE_LIMIT:
             raise PlayError("too many rooms created from this address; try again in a few minutes", 429)
         q.append(now)
 
     # ------------------------------------------------------------- rooms
-    def create(self, game: str, name: Any, options: dict | None = None, seed: int | None = None,
+    def create(self, game: str, name: Any, options: dict | None = None,
                ip: str | None = None) -> tuple[Room, str, str]:
         """A new room with its creator (the host) in seat 0.
         Returns ``(room, host_token, seat_token)``."""
@@ -177,8 +253,8 @@ class RoomManager:
             seats = [RoomSeat() for _ in range(n)]
             seats[0] = RoomSeat("human", name, token_hash=_digest(seat_token), away_since=now)
             room = Room(id=rid, game=game, title=self.play._plugin(game).title, n_players=n,
-                        options=dict(options or {}), seed=seed, host_hash=_digest(host_token),
-                        seats=seats, created=now, touched=now)
+                        options=dict(options or {}), host_hash=_digest(host_token),
+                        seats=seats, created=now, touched=now, changed=now, ip=ip)
             self.rooms[rid] = room
         return room, host_token, seat_token
 
@@ -189,18 +265,25 @@ class RoomManager:
             raise PlayError(f"no room {rid!r}", 404)
         return room
 
+    def _expired(self, r: Room, now: float) -> bool:
+        if r.state == "over":
+            return now - (r.over_at if r.over_at is not None else r.touched) >= OVER_SECONDS
+        if r.state == "lobby":
+            return now - r.changed >= LOBBY_SECONDS
+        return now - r.touched >= IDLE_SECONDS
+
     def cleanup(self) -> int:
-        """Drop rooms untouched for ``IDLE_SECONDS`` and close their sockets."""
+        """Drop expired rooms (see the module doc) and close their sockets."""
         now = self.clock()
         with self._lock:
-            idle = [r for r in self.rooms.values() if now - r.touched >= IDLE_SECONDS]
+            idle = [r for r in self.rooms.values() if self._expired(r, now)]
             for r in idle:
                 del self.rooms[r.id]
         for r in idle:
             with r.lock:
-                for conn in list(r.conns.values()):
+                for cid in list(r.conns):
+                    conn = self._remove_conn(r, cid)
                     self._push(conn, ("close", CLOSE_GONE))
-                r.conns.clear()
         return len(idle)
 
     def touch(self, room: Room) -> None:
@@ -208,7 +291,8 @@ class RoomManager:
 
     # ------------------------------------------------------------- tokens
     def seat_of(self, room: Room, token: str | None) -> int | None:
-        """The seat whose token ``token`` is (None if none)."""
+        """The seat whose token ``token`` is (None if none). Call with
+        ``room.lock`` held when the answer is acted on."""
         found = None
         for i, s in enumerate(room.seats):   # compare against every seat: constant work
             if _matches(token, s.token_hash):
@@ -227,6 +311,16 @@ class RoomManager:
     def require_host(self, room: Room, token: str | None) -> None:
         if not self.is_host(room, token):
             raise PlayError("only the host can do this (bad or missing host token)", 403)
+
+    def _seen(self, room: Room, seat: int) -> None:
+        """Seat ``seat``'s token was just used (``room.lock`` held)."""
+        now = self.clock()
+        rs = room.seats[seat]
+        was = self._connected(room, seat, now)
+        rs.last_seen = now
+        room.touched = now
+        if not was and rs.kind == "human":
+            self._broadcast(room)
 
     # ------------------------------------------------------------- lobby
     def join(self, room: Room, seat: Any, name: Any) -> str:
@@ -273,27 +367,25 @@ class RoomManager:
             self._changed(room)
 
     def set_options(self, room: Room, body: dict) -> None:
-        """Host, lobby only: ``options`` (game options object or null) and/or
-        ``seed`` (int or null), whichever keys are present."""
+        """Host, lobby only: ``options`` (game options object or null).
+        A seed cannot be chosen (it would reveal every hand to the host)."""
         with room.lock:
             if room.state != "lobby":
                 raise PlayError("the game has started", 409)
-            options, seed = room.options, room.seed
+            if body.get("seed") is not None:
+                raise PlayError("a room's seed is always random")
+            options = room.options
             if "options" in body:
                 options = body["options"] or {}
                 if not isinstance(options, dict):
                     raise PlayError("options must be an object")
-            if "seed" in body:
-                seed = body["seed"]
-                if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool)):
-                    raise PlayError("seed must be an integer")
             n = self._players(room.game, options)
             if n != len(room.seats):   # a game whose options change its seat count
                 for i in range(n, len(room.seats)):
                     self._drop_seat_conns(room, i)
                 room.seats = (room.seats + [RoomSeat() for _ in range(n)])[:n]
                 room.n_players = n
-            room.options, room.seed = dict(options), seed
+            room.options = dict(options)
             self._changed(room)
 
     def start(self, room: Room) -> None:
@@ -306,6 +398,8 @@ class RoomManager:
                                 + ", ".join(str(i) for i in empty) + ")", 409)
             seats = [{"kind": "human", "name": s.name} if s.kind == "human"
                      else {"kind": "bot", "bot": s.bot} for s in room.seats]
+            if room.seed is None:
+                room.seed = random_seed()
             room.session = self.play.new(room.game, seats, room.seed, room.options, register=False)
             for rs, ps in zip(room.seats, room.session.seats):
                 if rs.kind == "bot":
@@ -326,30 +420,40 @@ class RoomManager:
             if rs.kind == "human":
                 if self._connected(room, seat):
                     raise PlayError(f"{rs.name} is connected", 409)
-                away = self.clock() - (rs.away_since if rs.away_since is not None else self.clock())
+                start = self._away_start(rs)
+                away = self.clock() - (start if start is not None else self.clock())
                 if away < AWAY_BEFORE_REPLACE:
                     raise PlayError(f"{rs.name} has been away for {int(away)} s; a player can be "
                                     f"replaced after {AWAY_BEFORE_REPLACE} s", 409)
             if bot not in self._bot_ids(room.game):
                 raise PlayError(f"unknown bot {bot!r}")
             name = rs.name or room.session.seats[seat].name
-            self._drop_seat_conns(room, seat)
+            # swap first: if the bot cannot take the seat, the player keeps it
             self.play.set_seat_bot(room.session, seat, bot)
+            self._drop_seat_conns(room, seat)
             room.seats[seat] = RoomSeat("bot", name, bot=bot, replaced_by_bot=True)
             self._after_step(room)
 
-    def act(self, room: Room, seat: int, index: int) -> None:
+    def act(self, room: Room, token: str | None, index: int) -> int:
+        """The move ``index`` by the seat whose token is ``token``; returns that seat."""
         with room.lock:
+            seat = self.require_seat(room, token)
             if room.state != "playing":
                 raise PlayError("there is no game in progress", 409)
+            self._seen(room, seat)
             self.play.act(room.session, seat, index)
             self._after_step(room)
+            return seat
 
-    def view(self, room: Room, seat: int | None) -> dict:
-        """Seat ``seat``'s view (or a spectator's, ``seat`` None)."""
+    def view(self, room: Room, token: str | None) -> dict:
+        """The view of the seat whose token is ``token`` (a wrong token is
+        refused), or with no token a spectator's."""
         with room.lock:
+            seat = self.require_seat(room, token) if token else None
             if room.session is None:
                 raise PlayError("the game has not started", 409)
+            if seat is not None:
+                self._seen(room, seat)
             out = self.play.view(room.session, seat)
             out["status"] = self._status(room)
             out["you"] = seat
@@ -358,6 +462,8 @@ class RoomManager:
 
     def _after_step(self, room: Room) -> None:
         if room.session is not None and room.session.env.done:
+            if room.state != "over":
+                room.over_at = self.clock()
             room.state = "over"
         elif room.session is not None:
             room.state = "playing"
@@ -371,18 +477,42 @@ class RoomManager:
             st.pop("seed", None)   # the seed determines every hand
         return st
 
-    def _connected(self, room: Room, seat: int) -> bool:
+    def _has_socket(self, room: Room, seat: int) -> bool:
         return any(c.seat == seat for c in room.conns.values())
+
+    def _connected(self, room: Room, seat: int, now: float | None = None) -> bool:
+        if self._has_socket(room, seat):
+            return True
+        seen = room.seats[seat].last_seen
+        now = self.clock() if now is None else now
+        return seen is not None and now - seen < PRESENT_SECONDS
+
+    @staticmethod
+    def _away_start(s: RoomSeat) -> float | None:
+        times = [t for t in (s.away_since, s.last_seen) if t is not None]
+        return max(times) if times else None
 
     def presence(self, room: Room) -> list[dict]:
         now = self.clock()
         out = []
         for i, s in enumerate(room.seats):
-            connected = self._connected(room, i)
-            away = s.away_since if s.kind == "human" and not connected else None
+            connected = self._connected(room, i, now)
+            away = self._away_start(s) if s.kind == "human" and not connected else None
             out.append({"connected": connected, "away_since": away,
                         "away_seconds": int(now - away) if away is not None else None})
         return out
+
+    def state(self, room: Room, seat_token: str | None, host_token: str | None) -> dict:
+        """``public`` for whoever holds these tokens (resolved under the lock;
+        a valid one counts as activity)."""
+        with room.lock:
+            you = self.seat_of(room, seat_token)
+            host = self.is_host(room, host_token)
+            if you is not None:
+                self._seen(room, you)
+            elif host:
+                self.touch(room)
+            return self.public(room, you=you, host=host)
 
     def public(self, room: Room, you: int | None = None, host: bool = False) -> dict:
         """The room as anyone may see it (no tokens, no hidden information)."""
@@ -396,9 +526,8 @@ class RoomManager:
                 "renderer": f"/static/{plugin.renderer}",
                 "stylesheet": f"/static/{plugin.stylesheet}" if plugin.stylesheet else None,
                 "n_players": room.n_players, "options": room.options,
-                # the host sees the seed they chose; everyone sees it once the game is over
-                "seed": (room.session.seed if room.state == "over" else
-                         room.seed if host else None),
+                # the seed determines every hand: shown to everyone once the game is over
+                "seed": room.session.seed if room.state == "over" else None,
                 "state": room.state, "version": room.version, "seats": seats,
                 "you": you, "host": host,
                 "status": None, "context": None, "log_path": None,
@@ -415,9 +544,11 @@ class RoomManager:
                 "seats": self.presence(room)}
 
     @staticmethod
-    def _push(conn: Conn, item: Any) -> None:
+    def _push(conn: Conn | None, item: Any) -> None:
+        if conn is None:
+            return
         try:
-            conn.loop.call_soon_threadsafe(conn.queue.put_nowait, item)
+            conn.loop.call_soon_threadsafe(conn.outbox.put, item)
         except RuntimeError:   # the socket's loop is closed: it is going away anyway
             pass
 
@@ -428,37 +559,73 @@ class RoomManager:
 
     def _changed(self, room: Room) -> None:
         room.version += 1
-        room.touched = self.clock()
+        room.touched = room.changed = self.clock()
         self._broadcast(room)
+
+    def _remove_conn(self, room: Room, cid: int) -> Conn | None:
+        """Unregister socket ``cid`` (``room.lock`` held)."""
+        conn = room.conns.pop(cid, None)
+        if conn is not None and conn.ip is not None:
+            with self._lock:
+                left = self._ip_sockets.get(conn.ip, 0) - 1
+                if left > 0:
+                    self._ip_sockets[conn.ip] = left
+                else:
+                    self._ip_sockets.pop(conn.ip, None)
+        return conn
 
     def _drop_seat_conns(self, room: Room, seat: int) -> None:
         """The seat's token stops working: its sockets are closed."""
         for cid, conn in list(room.conns.items()):
             if conn.seat == seat:
-                self._push(conn, ("close", CLOSE_SEAT_LOST))
-                del room.conns[cid]
+                self._push(self._remove_conn(room, cid), ("close", CLOSE_SEAT_LOST))
 
-    def connect(self, room: Room, seat: int | None, loop: Any, queue: Any) -> int:
-        """Register a socket (``seat`` None: a spectator). Everyone gets the
-        new presence; the newcomer gets the current state."""
+    def connect(self, room: Room, token: str | None, loop: Any, outbox: Any,
+                ip: str | None = None) -> tuple[int, int | None]:
+        """Register a socket for the seat whose token is ``token`` (none: a
+        spectator). Refused (``PlayError``; see ``close_code``) for a wrong
+        token, a room that has been dropped, or too many sockets. Everyone
+        gets the new presence; the newcomer gets the current state.
+        Returns ``(connection id, seat)``."""
         with room.lock:
+            if self.rooms.get(room.id) is not room:
+                raise PlayError("this room is gone", 410)
+            seat = None
+            if token:
+                seat = self.require_seat(room, token)
+            if len(room.conns) >= MAX_SOCKETS_PER_ROOM:
+                raise PlayError("too many connections to this room", 429)
+            with self._lock:
+                if ip is not None:
+                    if self._ip_sockets.get(ip, 0) >= MAX_SOCKETS_PER_IP:
+                        raise PlayError("too many connections from this address", 429)
+                    self._ip_sockets[ip] = self._ip_sockets.get(ip, 0) + 1
             cid = next(self._conn_ids)
-            conn = Conn(seat, loop, queue)
+            conn = Conn(seat, loop, outbox, ip)
             was = seat is not None and self._connected(room, seat)
             room.conns[cid] = conn
-            room.touched = self.clock()
+            if seat is not None:
+                self.touch(room)
             if seat is not None and not was:
                 self._broadcast(room)
             else:
                 self._push(conn, self.message(room))
-            return cid
+            return cid, seat
+
+    def heartbeat(self, room: Room, cid: int) -> None:
+        """A socket's ping: activity if it belongs to a seat (spectators'
+        pings keep nothing alive)."""
+        with room.lock:
+            conn = room.conns.get(cid)
+            if conn is not None and conn.seat is not None:
+                self.touch(room)
 
     def disconnect(self, room: Room, cid: int) -> None:
         with room.lock:
-            conn = room.conns.pop(cid, None)
+            conn = self._remove_conn(room, cid)
             if conn is None or conn.seat is None:
                 return
-            if not self._connected(room, conn.seat):
+            if not self._has_socket(room, conn.seat):
                 rs = room.seats[conn.seat]
                 if rs.kind == "human":
                     rs.away_since = self.clock()

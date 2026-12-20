@@ -154,7 +154,6 @@ async function drawSetup(games, game, saved, message) {
             value="${esc(s.name)}" aria-label="Name for seat P${i + 1}">
         </fieldset>`).join("")}
       </div>
-      <label class="setup-row">Seed <input name="seed" type="number" min="0" step="1" placeholder="random"></label>
       <p class="hint">With two or more humans, a "pass the device" screen hides each hand from the others.</p>
       <div class="setup-actions"><button type="submit" class="primary">Start game</button></div>
     </form>
@@ -191,8 +190,6 @@ async function drawSetup(games, game, saved, message) {
       if (kind === "bot") seat.bot = form.elements[`bot${i}`].value;
       body.seats.push(seat);
     }
-    const seed = form.elements.seed.value.trim();
-    if (seed !== "") body.seed = Number(seed);
     try { localStorage.setItem(SETUP_KEY, JSON.stringify({ game: game.name, seats: body.seats })); } catch { /* ignore */ }
     const btn = form.querySelector("button[type=submit]");
     btn.disabled = true;
@@ -254,7 +251,7 @@ async function startWith(data, resumed = false) {
   st.renderer = await loadGame(data);
   history.replaceState(null, "", `#play=${encodeURIComponent(data.id)}`);
   const names = data.seats.map((s, i) => `P${i + 1} ${s.name}`).join(" · ");
-  $("log-meta").innerHTML = `<b>${esc(data.game_title)}</b> · seed ${esc(data.seed)} · ${esc(names)}`;
+  $("log-meta").innerHTML = `<b>${esc(data.game_title)}</b>${data.seed != null ? ` · seed ${esc(data.seed)}` : ""} · ${esc(names)}`;
   // a resumed hot-seat game starts on the pass screen like any hand-over
   await next(resumed);
 }
