@@ -345,3 +345,10 @@ def test_private_listing_lists_everything_plus_samples(public_dirs):
     c2 = TestClient(create_app(public_dirs))
     assert BUNDLED not in [e["path"] for e in c2.get("/api/logs").json()]
     assert c2.get(f"/api/logs/{BUNDLED}").status_code == 404
+
+
+def test_static_files_are_revalidated(client):
+    for url in ("/", "/static/app.js"):
+        r = client.get(url)
+        assert r.status_code == 200
+        assert r.headers.get("cache-control") == "no-cache"

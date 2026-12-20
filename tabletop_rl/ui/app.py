@@ -57,6 +57,16 @@ from .plugins import GamePlugin, Registry, discover
 from .rooms import CLEANUP_EVERY, RoomManager
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+
+class RevalidatedStatic(StaticFiles):
+    """Static files the browser must revalidate (ETag -> 304) on every use,
+    so a deploy never leaves a visitor on stale JS/CSS modules."""
+
+    def file_response(self, *args, **kwargs):
+        resp = super().file_response(*args, **kwargs)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
 SAMPLES_PREFIX = "@samples/"   # URL prefix of the samples directory's logs
 MAX_MINE = 50                  # ``mine`` paths honoured per listing request
 
@@ -464,7 +474,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html")
+        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", RevalidatedStatic(directory=STATIC_DIR), name="static")
     return app
