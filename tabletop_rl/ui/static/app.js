@@ -10,10 +10,12 @@
 // score) collapse so the board can take the whole window.
 //
 // Play mode (play.js) shares the bar, board and drawer: "#play" is the
-// new-game form, "#play=<id>" a game in progress, "#log=<path>" a replay.
+// new-game form, "#play=<id>" a hot-seat game in progress, "#room=<id>" an
+// online room (room.js), "#log=<path>" a replay.
 
-import { $, esc, finalTableHtml, loadGame } from "./common.js";
-import { initPlay, isPlaying, leave as leavePlay, myLogs, resumeGame, showSetup } from "./play.js";
+import { $, esc, finalTableHtml, loadGame, myLogs } from "./common.js";
+import { initPlay, isPlaying, leave as leavePlay, resumeGame, showSetup } from "./play.js";
+import { initRoom, inRoom, leaveRoom, openRoom } from "./room.js";
 
 const ui = {
   logs: [],
@@ -92,6 +94,7 @@ function setRulesGame(game) {
 async function openLog(path, step = 0) {
   stopPlay();
   if (isPlaying()) leavePlay();
+  if (inRoom()) leaveRoom();
   $("board").innerHTML = `<p class="muted">Loading ${esc(path)}…</p>`;
   let data;
   try {
@@ -223,7 +226,10 @@ const togglePlay = () => (ui.timer ? stopPlay() : startPlay());
 // ------------------------------------------------------------------ wiring
 $("log-list").addEventListener("click", (e) => {
   const b = e.target.closest(".log-item");
-  if (b) openLog(b.dataset.path);
+  if (!b) return;
+  if (phone()) setSidebar(false);
+  if (location.hash.startsWith("#log=")) openLog(b.dataset.path);
+  else location.hash = `log=${encodeURIComponent(b.dataset.path)}&step=0`;
 });
 $("log-filter").addEventListener("input", renderList);
 function setSidebar(open) {
@@ -235,11 +241,17 @@ function setSidebar(open) {
 function setDrawer(open) {
   $("drawer").hidden = !open;
   $("toggle-drawer").setAttribute("aria-expanded", String(open));
-  $("toggle-drawer").querySelector("span").textContent = open ? "◂" : "▸";
-  try { localStorage.setItem("replay.drawer", open ? "1" : "0"); } catch { /* private mode */ }
+  $("toggle-drawer").querySelector(".drawer-arrow").textContent = open ? "◂" : "▸";
+  // on a phone the drawer is a full-screen overlay: don't let that decide the desktop default
+  if (window.innerWidth >= 720) try { localStorage.setItem("replay.drawer", open ? "1" : "0"); } catch { /* private mode */ }
   window.dispatchEvent(new Event("resize"));
 }
 $("toggle-sidebar").addEventListener("click", () => setSidebar($("sidebar").classList.contains("hidden")));
+// phone overlays: the close buttons, and picking a log closes the log list
+for (const b of document.querySelectorAll(".overlay-close")) {
+  b.addEventListener("click", () => (b.dataset.close === "drawer" ? setDrawer(false) : setSidebar(false)));
+}
+const phone = () => window.innerWidth < 720;
 $("toggle-drawer").addEventListener("click", () => setDrawer($("drawer").hidden));
 $("btn-first").addEventListener("click", () => { stopPlay(); go(0); });
 $("btn-prev").addEventListener("click", () => { stopPlay(); go(ui.step - 1); });
@@ -276,27 +288,32 @@ document.addEventListener("keydown", (e) => {
 
 function fromHash() {
   const h = new URLSearchParams(location.hash.slice(1));
-  return { log: h.get("log"), step: Number(h.get("step") || 0), play: h.has("play"), game: h.get("play") };
+  return { log: h.get("log"), step: Number(h.get("step") || 0), play: h.has("play"), game: h.get("play"), room: h.get("room") };
 }
 
 // ------------------------------------------------------------------ play mode
-initPlay({
-  enterPlay() {
-    stopPlay();
-    ui.data = null;
-    $("controls").hidden = true;
-    $("timeline").hidden = true;
-    if (ui.sidebarAuto || window.innerWidth < 1400) setSidebar(false);
-    renderList();
-  },
-  refreshLogs: loadList,
-});
+function enterPlay() {
+  stopPlay();
+  ui.data = null;
+  $("controls").hidden = true;
+  $("timeline").hidden = true;
+  if (ui.sidebarAuto || window.innerWidth < 1400) setSidebar(false);
+  if (window.innerWidth < 720 && !$("drawer").hidden) setDrawer(false);
+  renderList();
+}
+initPlay({ enterPlay, refreshLogs: loadList });
+initRoom({ enterRoom: enterPlay, refreshLogs: loadList, setRulesGame });
 $("btn-mode-play").addEventListener("click", () => {
   if (location.hash === "#play") showSetup();
   else location.hash = "play";
 });
 
 function route(h) {
+  if (h.room) {
+    if (isPlaying()) leavePlay();
+    return openRoom(h.room);
+  }
+  leaveRoom();
   if (h.play) return h.game ? resumeGame(h.game) : showSetup();
   if (!h.log) return null;
   if (ui.data && ui.data.path === h.log) return go(h.step);
@@ -308,12 +325,13 @@ window.addEventListener("hashchange", () => route(fromHash()));
 
 let drawerPref = null;
 try { drawerPref = localStorage.getItem("replay.drawer"); } catch { /* private mode */ }
-setDrawer(drawerPref === null ? window.innerWidth >= 1600 : drawerPref === "1");
+setDrawer(window.innerWidth < 720 ? false : drawerPref === null ? window.innerWidth >= 1600 : drawerPref === "1");
 
 await Promise.all([loadList(), loadRules()]);
 const initial = fromHash();
 // the log list starts open only when there is nothing to watch yet; picking a
 // log then folds it away so the board gets the room
-setSidebar(!initial.log && !initial.play);
-ui.sidebarAuto = !initial.log && !initial.play;
+const nothing = !initial.log && !initial.play && !initial.room;
+setSidebar(nothing && window.innerWidth >= 720);
+ui.sidebarAuto = nothing;
 route(initial);

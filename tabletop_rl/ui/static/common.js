@@ -32,3 +32,53 @@ export async function loadGame({ renderer, stylesheet }) {
   if (!loaded.has(renderer)) loaded.set(renderer, await import(renderer));
   return loaded.get(renderer);
 }
+
+// A short error/notice at the bottom of the screen.
+export function toast(msg, kind = "error") {
+  const t = document.createElement("div");
+  t.className = `toast${kind === "info" ? " info" : ""}`;
+  t.setAttribute("role", kind === "info" ? "status" : "alert");
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 4500);
+}
+
+// Log paths of the finished games this browser played, newest first
+// (localStorage "logs.mine"; a public server lists only these and the samples).
+const MINE_KEY = "logs.mine";
+const MINE_MAX = 50;
+export function myLogs() {
+  try {
+    const v = JSON.parse(localStorage.getItem(MINE_KEY) || "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch { return []; }
+}
+export function rememberLog(path) {
+  if (!path) return;
+  const list = [path, ...myLogs().filter((p) => p !== path)].slice(0, MINE_MAX);
+  try { localStorage.setItem(MINE_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+}
+
+// The game-over dialog over the board. status: {final, log_path};
+// newHref/newLabel: the "play again" link; onClose: "look at the table".
+export function showOverDialog(container, { final, log_path }, { newHref = "#play", newLabel = "New game", onClose } = {}) {
+  container.querySelector(":scope > .play-over")?.remove();
+  const winner = final && final.placing?.length ? final.players[final.placing[0]] : null;
+  const box = document.createElement("div");
+  box.className = "play-over";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", "Game over");
+  box.innerHTML = `<div class="over-card">
+    <h2>Game over${winner ? `: ${esc(winner.split(" · ")[0])} wins` : ""}</h2>
+    ${final ? finalTableHtml(final) : `<p class="muted">No score table.</p>`}
+    <p class="muted small">Saved as ${esc(log_path || "?")}</p>
+    <div class="over-actions">
+      ${log_path ? `<a class="btn primary" href="#log=${encodeURIComponent(log_path)}&step=0">Review in replay</a>` : ""}
+      <a class="btn" href="${esc(newHref)}">${esc(newLabel)}</a>
+      <button class="btn" data-over-close>Look at the table</button>
+    </div></div>`;
+  container.appendChild(box);
+  box.querySelector("[data-over-close]").addEventListener("click", () => { box.remove(); onClose?.(); });
+  box.querySelector(".btn")?.focus();
+  return box;
+}

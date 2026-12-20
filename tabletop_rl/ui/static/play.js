@@ -14,7 +14,10 @@
 // Finished games' log paths go to localStorage "logs.mine", which the replay
 // list asks the server for (a public server lists nothing else but samples).
 
-import { $, esc, finalTableHtml, loadGame } from "./common.js";
+import { $, esc, finalTableHtml, loadGame, myLogs, rememberLog, showOverDialog, toast } from "./common.js";
+import { createRoom, roomName } from "./room.js";
+
+export { myLogs };
 
 let shell = null;    // hooks into the replay shell (see initPlay)
 const st = {
@@ -48,26 +51,11 @@ function enter() {
 }
 
 const TOKEN_KEY = (id) => `play.token.${id}`;
-const MINE_KEY = "logs.mine";
-const MINE_MAX = 50;
-
 function loadToken(id) {
   try { return localStorage.getItem(TOKEN_KEY(id)); } catch { return null; }
 }
 function saveToken(id, token) {
   try { localStorage.setItem(TOKEN_KEY(id), token); } catch { /* ignore */ }
-}
-
-// Log paths of the finished games this browser played, newest first.
-export function myLogs() {
-  try {
-    const v = JSON.parse(localStorage.getItem(MINE_KEY) || "[]");
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
-  } catch { return []; }
-}
-function rememberLog(path) {
-  const list = [path, ...myLogs().filter((p) => p !== path)].slice(0, MINE_MAX);
-  try { localStorage.setItem(MINE_KEY, JSON.stringify(list)); } catch { /* ignore */ }
 }
 
 async function api(path, body, token = null) {
@@ -170,6 +158,14 @@ async function drawSetup(games, game, saved, message) {
       <p class="hint">With two or more humans, a "pass the device" screen hides each hand from the others.</p>
       <div class="setup-actions"><button type="submit" class="primary">Start game</button></div>
     </form>
+    <form id="room-form" class="setup-card friends-card" autocomplete="off">
+      <h2>Play with friends online</h2>
+      <p class="hint">Each player on their own phone or computer: create a room for ${esc(game.title)}, send your friends its link, and let bots fill any empty seats.</p>
+      <div class="friends-row">
+        <input name="name" type="text" maxlength="24" placeholder="Your name" aria-label="Your name" value="${esc(roomName())}" required>
+        <button type="submit" class="primary">Create room</button>
+      </div>
+    </form>
   </div>`;
   const form = $("play-form");
   form.addEventListener("change", (e) => {
@@ -209,6 +205,23 @@ async function drawSetup(games, game, saved, message) {
       btn.disabled = false;
       btn.textContent = "Start game";
       toast(`Could not start: ${err.message}`);
+    }
+  });
+  const roomForm = $("room-form");
+  roomForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = roomForm.elements.name.value.trim();
+    if (!name) { roomForm.elements.name.focus(); return; }
+    const btn = roomForm.querySelector("button[type=submit]");
+    btn.disabled = true;
+    btn.textContent = "Creating…";
+    try {
+      const id = await createRoom(game.name, name);
+      location.hash = `room=${encodeURIComponent(id)}`;
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = "Create room";
+      toast(`Could not create a room: ${err.message}`);
     }
   });
   form.querySelector("input[type=radio]:checked")?.focus();
@@ -339,32 +352,5 @@ async function act(seat, index) {
 }
 
 function showOver() {
-  const s = st.status;
-  const f = s.final;
-  const winner = f && f.placing?.length ? f.players[f.placing[0]] : null;
-  const box = document.createElement("div");
-  box.className = "play-over";
-  box.setAttribute("role", "dialog");
-  box.setAttribute("aria-label", "Game over");
-  box.innerHTML = `<div class="over-card">
-    <h2>Game over${winner ? `: ${esc(winner.split(" · ")[0])} wins` : ""}</h2>
-    ${f ? finalTableHtml(f) : `<p class="muted">No score table.</p>`}
-    <p class="muted small">Saved as ${esc(s.log_path || "?")}</p>
-    <div class="over-actions">
-      ${s.log_path ? `<a class="btn primary" href="#log=${encodeURIComponent(s.log_path)}&step=0">Review in replay</a>` : ""}
-      <a class="btn" href="#play">New game</a>
-      <button class="btn" id="over-close">Look at the table</button>
-    </div></div>`;
-  $("board").appendChild(box);
-  box.querySelector("#over-close").addEventListener("click", () => { st.overDismissed = true; box.remove(); });
-  box.querySelector(".btn.primary, .btn")?.focus();
-}
-
-function toast(msg) {
-  const t = document.createElement("div");
-  t.className = "toast";
-  t.setAttribute("role", "alert");
-  t.textContent = msg;
-  document.body.appendChild(t);
-  setTimeout(() => t.remove(), 4500);
+  showOverDialog($("board"), st.status, { onClose: () => { st.overDismissed = true; } });
 }
