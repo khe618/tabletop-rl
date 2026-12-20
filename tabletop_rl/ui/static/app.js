@@ -23,6 +23,8 @@ const ui = {
   renderer: null,    // the game's renderer module
   step: 0,
   timer: null,
+  playing: false,    // autoplay on (it may be waiting for the renderer: see schedule())
+  playGen: 0,
   showAllMoves: false,
   sidebarAuto: false,  // the log list was opened for lack of a log: fold it on first pick
   wasAtEnd: false,
@@ -205,23 +207,41 @@ function renderFinal() {
 }
 
 // ------------------------------------------------------------------ playback
+// Autoplay shows the next step `speed` ms after the last one. A renderer may
+// export whenIdle(): a promise for the end of the current step's must-see
+// moment (e.g. a round summary); autoplay waits for it as well.
 function startPlay() {
   if (!ui.data) return;
   if (ui.step >= ui.data.views.length - 1) go(0);
+  ui.playing = true;
   $("btn-play").textContent = "❚❚";
-  const tick = () => {
-    if (ui.step >= ui.data.views.length - 1) { stopPlay(); return; }
-    go(ui.step + 1);
-    ui.timer = setTimeout(tick, Number($("speed").value));
-  };
-  ui.timer = setTimeout(tick, Number($("speed").value));
+  schedule();
+}
+function schedule() {
+  const gen = ++ui.playGen;
+  const t0 = performance.now();
+  let idle;
+  try { idle = ui.renderer?.whenIdle?.(); } catch { idle = null; }
+  Promise.resolve(idle).catch(() => {}).then(() => {
+    if (!ui.playing || gen !== ui.playGen) return;
+    ui.timer = setTimeout(tick, Math.max(0, Number($("speed").value) - (performance.now() - t0)));
+  });
+}
+function tick() {
+  ui.timer = null;
+  if (!ui.playing || !ui.data) return;
+  if (ui.step >= ui.data.views.length - 1) { stopPlay(); return; }
+  go(ui.step + 1);
+  schedule();
 }
 function stopPlay() {
   if (ui.timer) clearTimeout(ui.timer);
   ui.timer = null;
+  ui.playing = false;
+  ui.playGen++;
   $("btn-play").textContent = "▶";
 }
-const togglePlay = () => (ui.timer ? stopPlay() : startPlay());
+const togglePlay = () => (ui.playing ? stopPlay() : startPlay());
 
 // ------------------------------------------------------------------ wiring
 $("log-list").addEventListener("click", (e) => {

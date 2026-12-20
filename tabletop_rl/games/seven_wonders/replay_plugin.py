@@ -690,8 +690,8 @@ class SevenWondersPlugin:
                 pl.pop(k, None)
             moves = []
             for m in pl["moves"]:
-                if m["kind"] == "leftover":
-                    continue
+                # a card going face down (wonder stage, discard, an Age's
+                # leftover) moves in public, but its face stays hidden
                 if m["dst"] in ("wonder", "discard"):
                     m = {**m, "card": None, "age": CARDS[m["card"]].age}
                 moves.append(m)
