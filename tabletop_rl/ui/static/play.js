@@ -312,7 +312,7 @@ async function showSeat(seat) {
   const s = data.status;
   const mine = !s.done && s.waiting.includes(seat);
   try {
-    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i) => act(seat, i), locked: !mine });
+    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i) => act(seat, i), locked: !mine, waiting: s.waiting });
   } catch (e) {
     console.error(e);
     $("board").innerHTML = `<div class="error-box">Renderer error: ${esc(e.message || e)}</div>`;

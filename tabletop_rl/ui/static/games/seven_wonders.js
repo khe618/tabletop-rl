@@ -46,7 +46,7 @@
 //   renderTable(view, ctx, opts)           the whole stage.
 //
 // Play mode: the generic shell calls
-//   renderPlay(container, view, ctx, {seat, onAct, locked})
+//   renderPlay(container, view, ctx, {seat, onAct, locked, waiting})
 // with a play view (replay_plugin.py play_view: other seats' hands, held
 // picks, tucked cards and discard faces are already removed server-side).
 // Hand cards become selectable (click / Enter); the chooser then offers the
@@ -98,6 +98,7 @@ const ui = {
   phone: false,       // container narrower than PHONE_W: vertical layout
   expandFlip: new Set(),  // phone: seats whose strip is toggled from its default
   drawnAs: "",        // perspective of the table on screen (see perspective())
+  waiting: null,      // play: seats still to choose (from the shell's status), or null
 };
 
 export function setInteraction({ mode = "replay", seat, onAction = null } = {}) {
@@ -723,7 +724,9 @@ function playChooser(p, view, ctx) {
   const kind = view.decision.kind;
   const acting = pl.pending && view.decision.players.includes(p) && !ui.locked && !ui.spectator;
   if (!acting) {
-    const others = view.decision.players.filter((q) => ui.spectator || q !== p).map((q) => ctx.seats[q].label);
+    // who still has to choose: the shell's status knows who already has
+    const still = ui.mode === "play" && ui.waiting ? ui.waiting : view.decision.players;
+    const others = still.filter((q) => ui.spectator || q !== p).map((q) => ctx.seats[q].label);
     return `<div class="chooser idle"><span class="ch-h">${others.length ? `Waiting for ${esc(others.join(", "))}` : "Waiting for the others"}</span></div>`;
   }
   if (kind === "pay") {
@@ -1149,6 +1152,7 @@ export function render(container, view, ctx) {
   ui.mode = "replay";
   ui.onAction = null;
   ui.locked = false;
+  ui.waiting = null;
   ui.spectator = false;
   show(container, view, ctx);
 }
@@ -1172,7 +1176,7 @@ export function renderPlay(container, view, ctx, opts = {}) {
   playNow(container, view, ctx, opts);
 }
 
-function playNow(container, view, ctx, { seat = null, onAct, locked = false } = {}) {
+function playNow(container, view, ctx, { seat = null, onAct, locked = false, waiting = null } = {}) {
   const spectator = seat === null || seat === undefined;
   const pl = spectator ? null : view.players[seat];
   const sameDecision = ui.mode === "play" && ui.ctx === ctx && ui.view && ui.view.step === view.step
@@ -1185,6 +1189,7 @@ function playNow(container, view, ctx, { seat = null, onAct, locked = false } = 
   else if (!(ui.viewAs >= 0 && ui.viewAs < view.players.length)) ui.viewAs = 0;
   ui.showHands = false;
   ui.locked = spectator || !!locked;
+  ui.waiting = Array.isArray(waiting) ? waiting : null;
   ui.onAction = spectator ? null : (a) => {
     let e = null;
     if (a.kind === "pay") e = (pl.pay_options || []).find((o) => o.left === a.left && o.right === a.right);

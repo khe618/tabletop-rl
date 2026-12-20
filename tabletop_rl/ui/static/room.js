@@ -586,7 +586,7 @@ function paintGame() {
   const mine = you != null && !s.done && s.waiting.includes(you);
   const board = $("board");
   try {
-    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i) => act(i), locked: !mine });
+    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i) => act(i), locked: !mine, waiting: s.waiting });
   } catch (e) {
     console.error(e);
     board.innerHTML = `<div class="error-box">${you == null
