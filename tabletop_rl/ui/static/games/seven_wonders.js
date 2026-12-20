@@ -1170,7 +1170,13 @@ export function renderPlay(container, view, ctx, opts = {}) {
   const mounted = ui.container === container && !!container.querySelector(":scope > .sw-viewport");
   if (ui.mode === "play" && mounted && ui.ctx === ctx && busy()
       && (motion.holding || (ui.view && view.step === ui.view.step))) {
-    motion.deferred = () => { if (id === motion.deferId) playNow(container, view, ctx, opts); };
+    // the shell may have moved on meanwhile (left the room, opened a form):
+    // only draw if this table is still the one on screen
+    motion.deferred = () => {
+      if (id !== motion.deferId || ui.container !== container) return;
+      if (!container.isConnected || !container.querySelector(":scope > .sw-viewport")) return;
+      playNow(container, view, ctx, opts);
+    };
     return;
   }
   playNow(container, view, ctx, opts);
