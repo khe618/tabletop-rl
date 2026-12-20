@@ -110,6 +110,7 @@ function stopLive() {
   clearInterval(R.pollTimer);
   clearInterval(R.pingTimer);
   clearInterval(R.tickTimer);
+  clearTimeout(R.viewRetry);
   R.wsTimer = R.pollTimer = R.pingTimer = R.tickTimer = null;
   if (R.ws) {
     const ws = R.ws;
@@ -277,7 +278,7 @@ function connect() {
     let msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.type !== "state") return;
-    if (!R.room || msg.version !== R.room.version || msg.state !== R.room.state) { sync(); return; }
+    if (!R.room || msg.version !== R.room.version || msg.state !== R.room.state || viewStale()) { sync(); return; }
     // presence only: who is connected / away
     msg.seats.forEach((p, i) => { if (R.room.seats[i]) Object.assign(R.room.seats[i], p); });
     R.at = Date.now();
@@ -575,6 +576,7 @@ async function renderGame(g) {
         return;
       }
       if (!R.view) $("board").innerHTML = `<div class="error-box">Could not load the table: ${esc(e.message)}</div>`;
+      retryView(g);
       return;
     }
     if (g !== gen) return;
@@ -583,6 +585,14 @@ async function renderGame(g) {
     R.viewVersion = room.version;
   }
   paintGame();
+}
+
+// the table is older than the room (a /view fetch failed): the version will
+// not move again on its own, so retry until it catches up
+const viewStale = () => R.mode === "game" && R.room && R.viewVersion !== R.room.version;
+function retryView(g) {
+  clearTimeout(R.viewRetry);
+  R.viewRetry = setTimeout(() => { if (g === gen && viewStale()) sync(); }, 3000);
 }
 
 function paintGame() {

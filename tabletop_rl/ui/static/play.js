@@ -242,7 +242,9 @@ export async function resumeGame(id) {
 
 async function startWith(data, resumed = false) {
   st.id = data.id;
-  st.token = loadToken(data.id);
+  // a new game's reply carries the token; a resumed one comes from storage
+  // (if storage is blocked the game still plays here, it just can't be resumed)
+  st.token = data.token || loadToken(data.id);
   st.info = data;
   st.ctx = data.context;
   st.status = data;
