@@ -61,6 +61,19 @@ export function rememberLog(path) {
 
 // The game-over dialog over the board. status: {final, log_path};
 // newHref/newLabel: the "play again" link; onClose: "look at the table".
+// Resolves once the renderer's must-see moment (whenIdle(), e.g. the final
+// military summary) is over, including one started by a render that was
+// waiting behind it. Renderers without whenIdle resolve at once.
+export async function afterMoment(renderer) {
+  for (let i = 0; i < 4; i++) {
+    let idle;
+    try { idle = renderer?.whenIdle?.(); } catch { idle = null; }
+    if (!idle) return;
+    await Promise.resolve(idle).catch(() => {});
+    await new Promise((r) => setTimeout(r, 0));   // a deferred render draws now
+  }
+}
+
 export function showOverDialog(container, { final, log_path }, { newHref = "#play", newLabel = "New game", onClose } = {}) {
   container.querySelector(":scope > .play-over")?.remove();
   const winner = final && final.placing?.length ? final.players[final.placing[0]] : null;

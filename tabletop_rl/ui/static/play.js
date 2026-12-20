@@ -14,7 +14,7 @@
 // Finished games' log paths go to localStorage "logs.mine", which the replay
 // list asks the server for (a public server lists nothing else but samples).
 
-import { $, esc, finalTableHtml, loadGame, myLogs, rememberLog, showOverDialog, toast } from "./common.js";
+import { $, afterMoment, esc, finalTableHtml, loadGame, myLogs, rememberLog, showOverDialog, toast } from "./common.js";
 import { createRoom, roomName } from "./room.js";
 
 export { myLogs };
@@ -348,6 +348,11 @@ async function act(seat, index) {
   await next();
 }
 
+// After the last step's must-see moment (the final military summary), if any.
 function showOver() {
-  showOverDialog($("board"), st.status, { onClose: () => { st.overDismissed = true; } });
+  const id = st.id;
+  afterMoment(st.renderer).then(() => {
+    if (st.id !== id || st.overDismissed) return;
+    showOverDialog($("board"), st.status, { onClose: () => { st.overDismissed = true; } });
+  });
 }

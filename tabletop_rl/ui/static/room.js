@@ -18,7 +18,7 @@
 // socket is down the page polls every 3 s and reconnects with backoff
 // (1 s doubling to 15 s), showing a "Reconnecting…" pill.
 
-import { $, esc, finalTableHtml, loadGame, rememberLog, showOverDialog, toast } from "./common.js";
+import { $, afterMoment, esc, finalTableHtml, loadGame, rememberLog, showOverDialog, toast } from "./common.js";
 
 const KEY = (id) => `room.${id}`;
 const NAME_KEY = "room.name";
@@ -85,7 +85,7 @@ const fresh = () => ({
   down: false, syncing: false, again: false, gone: false,
   mode: null,          // what the board shows: "lobby" | "game" | "gone"
   renderer: null, ctx: null, ctxKey: "", view: null, viewVersion: null,
-  busy: false, overDismissed: false, remembered: false,
+  busy: false, overDismissed: false, overWaiting: false, remembered: false,
   confirm: null,       // seat whose "remove / free" is awaiting its confirm click
   floatHtml: "",
 });
@@ -608,8 +608,17 @@ function paintGame() {
       R.remembered = true;
       shell.refreshLogs();
     }
-    if (!R.overDismissed && !board.querySelector(":scope > .play-over")) {
-      showOverDialog(board, s, { newHref: "#play", newLabel: "New game", onClose: () => { R.overDismissed = true; } });
+    if (!R.overDismissed && !R.overWaiting && !board.querySelector(":scope > .play-over")) {
+      // let the last step's must-see moment (the final military summary) play
+      // out before the dialog covers the table
+      R.overWaiting = true;
+      const g = gen;
+      afterMoment(R.renderer).then(() => {
+        if (g !== gen) return;
+        R.overWaiting = false;
+        if (R.overDismissed || board.querySelector(":scope > .play-over")) return;
+        showOverDialog(board, s, { newHref: "#play", newLabel: "New game", onClose: () => { R.overDismissed = true; } });
+      });
     }
   }
 }
