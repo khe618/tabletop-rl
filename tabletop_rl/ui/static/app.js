@@ -13,7 +13,7 @@
 // new-game form, "#play=<id>" a game in progress, "#log=<path>" a replay.
 
 import { $, esc, finalTableHtml, loadGame } from "./common.js";
-import { initPlay, isPlaying, leave as leavePlay, resumeGame, showSetup } from "./play.js";
+import { initPlay, isPlaying, leave as leavePlay, myLogs, resumeGame, showSetup } from "./play.js";
 
 const ui = {
   logs: [],
@@ -29,7 +29,9 @@ const ui = {
 // ------------------------------------------------------------------ logs list
 async function loadList() {
   try {
-    const res = await fetch("/api/logs");
+    // a public server lists only its samples plus the games this browser played
+    const mine = myLogs();
+    const res = await fetch(mine.length ? `/api/logs?mine=${encodeURIComponent(mine.join(","))}` : "/api/logs");
     ui.logs = await res.json();
   } catch (e) {
     $("log-list").innerHTML = `<p class="error-box">Could not load logs: ${esc(e)}</p>`;

@@ -7,6 +7,12 @@
 // With two or more humans a "pass the device" screen comes between them, so
 // nobody sees another human's hand. Bots move on the server as soon as they
 // are pending. A finished game is saved as a log and opens in replay mode.
+//
+// The server gives each game a secret token when it is created; seat views
+// and moves need it (header X-Play-Token). It is kept in localStorage under
+// play.token.<id>, so only the browser that started a game can play it.
+// Finished games' log paths go to localStorage "logs.mine", which the replay
+// list asks the server for (a public server lists nothing else but samples).
 
 import { $, esc, finalTableHtml, loadGame } from "./common.js";
 
@@ -14,6 +20,7 @@ let shell = null;    // hooks into the replay shell (see initPlay)
 const st = {
   active: false,
   id: null,
+  token: null,       // this game's secret (from POST /api/play/new)
   info: null,        // renderer, stylesheet, game_title, context
   ctx: null,
   status: null,
@@ -29,6 +36,7 @@ export const isPlaying = () => st.active;
 export function leave() {
   st.active = false;
   st.id = null;
+  st.token = null;
   st.shown = null;
   document.body.classList.remove("mode-play");
 }
@@ -39,9 +47,35 @@ function enter() {
   shell.enterPlay();
 }
 
-async function api(path, body) {
-  const res = await fetch(path, body === undefined ? undefined : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+const TOKEN_KEY = (id) => `play.token.${id}`;
+const MINE_KEY = "logs.mine";
+const MINE_MAX = 50;
+
+function loadToken(id) {
+  try { return localStorage.getItem(TOKEN_KEY(id)); } catch { return null; }
+}
+function saveToken(id, token) {
+  try { localStorage.setItem(TOKEN_KEY(id), token); } catch { /* ignore */ }
+}
+
+// Log paths of the finished games this browser played, newest first.
+export function myLogs() {
+  try {
+    const v = JSON.parse(localStorage.getItem(MINE_KEY) || "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch { return []; }
+}
+function rememberLog(path) {
+  const list = [path, ...myLogs().filter((p) => p !== path)].slice(0, MINE_MAX);
+  try { localStorage.setItem(MINE_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+}
+
+async function api(path, body, token = null) {
+  const headers = {};
+  if (token) headers["X-Play-Token"] = token;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, body === undefined ? { headers } : {
+    method: "POST", headers, body: JSON.stringify(body),
   });
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }
@@ -169,6 +203,7 @@ async function drawSetup(games, game, saved, message) {
     btn.textContent = "Dealing…";
     try {
       const data = await api("/api/play/new", body);
+      saveToken(data.id, data.token);
       await startWith(data);
     } catch (err) {
       btn.disabled = false;
@@ -182,6 +217,10 @@ async function drawSetup(games, game, saved, message) {
 // ------------------------------------------------------------------ game
 export async function resumeGame(id) {
   enter();
+  if (!loadToken(id)) {
+    showSetup("This game was started in another browser. Only that browser can play it; start a new game here.");
+    return;
+  }
   $("board").innerHTML = `<p class="muted">Loading game…</p>`;
   try {
     const data = await api(`/api/play/${encodeURIComponent(id)}`);
@@ -193,6 +232,7 @@ export async function resumeGame(id) {
 
 async function startWith(data, resumed = false) {
   st.id = data.id;
+  st.token = loadToken(data.id);
   st.info = data;
   st.ctx = data.context;
   st.status = data;
@@ -252,7 +292,7 @@ function thinkingNote() {
 async function showSeat(seat) {
   let data;
   try {
-    data = await api(`/api/play/${encodeURIComponent(st.id)}/view?seat=${seat}`);
+    data = await api(`/api/play/${encodeURIComponent(st.id)}/view?seat=${seat}`, undefined, st.token);
   } catch (e) {
     $("board").innerHTML = `<div class="error-box">Could not load the table: ${esc(e.message)}</div>`;
     return;
@@ -274,6 +314,7 @@ async function showSeat(seat) {
       : `Waiting for ${others.join(", ") || "the others"}`;
   setDrawer({ events: data.history, thinking: thinkingNote(), final: s.done ? s.final : null });
   if (s.done) {
+    if (s.log_path) rememberLog(s.log_path);
     shell.refreshLogs();
     if (!st.overDismissed) showOver();
   }
@@ -284,7 +325,7 @@ async function act(seat, index) {
   st.busy = true;
   document.body.classList.add("play-busy");
   try {
-    st.status = await api(`/api/play/${encodeURIComponent(st.id)}/act`, { seat, action_index: index });
+    st.status = await api(`/api/play/${encodeURIComponent(st.id)}/act`, { seat, action_index: index }, st.token);
   } catch (e) {
     toast(`Move refused: ${e.message}`);
     st.busy = false;

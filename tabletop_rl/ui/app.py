@@ -8,16 +8,21 @@ Endpoints
 ``GET /api/games``           installed games (+ ``rules`` URL when the plugin has a rules page)
 ``GET /api/games/{n}/reference``  the plugin's static reference data (``plugin.reference()``)
 ``GET /rules/{name}``        the plugin's rules page (``plugin.rules_page``, under ui/static)
-``GET /api/logs``            every log under the logs directory (recursive)
+``GET /api/logs?mine=a,b``   the log list: every log under the logs directory
+                             (recursive) plus the samples directory; with
+                             ``public`` only the samples plus the ``mine`` paths
 ``GET /api/logs/{path}``     one log: meta, views, final, annotations, context
+                             (samples live under ``@samples/``)
 
 Play mode (see ``play.py``)
 ``GET  /api/play/games``            games whose plugin can be played
 ``GET  /api/play/bots?game=``       agent checkpoints + scripted bots for a game
 ``POST /api/play/new``              ``{game, seats: [{kind, bot?, name?}], seed?, options?}``
-``GET  /api/play/{id}``             status + static render context
-``GET  /api/play/{id}/view?seat=s`` seat ``s``'s view (hidden information removed)
-``POST /api/play/{id}/act``         ``{seat, action_index}``
+                                    (the reply's ``token`` is shown only here)
+``GET  /api/play/{id}``             status + static render context (public)
+``GET  /api/play/{id}/view?seat=s`` seat ``s``'s view (hidden information removed);
+                                    header ``X-Play-Token`` required
+``POST /api/play/{id}/act``         ``{seat, action_index}``; ``X-Play-Token`` required
 """
 
 from __future__ import annotations
@@ -27,7 +32,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -35,21 +40,51 @@ from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
 
 STATIC_DIR = Path(__file__).parent / "static"
+SAMPLES_PREFIX = "@samples/"   # URL prefix of the samples directory's logs
+MAX_MINE = 50                  # ``mine`` paths honoured per listing request
 
 
 class LogStore:
-    """Finds logs on disk and caches what the plugins make of them."""
+    """Finds logs on disk and caches what the plugins make of them.
 
-    def __init__(self, root: Path, registry: Registry, cache_size: int = 16):
+    Logs come from ``root`` (path = relative path) and, optionally, a samples
+    directory (path = ``@samples/`` + relative path). A path that starts with
+    ``@samples/`` never refers to the logs directory, so the two cannot collide."""
+
+    def __init__(self, root: Path, registry: Registry, cache_size: int = 16,
+                 samples: Path | None = None):
         self.root = Path(root).resolve()
+        self.samples = Path(samples).resolve() if samples is not None else None
         self.registry = registry
         self._meta: dict[str, tuple[float, dict | None]] = {}
         self._detail: OrderedDict[tuple[str, float], dict] = OrderedDict()
         self._cache_size = cache_size
 
+    @staticmethod
+    def _inside(root: Path, rel: str) -> Path | None:
+        """``root/rel`` if it is an existing ``.json`` file strictly inside ``root``."""
+        if not rel or "\x00" in rel:
+            return None
+        try:
+            p = (root / rel).resolve()
+        except (OSError, ValueError):
+            return None
+        if root not in p.parents or p.suffix != ".json" or not p.is_file():
+            return None
+        return p
+
+    def find(self, rel: str) -> Path | None:
+        if rel.startswith(SAMPLES_PREFIX):
+            if self.samples is None:
+                return None
+            return self._inside(self.samples, rel[len(SAMPLES_PREFIX):])
+        if rel.startswith("@samples"):
+            return None
+        return self._inside(self.root, rel)
+
     def resolve(self, rel: str) -> Path:
-        p = (self.root / rel).resolve()
-        if self.root not in p.parents or p.suffix != ".json" or not p.is_file():
+        p = self.find(rel)
+        if p is None:
             raise HTTPException(404, f"no log {rel!r}")
         return p
 
@@ -57,12 +92,30 @@ class LogStore:
         raw = json.loads(path.read_text(encoding="utf-8"))
         return self.registry.for_raw(raw), raw
 
-    def listing(self) -> list[dict]:
+    def listing(self, public: bool = False, mine: list[str] | None = None) -> list[dict]:
+        """Samples first, then the logs directory: all of it, or with
+        ``public`` only the ``mine`` paths that name logs inside it."""
+        found: list[tuple[Path, str]] = []
+        if self.samples is not None and self.samples.is_dir():
+            found += [(p, SAMPLES_PREFIX + p.relative_to(self.samples).as_posix())
+                      for p in sorted(self.samples.rglob("*.json"))]
+        if not public:
+            if self.root.is_dir():
+                found += [(p, p.relative_to(self.root).as_posix())
+                          for p in sorted(self.root.rglob("*.json"))
+                          if not p.relative_to(self.root).as_posix().startswith("@samples")]
+        else:
+            seen = set()
+            for rel in (mine or [])[:MAX_MINE]:
+                if rel.startswith("@samples"):
+                    continue
+                p = self._inside(self.root, rel)
+                if p is None or p in seen:
+                    continue
+                seen.add(p)
+                found.append((p, p.relative_to(self.root).as_posix()))
         out = []
-        if not self.root.is_dir():
-            return out
-        for path in sorted(self.root.rglob("*.json")):
-            rel = path.relative_to(self.root).as_posix()
+        for path, rel in found:
             mtime = path.stat().st_mtime
             hit = self._meta.get(rel)
             if hit is None or hit[0] != mtime:
@@ -79,7 +132,8 @@ class LogStore:
             return None
         if plugin is None:
             return None
-        entry: dict[str, Any] = {"path": rel, "dir": str(Path(rel).parent.as_posix()),
+        group = "samples" if rel.startswith(SAMPLES_PREFIX) else str(Path(rel).parent.as_posix())
+        entry: dict[str, Any] = {"path": rel, "dir": group,
                                  "game": plugin.name, "game_title": plugin.title}
         try:
             entry.update(plugin.meta(plugin.load_log(path)))
@@ -124,9 +178,13 @@ class LogStore:
 
 
 def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None = None,
-               runs_dir: str | Path = "runs") -> FastAPI:
+               runs_dir: str | Path = "runs", public: bool = False,
+               samples_dir: str | Path | None = None) -> FastAPI:
+    """``public``: the server faces the internet, so the log list shows only
+    the samples and the logs a browser names as its own (``?mine=``)."""
     registry = Registry(discover() if plugins is None else plugins)
-    store = LogStore(Path(logs_dir), registry)
+    store = LogStore(Path(logs_dir), registry,
+                     samples=Path(samples_dir) if samples_dir is not None else None)
     play = PlayManager(registry, Path(logs_dir), Path(runs_dir))
     app = FastAPI(title="Replay viewer")
     app.state.store = store
@@ -167,7 +225,8 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         if options is not None and not isinstance(options, dict):
             raise HTTPException(400, "options must be an object")
         s = _play(play.new, str(body.get("game", "")), seats, seed, options)
-        return {**play.status(s), **_render_info(s.plugin), "context": play.context(s)}
+        return {**play.status(s), **_render_info(s.plugin), "context": play.context(s),
+                "token": s.token}
 
     @app.get("/api/play/{sid}")
     def play_get(sid: str) -> dict:
@@ -175,13 +234,17 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return {**play.status(s), **_render_info(s.plugin), "context": play.context(s)}
 
     @app.get("/api/play/{sid}/view")
-    def play_view(sid: str, seat: int) -> dict:
+    def play_view(sid: str, seat: int,
+                  x_play_token: str | None = Header(None)) -> dict:
         s = _play(play.get, sid)
+        _play(play.check_token, s, x_play_token)
         return _play(play.view, s, seat)
 
     @app.post("/api/play/{sid}/act")
-    def play_act(sid: str, body: dict = Body(...)) -> dict:
+    def play_act(sid: str, body: dict = Body(...),
+                 x_play_token: str | None = Header(None)) -> dict:
         s = _play(play.get, sid)
+        _play(play.check_token, s, x_play_token)
         seat, index = body.get("seat"), body.get("action_index")
         if not isinstance(seat, int) or not isinstance(index, int):
             raise HTTPException(400, "seat and action_index must be integers")
@@ -221,8 +284,9 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return FileResponse(path, media_type="text/html")
 
     @app.get("/api/logs")
-    def list_logs() -> list[dict]:
-        return store.listing()
+    def list_logs(mine: str = "") -> list[dict]:
+        paths = [m.strip() for m in mine.split(",") if m.strip()] if public else []
+        return store.listing(public=public, mine=paths)
 
     @app.get("/api/logs/{rel:path}")
     def get_log(rel: str) -> dict:

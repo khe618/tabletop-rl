@@ -5,7 +5,9 @@ Game-agnostic. A game is played through its ``GameEnv`` (``tabletop_rl.rl.env``:
 play hooks (see ``plugins.py``): ``play_snapshot``, ``play_context``,
 ``play_view`` and ``play_events``.
 
-Sessions live in memory (local use). Bots act server-side as soon as they are
+Sessions live in memory. Each has a secret ``token`` (returned once when the
+game is created); seat views and moves require it, so a game id alone does
+not reveal anyone's hand. Bots act server-side as soon as they are
 pending: trained agents (``agent:<run>/<file>.npz`` under the runs directory,
 ``tabletop_rl.rl.agents.PolicyAgent``, greedy) or the game's scripted bots
 (``env.scripted(name)``). A simultaneous decision resolves once every pending
@@ -24,7 +26,9 @@ import io
 import json
 import os
 import random
+import hmac
 import re
+import secrets
 import threading
 import time
 import uuid
@@ -187,6 +191,7 @@ class Session:
     history: list[list[str]] = field(default_factory=list)  # per seat
     log_path: str | None = None
     final: dict | None = None
+    token: str = field(default_factory=lambda: secrets.token_urlsafe(18))
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -283,6 +288,12 @@ class PlayManager:
             raise PlayError(f"no game {sid!r}", 404)
         return s
 
+    @staticmethod
+    def check_token(s: Session, token: str | None) -> None:
+        """Refuse (403) unless ``token`` is the session's secret."""
+        if not token or not hmac.compare_digest(token.encode(), s.token.encode()):
+            raise PlayError("this game belongs to another browser (bad or missing token)", 403)
+
     # ------------------------------------------------------------- acting
     def act(self, s: Session, seat: int, index: int) -> None:
         with s.lock:
@@ -340,11 +351,11 @@ class PlayManager:
         slug = re.sub(r"[^A-Za-z0-9]+", "-", "-".join(names)).strip("-")[:60] or "game"
         out_dir = self.logs_dir / "play"
         out_dir.mkdir(parents=True, exist_ok=True)
-        path = out_dir / f"{stamp}_{slug}_seed{s.seed}.json"
-        k = 1
+        # the random suffix makes the path unguessable: on a public server the
+        # link to a finished game is what lets someone open its replay
+        path = out_dir / f"{stamp}_{slug}_seed{s.seed}_{secrets.token_hex(4)}.json"
         while path.exists():
-            k += 1
-            path = out_dir / f"{stamp}_{slug}_seed{s.seed}_{k}.json"
+            path = out_dir / f"{stamp}_{slug}_seed{s.seed}_{secrets.token_hex(4)}.json"
         path.write_text(json.dumps(d, separators=(",", ":")), encoding="utf-8")
         s.log_path = path.relative_to(self.logs_dir).as_posix()
         try:
