@@ -355,8 +355,16 @@ function setDown(down) {
 // ------------------------------------------------------------------ lobby
 async function loadBots() {
   if (R.bots) return R.bots;
-  try { R.bots = await api(`/api/play/bots?game=${encodeURIComponent(R.room.game)}`); } catch { R.bots = []; }
-  return R.bots;
+  const g = gen;
+  try {
+    const bots = await api(`/api/play/bots?game=${encodeURIComponent(R.room.game)}`);
+    if (g === gen) R.bots = bots;
+    return bots;
+  } catch {
+    // not cached: a blip must not leave the host without bots for good
+    if (g === gen) retrySoon(g);
+    return [];
+  }
 }
 const defaultBot = () => (R.bots?.find((b) => b.kind === "agent") || R.bots?.[0] || {}).id;
 
