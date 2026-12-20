@@ -221,7 +221,7 @@
 .city .plate { height: 32px; display: flex; align-items: flex-end; }
 .city.role-me .plate { display: none; }
 .cols { height: 184px; display: flex; align-items: flex-end; padding: 0 2px; }
-.role-me .cols { height: 190px; }
+.role-me .cols { height: 176px; }
 .cgrid {
   width: 100%; display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--rows), var(--ch));
   grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 2px 6px; align-content: end;
@@ -250,11 +250,11 @@
 /* ---------------------------------------------------------------- wonder board */
 .wboard {
   --sky1: #9fd3ef; --sky2: #3c86c0;
-  position: relative; height: 112px; border-radius: 8px; margin-top: 6px;
+  position: relative; height: 156px; border-radius: 8px; margin-top: 6px;
   background: linear-gradient(180deg, var(--sky1), var(--sky2));
   box-shadow: inset 0 0 0 3px rgba(40, 22, 8, .85), inset 0 0 0 5px rgba(255, 236, 200, .3), 0 6px 14px rgba(0, 0, 0, .5);
 }
-.role-me .wboard { height: 120px; }
+.role-me .wboard { height: 144px; }
 .wboard.side-night::before {
   /* Stars sit in the band between the name/stats row and the stage slots, so they never read as punctuation. */
   content: ""; position: absolute; inset: 5px; border-radius: 4px; pointer-events: none;
@@ -278,8 +278,28 @@
 .w-olympia.side-night { --sky1: #19241f; --sky2: #4a5d37; }
 .w-rhodes.side-day { --sky1: #ffc9a8; --sky2: #cc6248; }
 .w-rhodes.side-night { --sky1: #251b36; --sky2: #7c3a3b; }
-.wb-sil { position: absolute; right: 6px; bottom: 5px; height: 78%; width: 70%; fill: rgba(45, 22, 8, .30); }
-.side-night .wb-sil { fill: rgba(0, 0, 0, .40); }
+.wb-art, .wb-glow { position: absolute; inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); border-radius: 5px; pointer-events: none; }
+/* Scene tones per wonder: L lit stone, S shade, D dark, G ground, F far hills, A foliage, B accent, W water. */
+.wboard { --L: #f3e8cc; --S: #c2ad84; --D: #4a3a24; --G: #c9a26a; --F: #b9b37a; --A: #5f7f3a; --B: #c9962e; --W: #3f86b0; }
+.w-gizah { --L: #f2d293; --S: #b47f42; --D: #6b4520; --G: #d9a65a; --F: #e9bd74; --A: #4f7a33; --B: #c9962e; }
+.w-babylon { --L: #d9996a; --S: #9c5d3c; --D: #5a2f1c; --G: #c9a26a; --F: #a3b98c; --A: #4f9a3a; --B: #2f6a2c; --W: #3f86b0; }
+.w-alexandria { --L: #f7f2e2; --S: #b4ad9c; --D: #4a4a52; --G: #d8c79c; --F: #8fb3a7; --W: #2f73a3; }
+.w-ephesos { --L: #f8f1e2; --S: #c4b496; --D: #5c4a36; --G: #d6b47a; --F: #c9b98e; --A: #3f6439; }
+.w-halikarnassos { --L: #f3e3df; --S: #b9969f; --D: #5a3a4a; --G: #cfae8e; --F: #b89cae; --A: #45623d; --B: #a8743a; --W: #4a7fa8; }
+.w-olympia { --L: #f4e9cd; --S: #c0aa80; --D: #4a3a24; --G: #b5b276; --F: #9db16e; --A: #6f8a40; --B: #e3b03c; }
+.w-rhodes { --L: #dc9d55; --S: #8f5426; --D: #4a2a18; --G: #a98a6a; --F: #c79a86; --B: #f0c050; --W: #2e6a92; }
+.wb-art .L { fill: var(--L); } .wb-art .S { fill: var(--S); } .wb-art .D { fill: var(--D); }
+.wb-art .G { fill: var(--G); } .wb-art .F { fill: var(--F); opacity: .75; } .wb-art .A { fill: var(--A); }
+.wb-art .B { fill: var(--B); } .wb-art .W { fill: var(--W); }
+.wb-art .Ln { fill: none; stroke: var(--D); stroke-width: .6; opacity: .35; }
+.wb-art .Wl { fill: none; stroke: rgba(255, 255, 255, .45); stroke-width: .8; stroke-linecap: round; }
+.wb-art .Lb { fill: none; stroke: var(--B); stroke-width: 1; stroke-linecap: round; }
+.wb-glow .orb { fill: #fff3c4; filter: drop-shadow(0 0 4px rgba(255, 236, 170, .9)); }
+.wb-glow .fire { fill: #ffe08a; }
+.wb-glow .fire-glow { fill: #ffb43a; opacity: .45; }
+.side-night .wb-art { filter: brightness(.52) saturate(.7); }
+.side-night .wb-glow .orb { fill: #eef0f6; filter: drop-shadow(0 0 5px rgba(220, 230, 255, .8)); }
+.side-night .wb-glow .fire-glow { opacity: .7; }
 .wb-head { position: absolute; left: 10px; right: 8px; top: 7px; display: flex; align-items: center; gap: 7px; white-space: nowrap; min-width: 0; }
 .wb-head > * { flex: none; }
 .wb-head .seatpill { flex: 0 1 auto; min-width: 0; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
@@ -298,7 +318,16 @@
 .seatpill .bot { font-weight: 500; color: #6a4a26; margin-left: 4px; }
 .city.acting .seatpill { background: var(--brass-2); }
 
-.wb-stats { position: absolute; right: 8px; top: 28px; display: flex; align-items: center; gap: 6px; font-size: 12px; }
+/* Stats stack in a small block at the right edge so the scene's monument stays visible in the middle. */
+.wb-stats { position: absolute; right: 7px; top: 29px; display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 20px);
+  align-items: center; justify-items: start; gap: 0 7px; font-size: 12px;
+  padding: 3px 7px 3px 4px; border-radius: 9px; background: rgba(24, 14, 6, .5); box-shadow: inset 0 0 0 1px rgba(255, 230, 180, .18); }
+.wb-stats .coin.purse { --s: 19px; }
+.wb-stats .coin.purse b { font-size: 12px; }
+.wb-stats .laurel.vp { --s: 21px; }
+.wb-stats .laurel.vp b { font-size: 11px; }
+.role-me .wb-stats { top: 33px; grid-template-rows: repeat(2, 21px); }
+.wb-stats .shields-stat .ic, .wb-stats .tally .ic { --s: 17px; }
 .stat { display: inline-flex; align-items: center; gap: 2px; position: relative; }
 .stat .coin.purse { --s: 24px; }
 .stat .coin.purse b { font-size: 15px; }
@@ -745,13 +774,13 @@
 .sw-ph .wb-head, .sw-ph .wb-stats, .sw-ph .wb-mil, .sw-ph .wb-stages { position: relative; left: auto; right: auto; top: auto; bottom: auto; }
 .sw-ph .wb-head { flex-wrap: wrap; row-gap: 4px; }
 .sw-ph .wb-name { font-size: 20px; }
-.sw-ph .wb-stats { flex-wrap: wrap; }
+.sw-ph .wb-stats { display: flex; flex-wrap: wrap; align-self: flex-start; width: fit-content; }
 .sw-ph .wb-mil { max-width: none; min-height: 0; }
 .sw-ph .wb-mil:empty { display: none; }
 .sw-ph .wb-stages { height: 58px; gap: 5px; }
 .sw-ph .stage-label { font-size: 11px; }
 .sw-ph .stage .back.tucked { bottom: -10px; }
-.sw-ph .wb-sil { height: 60%; width: 55%; }
+
 
 /* built cards: two columns, colour order */
 .ph-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; --ch: 40px; }

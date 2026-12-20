@@ -129,7 +129,7 @@ main { padding: 28px 16px 60px; }
 .r-wonders { display: grid; gap: 14px 22px; padding: 0 10px; }
 .r-wonder { display: grid; gap: 8px; }
 .r-sides { display: contents; }
-.wboard.ref { height: 108px; margin: 0; }
+.wboard.ref { height: 150px; margin: 0; }
 .wboard.ref .wb-stages { height: 58px; }
 .card.sz-chart .c-head .c-name { font-size: 1.2em; white-space: nowrap; display: block; }
 
