@@ -184,7 +184,7 @@ function dropSeat(message) {
 // Fetch the room (and in a game this seat's view) and redraw. Calls that
 // arrive while one is running fold into one more pass.
 async function sync() {
-  if (R.gone) return false;
+  if (!R.active || R.gone) return false;
   if (R.syncing) { R.again = true; return true; }
   const g = gen;
   R.syncing = true;
@@ -460,12 +460,13 @@ function seatRow(s, i, you, host) {
 }
 
 async function hostCall(path, body) {
+  const g = gen;   // a late reply must not touch a page that left this room
   try {
     await api(path, { body, host: R.creds.host_token });
   } catch (e) {
-    toast(e.message);
+    if (g === gen) toast(e.message);
   }
-  await sync();
+  if (g === gen) await sync();
 }
 
 function onLobbyClick(e) {
@@ -630,18 +631,22 @@ function paintGame() {
 
 async function act(index) {
   if (R.busy || !R.creds.seat_token) return;
-  R.busy = true;
+  const g = gen;   // a late reply must not touch a page that left this room
+  const r = R;
+  r.busy = true;
   document.body.classList.add("play-busy");
   try {
     await api(`/api/rooms/${rid()}/act`, { body: { action_index: index }, seat: R.creds.seat_token });
   } catch (e) {
-    toast(`Move refused: ${e.message}`);
-    R.viewVersion = null;   // redraw the table as the server has it
+    if (g === gen) {
+      toast(`Move refused: ${e.message}`);
+      R.viewVersion = null;   // redraw the table as the server has it
+    }
   } finally {
-    R.busy = false;
+    r.busy = false;
     document.body.classList.remove("play-busy");
   }
-  await sync();
+  if (g === gen) await sync();
 }
 
 function setDrawer({ events = null, final = null, done = false, logPath = null } = {}) {
