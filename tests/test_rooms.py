@@ -782,8 +782,12 @@ def test_socket_room_calls_never_block_the_event_loop(app):
 
 def test_edge_client_ip_header_wins(client, app, monkeypatch):
     """Behind Cloudflare every request's X-Forwarded-For may end in a proxy
-    address; CF-Connecting-IP is the visitor and cannot be forged through it."""
+    address; CF-Connecting-IP is the visitor and cannot be forged through it.
+    Trusted only when the deploy opts in (CLIENT_IP_HEADER)."""
     monkeypatch.setattr(rooms_mod, "MAX_ROOMS", 12)
+    w = client.get("/api/whoami", headers={"CF-Connecting-IP": "6.6.6.6", "X-Forwarded-For": "a, b"}).json()
+    assert w["ip"] == "b" and w["source"] == "x-forwarded-for"   # not opted in: ignored
+    monkeypatch.setenv("CLIENT_IP_HEADER", "cf-connecting-ip")
     rm = app.state.rooms
     for i in range(3):   # same proxy at the end, different visitors: no shared cap
         r = client.post("/api/rooms", json={"game": GAME, "name": "x"},

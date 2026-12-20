@@ -49,8 +49,10 @@ Request bodies are capped at ``MAX_BODY`` bytes (413).
 
 Client address (rate limits, per-address caps). Render's edge is
 Cloudflare, which sets ``CF-Connecting-IP`` to the visitor's address and
-overwrites any value a client sends: that header wins when present
-(``CLIENT_IP_HEADER`` env names it; empty disables). ``GET /api/whoami``
+overwrites any value a client sends. A deploy behind such an edge names the
+header in the ``CLIENT_IP_HEADER`` env var (render.yaml does); it then wins
+when present. Unset (the default), it is ignored, since elsewhere a client
+could send it. ``GET /api/whoami``
 shows the address you are counted under, to check a deploy. Otherwise the
 socket peer is the proxy, and ``X-Forwarded-For`` is
 ``<whatever the client sent>, ..., <client IP as the proxy saw it>``: the
@@ -94,9 +96,10 @@ def _trusted_hops() -> int:
 
 def _ip_header() -> str:
     """A header the edge in front of the app sets to the visitor's address
-    and that clients cannot forge (Render's edge is Cloudflare, which
-    overwrites ``CF-Connecting-IP``). ``CLIENT_IP_HEADER=`` (empty) disables it."""
-    return os.environ.get("CLIENT_IP_HEADER", "cf-connecting-ip").strip().lower()
+    and that clients cannot forge, e.g. ``cf-connecting-ip`` behind
+    Cloudflare (Render's edge), which overwrites it. Opt-in via the
+    ``CLIENT_IP_HEADER`` env var: trusted only where the deploy sets it."""
+    return os.environ.get("CLIENT_IP_HEADER", "").strip().lower()
 
 
 def client_address(conn: HTTPConnection) -> tuple[str | None, str]:
