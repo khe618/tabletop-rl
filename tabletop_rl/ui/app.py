@@ -470,7 +470,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     async def room_socket(websocket: WebSocket, rid: str) -> None:
         await websocket.accept()   # accept first so a browser sees the close code
         try:
-            room = rooms.get(rid)
+            room = await asyncio.to_thread(rooms.get, rid)   # may run cleanup, which takes room locks
         except PlayError:
             await websocket.close(code=4404)
             return
