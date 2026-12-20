@@ -528,9 +528,15 @@ async function sit(seat, rawName) {
     ($("join-name") || $("float-name"))?.focus();
     return;
   }
+  // one join at a time: a second "Sit here" before the first answers would take
+  // two seats with only one token kept
+  if (R.joining || R.creds.seat_token) return;
+  R.joining = true;
+  document.querySelectorAll("[data-sit]").forEach((el) => { el.disabled = true; });
   // bind the reply to the room that asked: the user may open another room meanwhile
   const id = R.id;
   const g = gen;
+  const r = R;
   try {
     const d = await api(`/api/rooms/${encodeURIComponent(id)}/join`, { body: { seat, name } });
     saveName(name);
@@ -542,7 +548,11 @@ async function sit(seat, rawName) {
   } catch (e) {
     if (g !== gen || R.id !== id) return;
     toast(`Could not sit down: ${e.message}`);
+  } finally {
+    r.joining = false;
+    if (g === gen) document.querySelectorAll("[data-sit]").forEach((el) => { el.disabled = false; });
   }
+  if (g !== gen || R.id !== id) return;
   reconnectSoon();
   await sync();
 }
