@@ -696,3 +696,22 @@ def test_request_bodies_are_capped(client):
     r = client.post("/api/rooms", content=chunks(), headers={"Content-Type": "application/json"})
     assert r.status_code == 413
     assert client.post("/api/rooms", json={"game": GAME, "name": "ok"}).status_code == 200
+
+
+def test_lapsed_http_presence_is_broadcast(app, clock):
+    """A polling-only player who leaves stops counting as connected after
+    PRESENT_SECONDS; the sweep must tell the sockets, or the host never sees it."""
+    with TestClient(app) as client:
+        rid, host, toks = three_humans(client)
+        rooms = app.state.rooms
+        with ws_connect(client, rid, toks[0]) as ws0:
+            ws0.receive_json()
+            client.get(f"/api/rooms/{rid}", headers=seat_h(toks[1]))   # seat 1 polls once
+            rooms.refresh_presence()
+            msg = _until(ws0, lambda m: m.get("seats", [{}] * 3)[1]["connected"])
+            assert msg["seats"][1]["connected"]
+            assert rooms.refresh_presence() == 0   # nothing new: no broadcast
+            clock.t += rooms_mod.PRESENT_SECONDS
+            assert rooms.refresh_presence() == 1
+            msg = _until(ws0, lambda m: not m.get("seats", [{}] * 3)[1].get("connected", True))
+            assert msg["seats"][1]["away_seconds"] == rooms_mod.PRESENT_SECONDS

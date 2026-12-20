@@ -74,7 +74,7 @@ from starlette.requests import HTTPConnection
 
 from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
-from .rooms import CLEANUP_EVERY, CLOSE_AUTH, Outbox, RoomManager, close_code
+from .rooms import CLEANUP_EVERY, CLOSE_AUTH, PRESENCE_EVERY, Outbox, RoomManager, close_code
 
 STATIC_DIR = Path(__file__).parent / "static"
 MAX_BODY = 64 * 1024           # bytes per request body
@@ -295,9 +295,14 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     rooms = RoomManager(play)
 
     async def _sweep() -> None:
+        ticks = max(1, round(CLEANUP_EVERY / PRESENCE_EVERY))
+        n = 0
         while True:
-            await asyncio.sleep(CLEANUP_EVERY)
-            rooms.cleanup()
+            await asyncio.sleep(PRESENCE_EVERY)
+            rooms.refresh_presence()
+            n += 1
+            if n % ticks == 0:
+                rooms.cleanup()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):

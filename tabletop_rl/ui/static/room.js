@@ -520,14 +520,19 @@ async function sit(seat, rawName) {
     ($("join-name") || $("float-name"))?.focus();
     return;
   }
+  // bind the reply to the room that asked: the user may open another room meanwhile
+  const id = R.id;
+  const g = gen;
   try {
-    const d = await api(`/api/rooms/${rid()}/join`, { body: { seat, name } });
+    const d = await api(`/api/rooms/${encodeURIComponent(id)}/join`, { body: { seat, name } });
     saveName(name);
-    R.creds.seat = d.seat;
-    R.creds.seat_token = d.seat_token;
-    saveCreds(R.id, R.creds);
+    const creds = { ...loadCreds(id), seat: d.seat, seat_token: d.seat_token };
+    saveCreds(id, creds);
+    if (g !== gen || R.id !== id) return;   // saved for that room; this page moved on
+    R.creds = creds;
     R.viewVersion = null;   // the table changes from spectator to this seat's view
   } catch (e) {
+    if (g !== gen || R.id !== id) return;
     toast(`Could not sit down: ${e.message}`);
   }
   reconnectSoon();

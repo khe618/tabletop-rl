@@ -69,6 +69,7 @@ CREATE_LIMIT = 10           # rooms per IP ...
 CREATE_WINDOW = 10 * 60     # ... per this many seconds
 AWAY_BEFORE_REPLACE = 120   # seconds a human must be away before the host may replace them
 PRESENT_SECONDS = 10        # a seat whose token was used this recently is connected
+PRESENCE_EVERY = 3          # seconds between checks for presence that lapsed on its own
 CLEANUP_EVERY = 60          # seconds between the app's room sweeps
 MAX_SOCKETS_PER_ROOM = 24
 MAX_SOCKETS_PER_IP = 12
@@ -181,6 +182,7 @@ class Room:
     session: Session | None = None
     version: int = 1
     conns: dict[int, Conn] = field(default_factory=dict)
+    sent_presence: tuple | None = None   # connected flags in the last broadcast
     lock: threading.RLock = field(default_factory=threading.RLock)
 
 
@@ -552,8 +554,26 @@ class RoomManager:
         except RuntimeError:   # the socket's loop is closed: it is going away anyway
             pass
 
+    def refresh_presence(self) -> int:
+        """Broadcast rooms whose connected flags changed without an event:
+        HTTP-only presence (``last_seen``) lapses by time alone, and nobody
+        would otherwise tell the host that a polling player left."""
+        with self._lock:
+            live = list(self.rooms.values())
+        n = 0
+        for r in live:
+            with r.lock:
+                if not r.conns:
+                    continue
+                flags = tuple(p["connected"] for p in self.presence(r))
+                if flags != r.sent_presence:
+                    self._broadcast(r)
+                    n += 1
+        return n
+
     def _broadcast(self, room: Room) -> None:
         msg = self.message(room)
+        room.sent_presence = tuple(p["connected"] for p in msg["seats"])
         for conn in list(room.conns.values()):
             self._push(conn, msg)
 
