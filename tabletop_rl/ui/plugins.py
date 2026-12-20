@@ -29,8 +29,11 @@ runs the game; the plugin only renders it:
   same contract as a replay view, but containing ONLY what that seat may
   know (no other seat's private cards or choices), plus whatever the
   renderer needs to offer the seat its legal moves as action indices;
+  ``seat`` None is a spectator (online rooms): public information only,
+  every seat shown as an "other" seat, no legal moves, ``you`` None;
 - ``play_events(prev, env, seat)``: list[str], what ``seat`` saw happen in
-  the step ``prev -> env`` (``prev`` None: the start of the game).
+  the step ``prev -> env`` (``prev`` None: the start of the game; ``seat``
+  None: what a spectator saw, public events only).
 
 The renderer module exports ``renderPlay(container, view, context, {seat,
 onAct, locked})``; ``onAct(action_index)`` sends a move.

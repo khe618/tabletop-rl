@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import json
 import random
+import re
 from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -54,12 +56,20 @@ AGENT = "agent:tiny/latest.npz"
 
 
 def new_game(client, seats, seed=3, options=None):
-    body = {"game": GAME, "seats": seats, "seed": seed}
+    """A hot-seat game. The API never takes a seed; ``seed`` fixes the deal
+    through the server's own random draw."""
+    body = {"game": GAME, "seats": seats}
     if options:
         body["options"] = options
-    r = client.post("/api/play/new", json=body)
+    with mock.patch("tabletop_rl.ui.play.random_seed", lambda: seed):
+        r = client.post("/api/play/new", json=body)
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def tok(d):
+    """Headers carrying the game's secret (from the POST /api/play/new reply)."""
+    return {"X-Play-Token": d["token"]}
 
 
 def choices(view, seat):
@@ -91,6 +101,8 @@ def test_all_bot_game_finishes_and_is_logged(client, app):
     d = new_game(client, [{"kind": "bot", "bot": AGENT}, {"kind": "bot", "bot": "greedy"},
                           {"kind": "bot", "bot": "military", "name": "Ares"}])
     assert d["done"] and d["log_path"].startswith("play/") and d["final"]
+    # <stamp>_<names>_seed<seed>_<8 random hex>.json: the path cannot be guessed
+    assert re.fullmatch(r"play/\d{8}-\d{6}_[A-Za-z0-9-]+_seed3_[0-9a-f]{8}\.json", d["log_path"]), d["log_path"]
     assert d["renderer"].endswith("seven_wonders.js") and d["context"]["seats"][2]["bot"] == "Ares"
     raw = json.loads((app.state.store.root / d["log_path"]).read_text(encoding="utf-8"))
     assert raw["version"] == 2 and raw["seed"] == 3 and raw["game"] == GAME and raw["mode"] == "play"
@@ -109,18 +121,19 @@ def test_human_flow_and_rejections(client):
     d = new_game(client, [{"kind": "human", "name": "Me"}, {"kind": "bot", "bot": AGENT},
                           {"kind": "bot", "bot": "greedy"}], seed=11)
     sid = d["id"]
+    h = tok(d)
     assert d["waiting"] == [0] and not d["done"] and d["step"] == 0
-    assert client.get("/api/play/nope/view", params={"seat": 0}).status_code == 404
-    v = client.get(f"/api/play/{sid}/view", params={"seat": 0}).json()
+    assert client.get("/api/play/nope/view", params={"seat": 0}, headers=h).status_code == 404
+    v = client.get(f"/api/play/{sid}/view", params={"seat": 0}, headers=h).json()
     legal = choices(v["view"], 0)
     assert legal
     illegal = next(i for i in range(ACTION_SIZE) if i not in legal)
-    act = lambda seat, i: client.post(f"/api/play/{sid}/act", json={"seat": seat, "action_index": i})  # noqa: E731
+    act = lambda seat, i: client.post(f"/api/play/{sid}/act", json={"seat": seat, "action_index": i}, headers=h)  # noqa: E731
     assert act(0, illegal).status_code == 400
     assert act(1, legal[0]).status_code == 400          # a bot seat
     assert act(0, -1).status_code == 400
     assert act(5, legal[0]).status_code == 400
-    assert client.post(f"/api/play/{sid}/act", json={"seat": 0}).status_code == 400
+    assert client.post(f"/api/play/{sid}/act", json={"seat": 0}, headers=h).status_code == 400
     rng = random.Random(0)
     steps = 0
     while True:
@@ -128,7 +141,7 @@ def test_human_flow_and_rejections(client):
         if st["done"]:
             break
         assert st["waiting"] == [0]   # the bots never keep the human waiting
-        v = client.get(f"/api/play/{sid}/view", params={"seat": 0}).json()
+        v = client.get(f"/api/play/{sid}/view", params={"seat": 0}, headers=h).json()
         r = act(0, rng.choice(choices(v["view"], 0)))
         assert r.status_code == 200, r.text
         steps += 1
@@ -148,6 +161,8 @@ def test_bad_new_game_requests(client):
         {"game": GAME, "seats": [{"kind": "alien"}] * 3},
         {"game": GAME, "seats": [{"kind": "bot", "bot": "agent:../../pyproject.toml"}] + [{"kind": "human"}] * 2},
         {"game": GAME, "seats": [{"kind": "human"}] * 3, "seed": "x"},
+        {"game": GAME, "seats": [{"kind": "human"}] * 3, "seed": 3},     # nobody picks the deal
+        {"game": GAME, "seats": [{"kind": "human"}] * 3, "seed": None},
         {"game": "chess", "seats": [{"kind": "human"}] * 3},
         {"game": GAME, "seats": "me"},
     ]
@@ -218,24 +233,77 @@ def test_views_hide_other_seats_information(client, app):
                               {"kind": "bot", "bot": AGENT}], seed=seed,
                      options={**POWER_SETUP, "sides": sides})
         sid = d["id"]
+        h = tok(d)
         sess = app.state.play.sessions[sid]
         rng = random.Random(seed)
         while True:
             st = client.get(f"/api/play/{sid}").json()
-            views = {p: client.get(f"/api/play/{sid}/view", params={"seat": p}).json() for p in range(3)}
+            views = {p: client.get(f"/api/play/{sid}/view", params={"seat": p}, headers=h).json()
+                     for p in range(3)}
             for p, resp in views.items():
                 _check_view(resp, sess.env, p, seen)
             if st["done"]:
                 break
             p = st["waiting"][0]
             r = client.post(f"/api/play/{sid}/act",
-                            json={"seat": p, "action_index": rng.choice(choices(views[p]["view"], p))})
+                            json={"seat": p, "action_index": rng.choice(choices(views[p]["view"], p))},
+                            headers=h)
             assert r.status_code == 200, r.text
             # after one human chose, the other's view still shows no trace of it
             st2 = r.json()
             if not st2["done"] and st2["chosen"]:
                 assert p in st2["chosen"]
-                other = client.get(f"/api/play/{sid}/view", params={"seat": 1 - p}).json()
+                other = client.get(f"/api/play/{sid}/view", params={"seat": 1 - p}, headers=h).json()
                 _check_view(other, sess.env, 1 - p, seen)
                 assert json.dumps(other["view"]) == json.dumps(views[1 - p]["view"])
     assert {"pick", "pay", "pay_as_payer", "pay_as_other", "discard_build", "seventh", "done"} <= set(seen), seen
+
+
+# --------------------------------------------------------------------------- #
+# The session token
+# --------------------------------------------------------------------------- #
+def test_view_and_act_need_the_token(client, app):
+    d = new_game(client, [{"kind": "human", "name": "Me"}, {"kind": "bot", "bot": "greedy"},
+                          {"kind": "bot", "bot": "random"}], seed=5)
+    sid, token = d["id"], d["token"]
+    assert isinstance(token, str) and len(token) >= 20
+    assert app.state.play.sessions[sid].token == token
+    other = new_game(client, [{"kind": "human"}, {"kind": "bot", "bot": "greedy"},
+                              {"kind": "bot", "bot": "random"}], seed=5)
+    assert other["token"] != token
+    view = f"/api/play/{sid}/view"
+    for headers in ({}, {"X-Play-Token": ""}, {"X-Play-Token": "nope"},
+                    {"X-Play-Token": token[:-1]}, tok(other)):
+        assert client.get(view, params={"seat": 0}, headers=headers).status_code == 403, headers
+        r = client.post(f"/api/play/{sid}/act", json={"seat": 0, "action_index": 0}, headers=headers)
+        assert r.status_code == 403, headers
+    v = client.get(view, params={"seat": 0}, headers=tok(d))
+    assert v.status_code == 200 and "token" not in json.dumps(v.json()["status"])
+    r = client.post(f"/api/play/{sid}/act", json={"seat": 0, "action_index": choices(v.json()["view"], 0)[0]},
+                    headers=tok(d))
+    assert r.status_code == 200 and token not in r.text
+    # the public status never carries the token
+    g = client.get(f"/api/play/{sid}")
+    assert g.status_code == 200 and "token" not in g.json() and token not in g.text
+
+
+def test_seed_is_random_large_and_hidden_until_the_game_is_over(client, app):
+    d = client.post("/api/play/new", json={"game": GAME, "seats": [
+        {"kind": "human", "name": "Me"}, {"kind": "bot", "bot": "greedy"}, {"kind": "bot", "bot": "random"}]}).json()
+    sid, h = d["id"], tok(d)
+    seed = app.state.play.sessions[sid].seed
+    assert seed.bit_length() > 31   # 53 random bits: no searching for the deal that fits a hand
+    assert "seed" not in d and "seed" not in client.get(f"/api/play/{sid}").json()
+    rng = random.Random(0)
+    while True:
+        v = client.get(f"/api/play/{sid}/view", params={"seat": 0}, headers=h).json()
+        if v["status"]["done"]:
+            break
+        assert "seed" not in v["status"]
+        r = client.post(f"/api/play/{sid}/act", headers=h,
+                        json={"seat": 0, "action_index": rng.choice(choices(v["view"], 0))})
+        assert r.status_code == 200 and ("seed" in r.json()) == r.json()["done"]
+    st = client.get(f"/api/play/{sid}").json()
+    assert st["done"] and st["seed"] == seed
+    rep = client.get(f"/api/logs/{st['log_path']}")
+    assert rep.status_code == 200 and rep.json()["meta"]["seed"] == seed

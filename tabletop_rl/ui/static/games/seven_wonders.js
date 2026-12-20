@@ -46,7 +46,7 @@
 //   renderTable(view, ctx, opts)           the whole stage.
 //
 // Play mode: the generic shell calls
-//   renderPlay(container, view, ctx, {seat, onAct, locked})
+//   renderPlay(container, view, ctx, {seat, onAct, locked, waiting})
 // with a play view (replay_plugin.py play_view: other seats' hands, held
 // picks, tucked cards and discard faces are already removed server-side).
 // Hand cards become selectable (click / Enter); the chooser then offers the
@@ -55,6 +55,12 @@
 // reason from .blocked); a pay decision shows the payment splits
 // (.pay_options, cheapest first); Halikarnassos picks from the discard
 // options by its board. Each choice calls onAct(action_index).
+// seat null = spectator: the public view (no hands, no choices), locked,
+// with a "view from" switch.
+//
+// Phone: below PHONE_W (720 px) container width the stage is replaced by a
+// vertical layout (renderPhone, see "phone layout" below) for replay, play
+// and spectating alike; the switch follows the container's ResizeObserver.
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -63,6 +69,7 @@ const ROMAN = ["I", "II", "III", "IV", "V"];
 const STAGE_W = 1280;
 const STAGE_H = 760;
 const STAGE_H_MAX = 900;
+const PHONE_W = 720;   // below this container width: the vertical phone layout
 const COLOR_NAMES = {
   brown: "raw material", grey: "manufactured good", blue: "civilian", yellow: "commercial",
   red: "military", green: "science", purple: "guild", wonder_stages: "wonder stage",
@@ -87,7 +94,11 @@ const ui = {
   ctx: null,
   zoom: 1,
   ro: null,
-  pulse: false,       // set while drawing a forward step: coin tokens pulse
+  spectator: false,   // play: watching a room without a seat (view has no hand)
+  phone: false,       // container narrower than PHONE_W: vertical layout
+  expandFlip: new Set(),  // phone: seats whose strip is toggled from its default
+  drawnAs: "",        // perspective of the table on screen (see perspective())
+  waiting: null,      // play: seats still to choose (from the shell's status), or null
 };
 
 export function setInteraction({ mode = "replay", seat, onAction = null } = {}) {
@@ -435,7 +446,7 @@ export function attachTips(root, getCtx) {
   root.addEventListener("click", (e) => {
     if (!touch) return;
     const t = e.target.closest(TIP_SEL);
-    if (t && t !== tip.target) showTip(t, getCtx());
+    if (t && t.isConnected && t !== tip.target) showTip(t, getCtx());
     else hideTip();
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideTip(); });
@@ -504,7 +515,7 @@ export function renderBoard(seat, pl, view, ctx, { role = "me", rank = null, sea
       <span class="wb-res" title="Starting resource: produces 1 ${esc(seat.resource)} every turn">${icon(seat.resource)}${esc(RES_NAME[seat.resource] || seat.resource)}</span>
     </div>
     <div class="wb-stats">
-      <span class="stat" title="Coins">${coin(pl.coins, `purse${ui.pulse && delta > 0 ? " up" : ui.pulse && delta < 0 ? " down" : ""}`)}${
+      <span class="stat" title="Coins">${coin(pl.coins, "purse")}${
         delta ? `<i class="delta ${delta > 0 ? "up" : "down"}">${delta > 0 ? "+" : "−"}${Math.abs(delta)}</i>` : ""}</span>
       <span class="stat" title="Victory points if the game ended now">${laurel(pl.vp, "vp")}</span>
       <span class="stat shields-stat" title="Shields">${icon("shield")}<b>${pl.shields}</b></span>
@@ -571,7 +582,7 @@ function badgeHtml(p, pl, view, ctx) {
   const name = (id) => `<b class="nm k-${cardInfo(ctx, id).color}">${esc(cardInfo(ctx, id).name)}</b>`;
   for (const m of pl.moves || []) {
     let t;
-    if (m.kind === "leftover") t = `Last card ${name(m.card)} discarded`;
+    if (m.kind === "leftover") t = m.card ? `Last card ${name(m.card)} discarded` : "Last card discarded";
     else if (m.dst === "wonder") t = `Wonder stage ${ROMAN[m.stage]} built ${payBits(m.pay)}`;
     else if (m.dst === "discard") t = m.card ? `Discarded ${name(m.card)}` : "Discarded a card";
     else if (m.via === "discard_pile") t = `Built ${name(m.card)} from the discard, free`;
@@ -667,6 +678,7 @@ export function renderCity(p, view, ctx, { role = "me", rank = null } = {}) {
 // ---------------------------------------------------------------- hand & chooser
 export function renderHand(p, view, ctx, { interactive = false } = {}) {
   const pl = view.players[p];
+  if (ui.spectator) return `<div class="hand spect" data-hand="${p}">${handStrip(p, pl, view, ctx)}</div>`;
   const k = pl.hand.length;
   const mark = pl.pending === "discard_build" ? null : (pl.held_card || pl.next);
   let marked = false;
@@ -710,9 +722,11 @@ function priceHtml(e, p, view, ctx) {
 function playChooser(p, view, ctx) {
   const pl = view.players[p];
   const kind = view.decision.kind;
-  const acting = pl.pending && view.decision.players.includes(p) && !ui.locked;
+  const acting = pl.pending && view.decision.players.includes(p) && !ui.locked && !ui.spectator;
   if (!acting) {
-    const others = view.decision.players.filter((q) => q !== p).map((q) => ctx.seats[q].label);
+    // who still has to choose: the shell's status knows who already has
+    const still = ui.mode === "play" && ui.waiting ? ui.waiting : view.decision.players;
+    const others = still.filter((q) => ui.spectator || q !== p).map((q) => ctx.seats[q].label);
     return `<div class="chooser idle"><span class="ch-h">${others.length ? `Waiting for ${esc(others.join(", "))}` : "Waiting for the others"}</span></div>`;
   }
   if (kind === "pay") {
@@ -741,7 +755,9 @@ function playChooser(p, view, ctx) {
   };
   const olympia = pickId && legal.some((x) => x.card === pickId && x.kind === "build_free");
   return `<div class="chooser live">
-    <span class="ch-h">${kind === "seventh" ? "Seventh card" : "Play"} ${name ? `<b>${esc(name)}</b>` : `<i>select a card from your hand</i>`}</span>
+    <span class="ch-h">${kind === "seventh" ? "Seventh card" : "Play"} ${name ? `<b>${esc(name)}</b>` : `<i>${ui.phone ? "tap a card in your hand" : "select a card from your hand"}</i>`}${
+      ui.phone && name ? `<button class="ph-x" data-deselect aria-label="Put the card back">×</button>` : ""}</span>
+    ${ui.phone && name ? `<span class="ch-note ch-label">${esc(cardInfo(ctx, pickId).label)}</span>` : ""}
     <div class="acts">
       ${btn("build", "Build", "not possible")}
       ${olympia ? btn("build_free", "Build free", "") : ""}
@@ -760,7 +776,7 @@ export function renderChooser(p, view, ctx, { interactive = false } = {}) {
   if (!acting) return `<div class="chooser idle"><span class="ch-h">Waiting for the others</span></div>`;
   if (kind === "discard_build") {
     return `<div class="chooser"><span class="ch-h">Build one card from the discard pile for free</span>
-      <span class="ch-note">The options are shown by the discard pile.</span></div>`;
+      <span class="ch-note">The options are shown ${ui.phone ? "with the city" : "by the discard pile"}.</span></div>`;
   }
   const pickId = interactive ? ui.selected : (pl.held_card?.card || pl.next?.card);
   const chosenKind = interactive ? null : (pl.held_card?.card_kind || pl.next?.card_kind);
@@ -856,7 +872,9 @@ export function renderTable(view, ctx, { interactive = false } = {}) {
   const far = r.far.length ? `<div class="far">${r.far.map((p) => renderCity(p, view, ctx, { role: "far", rank: rk[p] })).join("")}</div>` : "";
   if (ui.mode === "play") {
     const s = ctx.seats[ui.viewAs];
-    const head = `<div class="tablebar"><span class="tb-l">Playing as</span> <b class="tb-me">${esc(s.label)} ${esc(s.bot)}</b>
+    const head = ui.spectator
+      ? `<div class="tablebar"><b class="tb-me">Watching</b><span class="tb-l">· view from</span><span class="segs" role="group" aria-label="View from">${seatBtns}</span></div>`
+      : `<div class="tablebar"><span class="tb-l">Playing as</span> <b class="tb-me">${esc(s.label)} ${esc(s.bot)}</b>
       <span class="tb-l">· ${esc(s.wonder)} (${esc(s.side)})</span></div>`;
     return `${head}${far}
     ${n > 1 ? renderCity(r.left, view, ctx, { role: "left", rank: rk[r.left] }) : ""}
@@ -881,6 +899,157 @@ export function renderTable(view, ctx, { interactive = false } = {}) {
     ${discardPopover(view, ctx)}`;
 }
 
+// ---------------------------------------------------------------- phone layout
+// Below PHONE_W the zoomed 1280-wide stage would be unreadable, so the same
+// components are stacked vertically instead (no zoom, real CSS pixels):
+//   .ph-bar     age / turn / pass direction / discard pile, then the
+//               perspective switch (replay, spectator) or "Playing as".
+//   .ph-scroll  the other seats as compact strips (neighbours first; tap a
+//               strip to expand that seat's full city), then your own city.
+//   .ph-dock    your hand as a horizontally scrolling row (the selected card
+//               grows) under a bottom sheet holding the chooser: Build / Build
+//               free / Wonder stage / Discard, payment splits, or the
+//               Halikarnassos pick (its options take the hand row's place).
+// A spectator (renderPlay with seat null) gets every seat as a strip,
+// expanded by default, and no dock.
+const isExpanded = (p) => ui.spectator !== ui.expandFlip.has(p);
+
+function colourCounts(pl) {
+  return CITY_ORDER.map((c) => [c, (pl.city[c] || []).length]).filter(([, k]) => k);
+}
+
+function phoneChips(pl, ctx) {
+  const ids = CITY_ORDER.flatMap((c) => pl.city[c] || []);
+  if (!ids.length) return `<div class="ph-chips empty">No buildings yet</div>`;
+  return `<div class="ph-chips">${ids.map((id) => renderChip(id, ctx)).join("")}</div>`;
+}
+
+function searchingDiscard(p, view) {
+  const pl = view.players[p];
+  return ui.mode === "play" && !ui.locked && !ui.spectator && view.decision.kind === "discard_build"
+    && pl.pending && view.decision.players.includes(p);
+}
+
+function phoneCityBody(p, view, ctx, role, rank) {
+  const pl = view.players[p];
+  const tray = role === "me" && searchingDiscard(p, view) ? "" : pendingTray(p, pl, view, ctx, role);
+  const hand = role !== "me" || ui.spectator ? handStrip(p, pl, view, ctx) : "";
+  return `<div class="ph-body">
+    ${hand ? `<div class="ph-hstrip">${hand}</div>` : ""}
+    ${renderBoard(ctx.seats[p], pl, view, ctx, { role, rank, seatIdx: p })}
+    ${phoneChips(pl, ctx)}
+    ${badgeHtml(p, pl, view, ctx)}${tray}
+  </div>`;
+}
+
+function phoneSeat(p, view, ctx, { role, rank }) {
+  const pl = view.players[p];
+  const seat = ctx.seats[p];
+  const acting = view.decision.players.includes(p) && view.decision.kind !== "done";
+  const waiting = view.decision.kind !== "pick" && view.decision.kind !== "done" && !acting;
+  const cls = `ph-seat role-${role}${acting ? " acting" : ""}${waiting ? " waiting" : ""}`;
+  if (role === "me" && !ui.spectator) {
+    return `<section class="${cls} open" data-seat="${p}">${phoneCityBody(p, view, ctx, role, rank)}</section>`;
+  }
+  const open = isExpanded(p);
+  const k = pl.hand_count ?? pl.hand.length;
+  const side = role === "left" ? `<span class="ph-dir" title="Your left neighbour">${icon("arrowL")}</span>`
+    : role === "right" ? `<span class="ph-dir" title="Your right neighbour">${icon("arrowR")}</span>` : "";
+  const pips = seat.stages.map((_, i) => `<i class="pip${i < pl.stages_built ? " on" : ""}"></i>`).join("");
+  const counts = colourCounts(pl).map(([c, n]) =>
+    `<span class="ph-cc k-${c}" title="${n} ${esc(COLOR_NAMES[c])} card${n > 1 ? "s" : ""}">${n}</span>`).join("");
+  const mil = pl.military_points;
+  return `<section class="${cls}${open ? " open" : ""}" data-seat="${p}">
+    <button class="ph-strip" data-expand="${p}" aria-expanded="${open}" aria-label="${esc(`${seat.label}, ${seat.wonder}: ${open ? "hide" : "show"} city`)}">
+      <span class="ph-row">
+        ${side}<span class="seatpill">${esc(seat.label)}<span class="bot">${esc(seat.bot)}</span></span>
+        <span class="ph-wn">${esc(seat.wonder)}</span>
+        ${rank ? `<span class="ph-rank">#${rank}</span>` : ""}
+        <span class="ph-chev" aria-hidden="true">${icon("arrowD")}</span>
+      </span>
+      <span class="ph-row ph-stats">
+        ${coin(pl.coins, "purse")}${laurel(pl.vp, "vp")}
+        <span class="ph-st" title="Shields">${icon("shield")}<b>${pl.shields}</b></span>
+        <span class="ph-st ph-milpts" title="Military points">${mil >= 0 ? "+" : "−"}${Math.abs(mil)}<small>mil</small></span>
+        <span class="ph-st ph-pips" title="Wonder: ${pl.stages_built} of ${seat.stages.length} stages built">${icon("stage")}${pips}</span>
+        <span class="ph-st ph-hn" title="${k} card${k === 1 ? "" : "s"} in hand">${icon("card")}<b>${k}</b></span>
+      </span>
+      <span class="ph-row ph-ccs">${counts || `<small>No buildings yet</small>`}</span>
+    </button>
+    ${open ? phoneCityBody(p, view, ctx, role, rank) : badgeHtml(p, pl, view, ctx)}
+  </section>`;
+}
+
+function phoneBar(view, ctx) {
+  const done = view.decision.kind === "done";
+  const n = view.discard_count ?? view.discard.length;
+  const faces = view.discard.length;
+  const segs = view.players.map((_, i) => `<button class="seg${i === ui.viewAs ? " on" : ""}" data-viewas="${i}"
+     aria-pressed="${i === ui.viewAs}">${esc(ctx.seats[i].label)}</button>`).join("");
+  let row2;
+  if (ui.mode !== "play") {
+    row2 = `<span class="tb-l">View as</span><span class="segs" role="group" aria-label="View as">${segs}</span>
+      <label class="tb-hands"><input type="checkbox" data-showhands ${ui.showHands ? "checked" : ""}> All hands</label>`;
+  } else if (ui.spectator) {
+    const wait = view.decision.players.map((q) => ctx.seats[q].label);
+    row2 = `<b class="tb-me">Watching</b>${!done && wait.length ? `<span class="tb-l">· waiting for ${esc(wait.join(", "))}</span>` : ""}`;
+  } else {
+    const s = ctx.seats[ui.viewAs];
+    row2 = `<span class="tb-l">Playing as</span> <b class="tb-me">${esc(s.label)}</b><span class="tb-l">· ${esc(s.wonder)} (${esc(s.side)})</span>`;
+  }
+  return `<div class="ph-bar">
+    <div class="ph-bar-row">
+      <span class="ph-age age-${view.age}${done ? " over" : ""}">${done ? "✦" : ROMAN[view.age - 1]}</span>
+      <span class="ph-turn">${done ? "<b>Final scores</b>" : `Age <b>${ROMAN[view.age - 1]}</b> · Turn <b>${view.turn}</b>/6`}</span>
+      ${done ? "" : `<span class="ph-pass" title="${view.pass === "left" ? "Hands pass to the left this Age" : "Hands pass to the right this Age"}">${
+        icon(view.pass === "left" ? "arrowL" : "arrowR")}pass</span>`}
+      <button class="ph-disc${ui.discardOpen ? " open" : ""}" data-discard ${faces ? "" : "disabled"}
+        aria-label="Discard pile: ${n} card${n === 1 ? "" : "s"}${faces ? "" : ", face down"}">
+        ${renderBack(view.discard_ages?.[n - 1] || view.age, { cls: "mini" })}<b>${n}</b> discarded</button>
+    </div>
+    <div class="ph-bar-row second">${row2}</div>
+  </div>`;
+}
+
+function phoneDock(view, ctx, interactive) {
+  if (ui.spectator) return "";
+  const p = ui.viewAs;
+  const pl = view.players[p];
+  const done = view.decision.kind === "done";
+  if (done && !pl.hand.length) return "";
+  let row;
+  if (searchingDiscard(p, view)) {
+    row = `<div class="hand ph-options" data-hand="${p}" aria-label="Discard pile options">${(pl.discard_options || []).map((id) =>
+      renderCard(id, ctx, { size: "hand", interactive: true, cls: ui.selected === id ? "selected" : "", attrs: "data-option" })).join("")}</div>`;
+  } else {
+    row = renderHand(p, view, ctx, { interactive });
+  }
+  const chooser = done ? "" : renderChooser(p, view, ctx, { interactive });
+  return `<div class="ph-dock">
+    ${chooser ? `<div class="ph-sheet">${chooser}</div>` : ""}
+    <div class="ph-handrow">${row}</div>
+  </div>`;
+}
+
+export function renderPhone(view, ctx, { interactive = false } = {}) {
+  const n = view.players.length;
+  if (ui.viewAs >= n) ui.viewAs = 0;
+  const r = roles(n, ui.viewAs);
+  const rk = ranks(view);
+  const seats = ui.spectator
+    ? view.players.map((_, p) => phoneSeat(p, view, ctx, { role: "far", rank: rk[p] }))
+    : [
+      ...(n > 1 ? [phoneSeat(r.left, view, ctx, { role: "left", rank: rk[r.left] })] : []),
+      ...(n > 2 ? [phoneSeat(r.right, view, ctx, { role: "right", rank: rk[r.right] })] : []),
+      ...r.far.map((p) => phoneSeat(p, view, ctx, { role: "far", rank: rk[p] })),
+      phoneSeat(r.me, view, ctx, { role: "me", rank: rk[r.me] }),
+    ];
+  return `${phoneBar(view, ctx)}
+    <div class="ph-scroll">${seats.join("")}</div>
+    ${phoneDock(view, ctx, interactive)}
+    ${discardPopover(view, ctx)}`;
+}
+
 // ---------------------------------------------------------------- mounting
 export function ensureSprite() {
   if (!document.getElementById("sw-sprite")) {
@@ -894,25 +1063,34 @@ export function ensureSprite() {
 function mount(container) {
   if (ui.container === container && container.querySelector(":scope > .sw-viewport")) return;
   ui.container = container;
-  container.innerHTML = `<div class="sw-viewport"><div class="sw-stage"><div class="sw-table"></div><div class="sw-fly" aria-hidden="true"></div></div></div>`;
+  container.innerHTML = `<div class="sw-viewport"><div class="sw-stage"><div class="sw-table"></div><div class="sw-fly"></div></div><div class="sw-ph"></div><div class="sw-phfly"></div></div>`;
   const vp = container.querySelector(".sw-viewport");
   vp.addEventListener("click", onClick);
   vp.addEventListener("change", onChange);
   vp.addEventListener("keydown", onKey);
   attachTips(vp, () => ui.ctx);
   if (ui.ro) ui.ro.disconnect();
-  ui.ro = new ResizeObserver(fit);
+  ui.ro = new ResizeObserver(() => fit(false));
   ui.ro.observe(container);
-  fit();
+  fit(true);
 }
 
-function fit() {
+function fit(initial = false) {
   const c = ui.container;
   if (!c) return;
   const stage = c.querySelector(".sw-stage");
   if (!stage) return;
   const w = c.clientWidth;
   const h = c.clientHeight;
+  // phone layout below PHONE_W (a hidden container, width 0, keeps its mode)
+  const phone = w > 0 ? w < PHONE_W : ui.phone;
+  if (phone !== ui.phone || initial) {
+    const changed = phone !== ui.phone;
+    ui.phone = phone;
+    c.querySelector(".sw-viewport").classList.toggle("phone", phone);
+    if (changed && !initial) rerender();
+  }
+  if (phone) return;
   let z = Math.min(w / STAGE_W, h / STAGE_H);
   // too small to read: keep a floor and let the viewport scroll
   z = Math.max(z, Math.min(0.62, w / STAGE_W * 1.6));
@@ -926,36 +1104,99 @@ const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)")
 
 function rerender() {
   if (!ui.container || !ui.view) return;
-  draw(ui.view, ui.ctx, false);
+  draw(ui.view, ui.ctx, null);
 }
 
-function draw(view, ctx, animate) {
+// Who the table is drawn for: a forward step animates only from the same seat.
+const perspective = () => `${ui.mode}|${ui.spectator}|${ui.viewAs}`;
+
+// prev: the view on screen before `view` when this is a forward step to
+// animate (null: snap). The DOM always holds the settled state of `view`;
+// the choreography only lays ghosts over it and briefly hides / rewinds parts.
+function draw(view, ctx, prev) {
   hideTip();
-  const table = ui.container.querySelector(".sw-table");
-  const before = animate ? captureSources(view) : null;
-  ui.pulse = !!animate;
-  table.innerHTML = renderTable(view, ctx, { interactive: ui.mode === "play" && !ui.locked });
-  ui.pulse = false;
-  if (before) fly(before, view, ctx);
+  finishMotion();
+  const sources = prev && !reduceMotion() ? captureSources(view) : null;
+  if (ui.phone) drawPhone(view, ctx);
+  else ui.container.querySelector(".sw-table").innerHTML = renderTable(view, ctx, { interactive: ui.mode === "play" && !ui.locked });
+  ui.drawnAs = perspective();
+  if (!prev) return;
+  if (sources) choreograph(prev, view, ctx, sources);
+  else if (ageEnded(prev, view)) staticMilitary(prev, view, ctx);
+}
+
+// Re-rendering replaces the markup, so keep the scroll positions the reader
+// left (the strips list and the hand row) and bring the selected card into view.
+function drawPhone(view, ctx) {
+  const ph = ui.container.querySelector(".sw-ph");
+  const top = ph.querySelector(".ph-scroll")?.scrollTop || 0;
+  const left = ph.querySelector(".ph-handrow")?.scrollLeft || 0;
+  ph.innerHTML = renderPhone(view, ctx, { interactive: ui.mode === "play" && !ui.locked && !ui.spectator });
+  const sc = ph.querySelector(".ph-scroll");
+  if (sc) sc.scrollTop = top;
+  const row = ph.querySelector(".ph-handrow");
+  if (row) {
+    row.scrollLeft = left;
+    const sel = ui.selected && row.querySelector(`.card.selected`);
+    if (sel) {
+      const a = sel.offsetLeft - 8;
+      const b = sel.offsetLeft + sel.offsetWidth + 8 - row.clientWidth;
+      if (row.scrollLeft > a) row.scrollLeft = a;
+      else if (row.scrollLeft < b) row.scrollLeft = b;
+    }
+  }
 }
 
 export function render(container, view, ctx) {
+  motion.deferId++;
   ui.mode = "replay";
   ui.onAction = null;
   ui.locked = false;
+  ui.waiting = null;
+  ui.spectator = false;
   show(container, view, ctx);
 }
 
-export function renderPlay(container, view, ctx, { seat, onAct, locked = false } = {}) {
-  const pl = view.players[seat];
+// seat null (or undefined): a spectator. The view is the public one
+// (play_view(env, None)): no hand, no choices. Every city is shown, from
+// ui.viewAs's place (switchable), locked.
+//
+// A view that arrives while the end-of-age moment is on screen, or a repaint
+// of the step being animated, waits until the motion is over (at most a few
+// seconds; only the latest waits). A new step during an ordinary step's
+// motion finishes that motion at once and animates the new one.
+export function renderPlay(container, view, ctx, opts = {}) {
+  const id = ++motion.deferId;
+  const mounted = ui.container === container && !!container.querySelector(":scope > .sw-viewport");
+  if (ui.mode === "play" && mounted && ui.ctx === ctx && busy()
+      && (motion.holding || (ui.view && view.step === ui.view.step))) {
+    // the shell may have moved on meanwhile (left the room, opened a form):
+    // only draw if this table is still the one on screen
+    motion.deferred = () => {
+      if (id !== motion.deferId || ui.container !== container) return;
+      if (!container.isConnected || !container.querySelector(":scope > .sw-viewport")) return;
+      playNow(container, view, ctx, opts);
+    };
+    return;
+  }
+  playNow(container, view, ctx, opts);
+}
+
+function playNow(container, view, ctx, { seat = null, onAct, locked = false, waiting = null } = {}) {
+  const spectator = seat === null || seat === undefined;
+  const pl = spectator ? null : view.players[seat];
   const sameDecision = ui.mode === "play" && ui.ctx === ctx && ui.view && ui.view.step === view.step
-    && ui.viewAs === seat;
+    && (spectator ? ui.spectator : !ui.spectator && ui.viewAs === seat);
   if (!sameDecision) { ui.selected = null; ui.discardOpen = false; }
+  if (spectator !== ui.spectator || ui.mode !== "play") ui.expandFlip = new Set();
   ui.mode = "play";
-  ui.viewAs = seat;
+  ui.spectator = spectator;
+  if (!spectator) ui.viewAs = seat;
+  else if (!(ui.viewAs >= 0 && ui.viewAs < view.players.length)) ui.viewAs = 0;
   ui.showHands = false;
-  ui.locked = !!locked;
-  ui.onAction = (a) => {
+  ui.locked = spectator || !!locked;
+  ui.waiting = Array.isArray(waiting) ? waiting : null;
+  ui.onAction = spectator ? null : (a) => {
     let e = null;
     if (a.kind === "pay") e = (pl.pay_options || []).find((o) => o.left === a.left && o.right === a.right);
     else e = (pl.legal || []).find((x) => x.kind === a.kind && x.card === a.card);
@@ -967,81 +1208,529 @@ export function renderPlay(container, view, ctx, { seat, onAct, locked = false }
 function show(container, view, ctx) {
   ensureSprite();
   const newLog = ui.ctx !== ctx;
+  if (ui.container !== container || !container.querySelector(":scope > .sw-viewport")) finishMotion();
   mount(container);
   const prev = ui.view;
-  const animate = !newLog && prev && view.step === prev.step + 1 && !reduceMotion();
-  if (newLog) { ui.discardOpen = false; ui.selected = null; }
+  // replay: exactly one step on; play: the server may have resolved more
+  // than one decision (bots), but the view's moves describe its last step
+  const forward = !newLog && prev && ui.drawnAs === perspective()
+    && (ui.mode === "play" ? view.step > prev.step : view.step === prev.step + 1);
+  if (newLog) { ui.discardOpen = false; ui.selected = null; ui.expandFlip = new Set(); }
   ui.view = view;
   ui.ctx = ctx;
-  draw(view, ctx, animate);
+  draw(view, ctx, forward ? prev : null);
 }
 
 // ---------------------------------------------------------------- motion
-// One orchestrated transition per forward step: every card that moved flies
-// from where it was (hand, held tray, or discard pile) to where it lands
-// (its city column, under its wonder, or the discard pile). Coin changes
-// pulse via CSS on .purse.up / .down. Backward steps and jumps just snap.
-function rectIn(el) {
-  const s = ui.container.querySelector(".sw-stage").getBoundingClientRect();
+// A forward step plays as a short sequence (about 1.3 s):
+//   1. cards: every played card flies from its hand (or the held tray / the
+//      discard pile) to where it lands: its city column, under its wonder
+//      stage (face down) or the discard pile; the last card of an Age goes to
+//      the discard. Built cards and stages glow once; free builds get a tag.
+//   2. coins: trade payments fly from the payer's purse to the neighbour's
+//      (or the bank, the age token), income (+3 for a discard, commercial
+//      cards) from the bank to the purse; the purse numbers count along.
+//   3. pass: within an Age every remaining hand slides, face down, to the
+//      next seat in the Age's direction (the arrow by the age token lights
+//      up); the hands reappear as their stack arrives.
+// At the end of an Age: after 1 and 2, the military moment: a panel compares
+// shields between every pair of neighbours, the winner highlighted, holds
+// ~2.6 s (click / tap / Enter / Space / Escape skips), then the victory and
+// defeat tokens fly to each seat's military row, and the next Age's hands
+// are dealt from the age token. whenIdle() lets the replay autoplay wait for
+// this moment. Reduced motion: no flights; the military panel is shown as a
+// static notice until dismissed (or ~6 s). Backward steps and jumps snap.
+const T = { card: 560, stagger: 70, coins: 420, coinGap: 90, coinDur: 520, passDur: 560, hold: 2600, tokDur: 620, dealDur: 520 };
+
+const motion = {
+  gen: 0,           // bumped by finishMotion: stale timers do nothing
+  timers: [],
+  anims: [],
+  cleanups: [],     // restore everything a choreography changed (idempotent)
+  holding: false,   // the end-of-age moment is running
+  idleResolve: null,
+  idle: null,
+  deferred: null,   // play: a render waiting for the motion to end
+  deferId: 0,
+};
+
+const busy = () => motion.timers.length > 0 || motion.anims.length > 0;
+
+// Resolves when the current step's must-see moment (the end-of-age military
+// summary) is over, at once otherwise. The replay shell's autoplay waits on it.
+export function whenIdle() {
+  return motion.holding && motion.idle ? motion.idle : Promise.resolve();
+}
+
+function later(ms, fn) {
+  const g = motion.gen;
+  const id = setTimeout(() => {
+    motion.timers = motion.timers.filter((t) => t !== id);
+    if (g === motion.gen) fn();
+  }, Math.max(0, ms));
+  motion.timers.push(id);
+}
+
+const once = (fn) => { let done = false; return () => { if (!done) { done = true; fn(); } }; };
+function onCleanup(fn) { const f = once(fn); motion.cleanups.push(f); return f; }
+
+function startHold() {
+  motion.holding = true;
+  motion.idle = new Promise((r) => { motion.idleResolve = r; });
+}
+
+// Jump to the settled state: stop every timer and flight, undo every
+// temporary change, empty the fly layers, release a waiting render.
+function finishMotion() {
+  motion.gen++;
+  for (const t of motion.timers) clearTimeout(t);
+  motion.timers = [];
+  const anims = motion.anims;
+  motion.anims = [];
+  for (const a of anims) { try { a.cancel(); } catch { /* gone */ } }
+  const cl = motion.cleanups;
+  motion.cleanups = [];
+  for (const f of cl) { try { f(); } catch (e) { console.error(e); } }
+  if (ui.container) for (const l of ui.container.querySelectorAll(".sw-fly, .sw-phfly")) l.replaceChildren();
+  motion.holding = false;
+  if (motion.idleResolve) { motion.idleResolve(); motion.idleResolve = null; motion.idle = null; }
+  const d = motion.deferred;
+  motion.deferred = null;
+  if (d) queueMicrotask(d);
+}
+
+const root = () => ui.container.querySelector(ui.phone ? ".sw-ph" : ".sw-table");
+const layer = () => ui.container.querySelector(ui.phone ? ".sw-phfly" : ".sw-fly");
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const visible = (el) => !!el && (el.offsetWidth > 0 || el.offsetHeight > 0);
+// phone: inside the scrolled seats list (a label for a seat scrolled out of
+// view would only cover the dock)
+function onScreen(el) {
+  if (!ui.phone) return true;
+  const sc = ui.container.querySelector(".ph-scroll");
+  if (!el || !sc) return false;
   const r = el.getBoundingClientRect();
+  const s = sc.getBoundingClientRect();
+  return r.bottom > s.top && r.top < s.bottom;
+}
+
+// An element's box in fly-layer coordinates (desktop: unzoomed stage px;
+// phone: px of the viewport, the centre kept on screen so nothing flies
+// off to a scrolled-away seat). null when it is not laid out.
+function rectIn(el) {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (!r.width && !r.height) return null;
+  if (ui.phone) {
+    const v = ui.container.querySelector(".sw-viewport").getBoundingClientRect();
+    const cx = clamp(r.left - v.left + r.width / 2, 12, v.width - 12);
+    const cy = clamp(r.top - v.top + r.height / 2, 12, v.height - 12);
+    return { x: cx - r.width / 2, y: cy - r.height / 2, w: r.width, h: r.height };
+  }
+  const s = ui.container.querySelector(".sw-stage").getBoundingClientRect();
   const z = ui.zoom || 1;
   return { x: (r.left - s.left) / z, y: (r.top - s.top) / z, w: r.width / z, h: r.height / z };
 }
 
+// One ghost flying from `from` to `to` (boxes from rectIn): sized w×h and
+// centred on `to`; it starts scaled s0 over `from` and ends scaled s1.
+// A ghost that starts later than ~1/4 s is only created then (it must not
+// sit over its source while earlier phases play).
+function flight(html, from, to, opts = {}) {
+  const { delay = 0, dur = T.card } = opts;
+  if (delay > 240) {
+    later(delay, () => flight(html, from, to, { ...opts, delay: 0 }));
+    return delay + dur;
+  }
+  return flightNow(html, from, to, opts);
+}
+
+function flightNow(html, from, to, { w, h, delay = 0, dur = T.card, cls = "", arc = -30, s0 = 1, s1 = 1, fade = false, onLand = null } = {}) {
+  const lay = layer();
+  if (!lay || !from || !to) { if (onLand) later(delay + dur, onLand); return delay + dur; }
+  const cx = to.x + to.w / 2;
+  const cy = to.y + to.h / 2;
+  const g = document.createElement("div");
+  g.className = `ghost ${cls}`;
+  g.setAttribute("aria-hidden", "true");
+  g.style.cssText = `left:${cx - w / 2}px;top:${cy - h / 2}px;width:${w}px;height:${h}px;--cw:${w}px`;
+  g.innerHTML = html;
+  lay.appendChild(g);
+  const dx = from.x + from.w / 2 - cx;
+  const dy = from.y + from.h / 2 - cy;
+  const a = g.animate([
+    { transform: `translate(${dx}px, ${dy}px) scale(${s0})`, opacity: 0.85 },
+    { transform: `translate(${dx * 0.45}px, ${dy * 0.45 + arc}px) scale(${((s0 + s1) / 2) * 1.06})`, opacity: 1, offset: 0.55 },
+    { transform: `translate(0, 0) scale(${s1})`, opacity: fade ? 0.15 : 1 },
+  ], { duration: dur, delay, easing: "cubic-bezier(.3,.7,.25,1)", fill: "both" });
+  motion.anims.push(a);
+  const done = onCleanup(() => g.remove());
+  const drop = () => { motion.anims = motion.anims.filter((x) => x !== a); done(); };
+  a.onfinish = () => { drop(); if (onLand) onLand(); };
+  a.oncancel = drop;
+  return delay + dur;
+}
+
+// Hide an element until its reveal() (or the end of the motion).
+function hideEl(el) {
+  if (!el) return () => {};
+  // several ghosts may land on one element (leftovers on the discard pile):
+  // it shows again when the last of them arrives
+  el.swHidden = (el.swHidden || 0) + 1;
+  el.style.visibility = "hidden";
+  const restore = onCleanup(() => {
+    el.swHidden = Math.max(0, (el.swHidden || 0) - 1);
+    if (!el.swHidden) el.style.visibility = "";
+  });
+  return () => {
+    restore();
+    if (!el.isConnected || el.swHidden) return;
+    const a = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
+    motion.anims.push(a);
+    a.onfinish = a.oncancel = () => { motion.anims = motion.anims.filter((x) => x !== a); };
+  };
+}
+
+// Replay a one-shot CSS animation class (removed when the motion ends).
+function flash(el, cls) {
+  if (!el || !el.isConnected) return;
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+  onCleanup(() => el.classList.remove(cls));
+}
+
+function floatTag(text, rect, at, cls = "") {
+  const lay = layer();
+  if (!lay || !rect) return;
+  later(at, () => {
+    const g = document.createElement("div");
+    g.className = `ghost tagfly ${cls}`;
+    g.setAttribute("aria-hidden", "true");
+    g.textContent = text;
+    g.style.cssText = `left:${rect.x + rect.w / 2}px;top:${rect.y - 4}px`;
+    lay.appendChild(g);
+    const a = g.animate([
+      { transform: "translate(-50%, -30%)", opacity: 0 },
+      { transform: "translate(-50%, -100%)", opacity: 1, offset: 0.2 },
+      { transform: "translate(-50%, -100%)", opacity: 1, offset: 0.75 },
+      { transform: "translate(-50%, -150%)", opacity: 0 },
+    ], { duration: 1200, easing: "ease-out", fill: "both" });
+    motion.anims.push(a);
+    const done = onCleanup(() => g.remove());
+    a.onfinish = a.oncancel = () => { motion.anims = motion.anims.filter((x) => x !== a); done(); };
+  });
+}
+
+// The view's last step closed an Age (its military is in military_new). A
+// jump of several steps (a view that waited behind the end-of-age moment, a
+// reconnect) only counts if its last step is the one that closed the Age:
+// otherwise the shields and tokens on screen belong to a later turn.
+const ageEnded = (prev, view) => (view.age > prev.age
+  || (view.decision.kind === "done" && prev.decision.kind !== "done"))
+  && (view.step === prev.step + 1 || view.players.some((pl) => (pl.military_new || []).length > 0));
+// the Age whose conflicts the view's last step resolved
+const endedAge = (view) => (view.decision.kind === "done" ? view.age : view.age - 1);
+const handCount = (pl) => pl.hand_count ?? pl.hand.length;
+const seatEl = (p) => root().querySelector(`[data-seat="${p}"]`);
+const handEl = (p) => root().querySelector(`[data-hand="${p}"]`) || root().querySelector(`[data-seat="${p}"] .ph-hn`);
+const bankEl = () => root().querySelector(".age-token") || root().querySelector(".ph-age");
+const purses = (p) => [...(seatEl(p)?.querySelectorAll(".purse") || [])];
+const purseEl = (p) => purses(p).find(visible) || seatEl(p);
+const stackHtml = (age, k) => `<div class="stack">${renderBack(age)}${renderBack(age)}${renderBack(age)}${k ? `<b>${k}</b>` : ""}</div>`;
+const stackSize = () => (ui.phone ? { w: 28, h: 39 } : { w: 46, h: 64 });
+
+function choreograph(prev, view, ctx, sources) {
+  const ageEnd = ageEnded(prev, view);
+  const newAge = view.age > prev.age && view.decision.kind !== "done";
+  const passing = !ageEnd && view.age === prev.age && view.turn === prev.turn + 1;
+  if (ageEnd) startHold();
+  const hands = passing || newAge ? view.players.map((_, p) => hideEl(handEl(p))) : [];
+  const cardsEnd = flyCards(sources, view, ctx);
+  const coinsEnd = coinPhase(view, T.coins);
+  let t = Math.max(cardsEnd, coinsEnd);
+  if (passing) t = passPhase(view, Math.max(600, cardsEnd - 120, coinsEnd - 200), hands);
+  if (ageEnd) t = militaryPhase(prev, view, ctx, t + 150);
+  if (newAge) t = dealPhase(view, t + 60, hands);
+  later(t + 80, finishMotion);
+}
+
 function captureSources(view) {
-  const table = ui.container.querySelector(".sw-table");
+  const r = root();
   const out = [];
   view.players.forEach((pl, p) => {
     for (const m of pl.moves || []) {
       let el = null;
-      if (m.src === "discard") el = table.querySelector(`[data-option][data-card="${m.card}"]`) || table.querySelector("[data-discard].discard-pile");
-      else {
-        const hand = table.querySelector(`[data-hand="${p}"]`);
-        el = hand?.querySelector(`[data-card="${m.card}"]`) || table.querySelector(`[data-seat="${p}"] [data-held][data-card="${m.card}"]`)
-          || hand?.querySelector(".back") || hand;
+      if (m.src === "discard") {
+        el = r.querySelector(`[data-option][data-card="${m.card}"]`) || r.querySelector(".discard-pile, .ph-disc");
+      } else {
+        const hand = r.querySelector(`[data-hand="${p}"]`);
+        el = (m.card && hand?.querySelector(`[data-card="${m.card}"]`))
+          || (m.card && r.querySelector(`[data-seat="${p}"] [data-held][data-card="${m.card}"]`))
+          || hand?.querySelector(".back") || hand
+          || r.querySelector(`[data-seat="${p}"] .ph-hn`) || r.querySelector(`[data-seat="${p}"]`);
       }
-      if (el) out.push({ p, m, from: rectIn(el) });
+      const from = rectIn(el);
+      if (from) out.push({ p, m, from });
     }
   });
   return out;
 }
 
-function fly(sources, view, ctx) {
-  const table = ui.container.querySelector(".sw-table");
-  const layer = ui.container.querySelector(".sw-fly");
-  layer.innerHTML = "";
+// Where a moved card lands. land: the ghost becomes that very element (it is
+// hidden until then); otherwise (a phone counter) it shrinks into it.
+function cardDest(p, m, ctx) {
+  const r = root();
+  const city = seatEl(p);
+  if (m.dst === "city") {
+    const all = city?.querySelectorAll(`.cgrid [data-card="${m.card}"], .ph-chips [data-card="${m.card}"]`);
+    const el = all?.[all.length - 1];
+    if (visible(el)) return { el, land: true };
+    return { el: city?.querySelector(`.ph-cc.k-${cardInfo(ctx, m.card).color}`) || city, land: false };
+  }
+  if (m.dst === "wonder") {
+    const st = city?.querySelector(`.stage[data-stage="${m.stage}"]`);
+    if (visible(st)) return { el: st.querySelector(".tucked") || st, land: true, stage: st };
+    return { el: city?.querySelectorAll(".ph-pips .pip")[m.stage] || city, land: false };
+  }
+  const el = r.querySelector(".discard-pile .pile-card:last-child") || r.querySelector(".ph-disc .back") || r.querySelector(".discard-pile, .ph-disc");
+  return { el, land: !!el?.matches(".pile-card, .back") };
+}
+
+const FREE_TAG = { chain: "Free: chain", olympia: "Free: Olympia", discard_pile: "Free from discard" };
+
+function flyCards(sources, view, ctx) {
+  let end = 0;
   sources.forEach(({ p, m, from }, i) => {
-    let dest = null;
-    const city = table.querySelector(`[data-seat="${p}"]`);
-    if (m.dst === "city") {
-      const all = city?.querySelectorAll(`.cgrid [data-card="${m.card}"]`);
-      dest = all?.[all.length - 1];
-    } else if (m.dst === "wonder") {
-      dest = city?.querySelector(`.stage[data-stage="${m.stage}"] .tucked`) || city?.querySelector(`.stage[data-stage="${m.stage}"]`);
-    } else {
-      dest = table.querySelector(".discard-pile .pile-card:last-child") || table.querySelector(".discard-pile");
+    const { el, land, stage } = cardDest(p, m, ctx);
+    const to = rectIn(el);
+    if (!to) return;
+    const delay = i * T.stagger;
+    const city = m.dst === "city";
+    const html = city ? renderChip(m.card, ctx) : renderBack(m.age ?? cardInfo(ctx, m.card).age);
+    let w = to.w;
+    let h = to.h;
+    let s1 = 1;
+    if (!land) {
+      [w, h] = city ? (ui.phone ? [100, 22] : [120, 25]) : (ui.phone ? [26, 36] : [46, 64]);
+      s1 = 0.35;
     }
-    if (!dest) return;
-    const to = rectIn(dest);
-    const ghost = document.createElement("div");
-    ghost.className = "ghost";
-    ghost.style.cssText = `left:${to.x}px;top:${to.y}px;width:${to.w}px;height:${to.h}px;--cw:${to.w}px`;
-    ghost.innerHTML = m.dst === "city" ? renderChip(m.card, ctx) : renderBack(m.age ?? cardInfo(ctx, m.card).age);
-    layer.appendChild(ghost);
-    dest.style.visibility = "hidden";
-    const dx = from.x - to.x;
-    const dy = from.y - to.y;
-    const s = Math.max(0.2, from.w / to.w);
-    const delay = i * 70;
-    const anim = ghost.animate([
-      { transform: `translate(${dx}px, ${dy}px) scale(${s})`, opacity: 0.85 },
-      { transform: `translate(${dx * 0.45}px, ${dy * 0.45 - 30}px) scale(${(s + 1) / 2 * 1.06})`, opacity: 1, offset: 0.55 },
-      { transform: "translate(0, 0) scale(1)", opacity: 1 },
-    ], { duration: 560, delay, easing: "cubic-bezier(.3,.7,.25,1)", fill: "backwards" });
-    const end = () => { dest.style.visibility = ""; ghost.remove(); };
-    anim.onfinish = end;
-    anim.oncancel = end;
+    const s0 = clamp(from.w / w, 0.2, 3);
+    const restore = land ? hideEl(el) : null;
+    end = Math.max(end, flight(html, from, to, {
+      w, h, delay, s0, s1, fade: !land, cls: city ? "chipfly" : "",
+      onLand: () => {
+        if (restore) restore();
+        flash(stage || el, land && m.dst !== "discard" ? "sw-new" : "sw-bump");
+      },
+    }));
+    const tag = m.dst === "wonder" ? `Wonder stage ${ROMAN[m.stage] || ""}` : FREE_TAG[m.via];
+    if (tag && m.kind !== "leftover" && onScreen(stage || el)) floatTag(tag, rectIn(stage || el), delay + T.card - 80, m.dst === "wonder" ? "tf-stage" : "tf-free");
   });
+  return end;
+}
+
+// Coins: payments payer → neighbour / bank, then income bank → seat. The
+// purse numbers start at the old amount and count along with the flights.
+function coinPhase(view, start) {
+  const n = view.players.length;
+  const L = (p) => (p + 1) % n;
+  const R = (p) => (p - 1 + n) % n;
+  const flows = [];
+  const paid = Array(n).fill(0);
+  const got = Array(n).fill(0);
+  view.players.forEach((pl, p) => {
+    for (const m of pl.moves || []) {
+      const [l, r, b] = m.pay || [0, 0, 0];
+      if (l) { flows.push([p, L(p), l]); paid[p] += l; got[L(p)] += l; }
+      if (r) { flows.push([p, R(p), r]); paid[p] += r; got[R(p)] += r; }
+      if (b) { flows.push([p, "bank", b]); paid[p] += b; }
+    }
+  });
+  view.players.forEach((pl, p) => {
+    const inc = (pl.coins_delta || 0) + paid[p] - got[p];
+    if (inc > 0) flows.push(["bank", p, inc]);
+    else if (inc < 0) flows.push([p, "bank", -inc]);
+  });
+  if (!flows.length) return start;
+  const shown = view.players.map((pl) => pl.coins - (pl.coins_delta || 0));
+  const setPurse = (p, v) => { for (const el of purses(p)) { const b = el.querySelector("b"); if (b) b.textContent = v; } };
+  view.players.forEach((pl, p) => { if (flows.some(([a, b]) => a === p || b === p)) setPurse(p, shown[p]); });
+  onCleanup(() => view.players.forEach((pl, p) => setPurse(p, pl.coins)));
+  const size = ui.phone ? 24 : 28;
+  let end = start;
+  flows.forEach(([a, b, amt], i) => {
+    const at = start + i * T.coinGap;
+    const from = rectIn(a === "bank" ? bankEl() : purseEl(a));
+    const to = rectIn(b === "bank" ? bankEl() : purseEl(b));
+    if (a !== "bank") later(at, () => { shown[a] -= amt; setPurse(a, shown[a]); flash(purseEl(a), "sw-bump-down"); });
+    end = Math.max(end, flight(`<span class="coin"><b>${amt}</b></span>`, from, to, {
+      w: size, h: size, delay: at, dur: T.coinDur, arc: -40, cls: "coinfly",
+      onLand: () => { if (b !== "bank") { shown[b] += amt; setPurse(b, shown[b]); flash(purseEl(b), "sw-bump-up"); } },
+    }));
+  });
+  return end;
+}
+
+function passPhase(view, start, hands) {
+  const n = view.players.length;
+  const dir = view.pass === "left" ? 1 : -1;
+  const arrow = root().querySelector(".agewrap") || root().querySelector(".ph-pass");
+  if (arrow) {
+    later(start - 80, () => { arrow.classList.add("passing"); });
+    later(start + T.passDur + 300, () => arrow.classList.remove("passing"));
+    onCleanup(() => arrow.classList.remove("passing"));
+  }
+  let end = start;
+  const { w, h } = stackSize();
+  view.players.forEach((_, p) => {
+    const q = (p + dir + n) % n;      // q receives what is left of p's hand
+    const k = handCount(view.players[q]);
+    const reveal = hands[q] || (() => {});
+    const from = rectIn(handEl(p));
+    const to = rectIn(handEl(q));
+    if (!k || !from || !to) { later(start, reveal); return; }
+    end = Math.max(end, flight(stackHtml(view.age, k), from, to, {
+      w, h, delay: start + p * 40, dur: T.passDur, arc: -26, cls: "stackfly", onLand: reveal,
+    }));
+  });
+  return end;
+}
+
+function dealPhase(view, start, hands) {
+  const bank = rectIn(bankEl());
+  later(start, () => flash(bankEl(), "sw-new"));
+  let end = start;
+  const { w, h } = stackSize();
+  view.players.forEach((pl, p) => {
+    const reveal = hands[p] || (() => {});
+    const to = rectIn(handEl(p));
+    if (!bank || !to) { later(start, reveal); return; }
+    end = Math.max(end, flight(stackHtml(view.age, handCount(pl)), bank, to, {
+      w, h, delay: start + p * 60, dur: T.dealDur, arc: -20, s0: 0.6, cls: "stackfly", onLand: reveal,
+    }));
+  });
+  return end;
+}
+
+// ---------------------------------------------------------------- military moment
+// Neighbours (a, a+1) fight once per pair; each side compares shields.
+function conflicts(prev, view) {
+  const n = view.players.length;
+  const win = [1, 3, 5][endedAge(view) - 1] ?? 1;
+  const rows = [];
+  for (let a = 0; a < n && n > 1; a++) {
+    const b = (a + 1) % n;
+    const sa = view.players[a].shields;
+    const sb = view.players[b].shields;
+    rows.push({ a, b, sa, sb, res: sa > sb ? "a" : sb > sa ? "b" : "tie" });
+  }
+  return { win, rows };
+}
+
+function militaryPanel(prev, view, ctx, { still = false } = {}) {
+  const { win, rows } = conflicts(prev, view);
+  const side = (p, sh, res, mirror) => {
+    const s = ctx.seats[p];
+    const tok = res === "tie" ? "" : `<span class="mtok ${res === "win" ? "win" : "loss"}" data-mil-p="${p}">${res === "win" ? `+${win}` : "−1"}</span>`;
+    const parts = [
+      `<span class="ml-who"><span class="seatpill">${esc(s.label)}</span><span class="ml-wn">${esc(s.wonder)}</span></span>`,
+      `<span class="ml-sh">${icon("shield")}<b>${sh}</b></span>`,
+      tok,
+    ];
+    return `<span class="ml-side ${res}${mirror ? " mirror" : ""}">${(mirror ? parts.reverse() : parts).join("")}</span>`;
+  };
+  const body = rows.map((r, i) => `<div class="ml-row" style="--i:${i}">
+      ${side(r.a, r.sa, r.res === "tie" ? "tie" : r.res === "a" ? "win" : "lose", false)}
+      <span class="ml-vs">${r.res === "tie" ? "draw" : "vs"}</span>
+      ${side(r.b, r.sb, r.res === "tie" ? "tie" : r.res === "b" ? "win" : "lose", true)}
+    </div>`).join("");
+  const el = document.createElement("div");
+  el.className = `sw-mil${still ? " still" : ""}`;
+  el.setAttribute("role", "status");
+  el.innerHTML = `<header><span class="ml-age">End of Age ${ROMAN[endedAge(view) - 1]}</span><b>Military conflicts</b>
+      <span class="ml-key">More shields than a neighbour: <span class="mtok win">+${win}</span> · fewer: <span class="mtok loss">−1</span> · equal: nothing</span></header>
+    <div class="ml-rows">${body || `<p class="ml-none">No neighbours to fight.</p>`}</div>
+    <footer>${ui.phone ? "Tap" : "Click or press Enter"} to continue</footer>`;
+  return el;
+}
+
+// Skip the moment on a click on the panel or Enter / Space / Escape.
+function skippable(panel) {
+  panel.addEventListener("click", (e) => { e.stopPropagation(); finishMotion(); });
+  const onKey = (e) => {
+    if (e.key !== "Enter" && e.key !== " " && e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    finishMotion();
+  };
+  document.addEventListener("keydown", onKey, true);
+  onCleanup(() => document.removeEventListener("keydown", onKey, true));
+}
+
+function milTarget(p) {
+  const city = seatEl(p);
+  const row = [...(city?.querySelectorAll(".wb-mil") || [])].find(visible);
+  return row || city?.querySelector(".ph-milpts") || city;
+}
+
+function militaryPhase(prev, view, ctx, start) {
+  // the new tokens and point totals show as the tokens arrive
+  const reveals = view.players.map((pl, p) => {
+    const k = (pl.military_new || []).length;
+    const fns = [];
+    if (k) {
+      for (const row of seatEl(p)?.querySelectorAll(".wb-mil") || []) {
+        [...row.querySelectorAll(".mtok")].slice(-k).forEach((t) => fns.push(hideEl(t)));
+      }
+    }
+    const pts = seatEl(p)?.querySelector(".ph-milpts");
+    if (pts && k) {
+      const html = pts.innerHTML;
+      const old = pl.military_points - pl.military_new.reduce((x, y) => x + y, 0);
+      pts.innerHTML = `${old >= 0 ? "+" : "−"}${Math.abs(old)}<small>mil</small>`;
+      const back = onCleanup(() => { pts.innerHTML = html; });
+      fns.push(() => { back(); flash(pts, "sw-bump-up"); });
+    }
+    return () => fns.forEach((f) => f());
+  });
+  const panel = militaryPanel(prev, view, ctx);
+  later(start, () => {
+    layer()?.appendChild(panel);
+    skippable(panel);
+  });
+  const tFly = start + T.hold;
+  later(tFly, () => {
+    const left = view.players.map(() => 0);
+    const toks = [...panel.querySelectorAll("[data-mil-p]")];
+    toks.forEach((t) => { left[Number(t.dataset.milP)] += 1; });
+    toks.forEach((t, i) => {
+      const p = Number(t.dataset.milP);
+      const from = rectIn(t);
+      t.style.visibility = "hidden";
+      const to = rectIn(milTarget(p));
+      const tw = from ? from.w : 24;
+      const th = from ? from.h : 16;
+      flight(t.outerHTML.replace(/ data-mil-p="\d+"/, ""), from, to, {
+        w: tw, h: th, delay: i * 50, dur: T.tokDur, arc: -34, cls: "tokfly",
+        onLand: () => { left[p] -= 1; if (!left[p]) reveals[p](); },
+      });
+    });
+    view.players.forEach((_, p) => { if (!toks.some((t) => Number(t.dataset.milP) === p)) reveals[p](); });
+    panel.classList.add("leaving");
+  });
+  const nTok = 2 * view.players.length;
+  const end = tFly + T.tokDur + nTok * 50;
+  later(end - 150, () => panel.remove());
+  return end;
+}
+
+function staticMilitary(prev, view, ctx) {
+  startHold();
+  const panel = militaryPanel(prev, view, ctx, { still: true });
+  layer()?.appendChild(panel);
+  skippable(panel);
+  later(6000, finishMotion);
 }
 
 // ---------------------------------------------------------------- events
@@ -1050,6 +1739,14 @@ function onClick(e) {
   const vb = t.closest("[data-viewas]");
   if (vb) { ui.viewAs = Number(vb.dataset.viewas); ui.selected = null; rerender(); return; }
   if (t.closest("[data-discard]")) { ui.discardOpen = !ui.discardOpen; rerender(); return; }
+  const ex = t.closest("[data-expand]");
+  if (ex) {
+    const p = Number(ex.dataset.expand);
+    if (ui.expandFlip.has(p)) ui.expandFlip.delete(p); else ui.expandFlip.add(p);
+    rerender();
+    return;
+  }
+  if (t.closest("[data-deselect]")) { ui.selected = null; rerender(); return; }
   if (ui.mode !== "play") return;   // replay: hand / chooser are inert
   const card = t.closest("[data-action-card]");
   if (card) { ui.selected = card.dataset.actionCard; rerender(); return; }

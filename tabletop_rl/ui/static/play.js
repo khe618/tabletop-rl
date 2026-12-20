@@ -7,13 +7,23 @@
 // With two or more humans a "pass the device" screen comes between them, so
 // nobody sees another human's hand. Bots move on the server as soon as they
 // are pending. A finished game is saved as a log and opens in replay mode.
+//
+// The server gives each game a secret token when it is created; seat views
+// and moves need it (header X-Play-Token). It is kept in localStorage under
+// play.token.<id>, so only the browser that started a game can play it.
+// Finished games' log paths go to localStorage "logs.mine", which the replay
+// list asks the server for (a public server lists nothing else but samples).
 
-import { $, esc, finalTableHtml, loadGame } from "./common.js";
+import { $, afterMoment, esc, finalTableHtml, loadGame, myLogs, rememberLog, showOverDialog, toast } from "./common.js";
+import { createRoom, roomName } from "./room.js";
+
+export { myLogs };
 
 let shell = null;    // hooks into the replay shell (see initPlay)
 const st = {
   active: false,
   id: null,
+  token: null,       // this game's secret (from POST /api/play/new)
   info: null,        // renderer, stylesheet, game_title, context
   ctx: null,
   status: null,
@@ -29,6 +39,7 @@ export const isPlaying = () => st.active;
 export function leave() {
   st.active = false;
   st.id = null;
+  st.token = null;
   st.shown = null;
   document.body.classList.remove("mode-play");
 }
@@ -39,9 +50,20 @@ function enter() {
   shell.enterPlay();
 }
 
-async function api(path, body) {
-  const res = await fetch(path, body === undefined ? undefined : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+const TOKEN_KEY = (id) => `play.token.${id}`;
+function loadToken(id) {
+  try { return localStorage.getItem(TOKEN_KEY(id)); } catch { return null; }
+}
+function saveToken(id, token) {
+  try { localStorage.setItem(TOKEN_KEY(id), token); } catch { /* ignore */ }
+}
+
+async function api(path, body, token = null) {
+  const headers = {};
+  if (token) headers["X-Play-Token"] = token;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, body === undefined ? { headers } : {
+    method: "POST", headers, body: JSON.stringify(body),
   });
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }
@@ -132,9 +154,16 @@ async function drawSetup(games, game, saved, message) {
             value="${esc(s.name)}" aria-label="Name for seat P${i + 1}">
         </fieldset>`).join("")}
       </div>
-      <label class="setup-row">Seed <input name="seed" type="number" min="0" step="1" placeholder="random"></label>
       <p class="hint">With two or more humans, a "pass the device" screen hides each hand from the others.</p>
       <div class="setup-actions"><button type="submit" class="primary">Start game</button></div>
+    </form>
+    <form id="room-form" class="setup-card friends-card" autocomplete="off">
+      <h2>Play with friends online</h2>
+      <p class="hint">Each player on their own phone or computer: create a room for ${esc(game.title)}, send your friends its link, and let bots fill any empty seats.</p>
+      <div class="friends-row">
+        <input name="name" type="text" maxlength="24" placeholder="Your name" aria-label="Your name" value="${esc(roomName())}" required>
+        <button type="submit" class="primary">Create room</button>
+      </div>
     </form>
   </div>`;
   const form = $("play-form");
@@ -161,19 +190,35 @@ async function drawSetup(games, game, saved, message) {
       if (kind === "bot") seat.bot = form.elements[`bot${i}`].value;
       body.seats.push(seat);
     }
-    const seed = form.elements.seed.value.trim();
-    if (seed !== "") body.seed = Number(seed);
     try { localStorage.setItem(SETUP_KEY, JSON.stringify({ game: game.name, seats: body.seats })); } catch { /* ignore */ }
     const btn = form.querySelector("button[type=submit]");
     btn.disabled = true;
     btn.textContent = "Dealing…";
     try {
       const data = await api("/api/play/new", body);
+      saveToken(data.id, data.token);
       await startWith(data);
     } catch (err) {
       btn.disabled = false;
       btn.textContent = "Start game";
       toast(`Could not start: ${err.message}`);
+    }
+  });
+  const roomForm = $("room-form");
+  roomForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = roomForm.elements.name.value.trim();
+    if (!name) { roomForm.elements.name.focus(); return; }
+    const btn = roomForm.querySelector("button[type=submit]");
+    btn.disabled = true;
+    btn.textContent = "Creating…";
+    try {
+      const id = await createRoom(game.name, name);
+      location.hash = `room=${encodeURIComponent(id)}`;
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = "Create room";
+      toast(`Could not create a room: ${err.message}`);
     }
   });
   form.querySelector("input[type=radio]:checked")?.focus();
@@ -182,6 +227,10 @@ async function drawSetup(games, game, saved, message) {
 // ------------------------------------------------------------------ game
 export async function resumeGame(id) {
   enter();
+  if (!loadToken(id)) {
+    showSetup("This game was started in another browser. Only that browser can play it; start a new game here.");
+    return;
+  }
   $("board").innerHTML = `<p class="muted">Loading game…</p>`;
   try {
     const data = await api(`/api/play/${encodeURIComponent(id)}`);
@@ -193,6 +242,9 @@ export async function resumeGame(id) {
 
 async function startWith(data, resumed = false) {
   st.id = data.id;
+  // a new game's reply carries the token; a resumed one comes from storage
+  // (if storage is blocked the game still plays here, it just can't be resumed)
+  st.token = data.token || loadToken(data.id);
   st.info = data;
   st.ctx = data.context;
   st.status = data;
@@ -201,7 +253,7 @@ async function startWith(data, resumed = false) {
   st.renderer = await loadGame(data);
   history.replaceState(null, "", `#play=${encodeURIComponent(data.id)}`);
   const names = data.seats.map((s, i) => `P${i + 1} ${s.name}`).join(" · ");
-  $("log-meta").innerHTML = `<b>${esc(data.game_title)}</b> · seed ${esc(data.seed)} · ${esc(names)}`;
+  $("log-meta").innerHTML = `<b>${esc(data.game_title)}</b>${data.seed != null ? ` · seed ${esc(data.seed)}` : ""} · ${esc(names)}`;
   // a resumed hot-seat game starts on the pass screen like any hand-over
   await next(resumed);
 }
@@ -252,7 +304,7 @@ function thinkingNote() {
 async function showSeat(seat) {
   let data;
   try {
-    data = await api(`/api/play/${encodeURIComponent(st.id)}/view?seat=${seat}`);
+    data = await api(`/api/play/${encodeURIComponent(st.id)}/view?seat=${seat}`, undefined, st.token);
   } catch (e) {
     $("board").innerHTML = `<div class="error-box">Could not load the table: ${esc(e.message)}</div>`;
     return;
@@ -262,7 +314,7 @@ async function showSeat(seat) {
   const s = data.status;
   const mine = !s.done && s.waiting.includes(seat);
   try {
-    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i) => act(seat, i), locked: !mine });
+    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i) => act(seat, i), locked: !mine, waiting: s.waiting });
   } catch (e) {
     console.error(e);
     $("board").innerHTML = `<div class="error-box">Renderer error: ${esc(e.message || e)}</div>`;
@@ -274,6 +326,7 @@ async function showSeat(seat) {
       : `Waiting for ${others.join(", ") || "the others"}`;
   setDrawer({ events: data.history, thinking: thinkingNote(), final: s.done ? s.final : null });
   if (s.done) {
+    if (s.log_path) rememberLog(s.log_path);
     shell.refreshLogs();
     if (!st.overDismissed) showOver();
   }
@@ -284,7 +337,7 @@ async function act(seat, index) {
   st.busy = true;
   document.body.classList.add("play-busy");
   try {
-    st.status = await api(`/api/play/${encodeURIComponent(st.id)}/act`, { seat, action_index: index });
+    st.status = await api(`/api/play/${encodeURIComponent(st.id)}/act`, { seat, action_index: index }, st.token);
   } catch (e) {
     toast(`Move refused: ${e.message}`);
     st.busy = false;
@@ -297,33 +350,11 @@ async function act(seat, index) {
   await next();
 }
 
+// After the last step's must-see moment (the final military summary), if any.
 function showOver() {
-  const s = st.status;
-  const f = s.final;
-  const winner = f && f.placing?.length ? f.players[f.placing[0]] : null;
-  const box = document.createElement("div");
-  box.className = "play-over";
-  box.setAttribute("role", "dialog");
-  box.setAttribute("aria-label", "Game over");
-  box.innerHTML = `<div class="over-card">
-    <h2>Game over${winner ? `: ${esc(winner.split(" · ")[0])} wins` : ""}</h2>
-    ${f ? finalTableHtml(f) : `<p class="muted">No score table.</p>`}
-    <p class="muted small">Saved as ${esc(s.log_path || "?")}</p>
-    <div class="over-actions">
-      ${s.log_path ? `<a class="btn primary" href="#log=${encodeURIComponent(s.log_path)}&step=0">Review in replay</a>` : ""}
-      <a class="btn" href="#play">New game</a>
-      <button class="btn" id="over-close">Look at the table</button>
-    </div></div>`;
-  $("board").appendChild(box);
-  box.querySelector("#over-close").addEventListener("click", () => { st.overDismissed = true; box.remove(); });
-  box.querySelector(".btn.primary, .btn")?.focus();
-}
-
-function toast(msg) {
-  const t = document.createElement("div");
-  t.className = "toast";
-  t.setAttribute("role", "alert");
-  t.textContent = msg;
-  document.body.appendChild(t);
-  setTimeout(() => t.remove(), 4500);
+  const id = st.id;
+  afterMoment(st.renderer).then(() => {
+    if (st.id !== id || st.overDismissed) return;
+    showOverDialog($("board"), st.status, { onClose: () => { st.overDismissed = true; } });
+  });
 }

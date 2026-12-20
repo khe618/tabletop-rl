@@ -224,3 +224,131 @@ button.primary:disabled { opacity: .6; cursor: progress; }
 .rules-btn[hidden] { display: none; }
 .rules-btn:hover { border-color: var(--accent); color: var(--accent-2); }
 @media (max-width: 720px) { .rules-btn { padding: 4px 9px; } .rules-txt { display: none; } }
+
+/* ---------------------------------------------------------------- online rooms */
+.toast.info { background: #22301f; border-color: #4d7a44; color: #d6efcd; }
+.btn.danger { background: #5a2420; border-color: var(--bad); color: #ffe2da; }
+.btn.danger:hover { background: #6e2b25; }
+button.primary.big { font-size: 16px; padding: 10px 22px; }
+.play-setup { grid-auto-rows: min-content; align-content: center; gap: 16px; }
+.friends-card h2 { font-size: 19px; }
+.friends-card .hint { margin: 0 0 10px; }
+.friends-row { display: flex; gap: 8px; }
+.friends-row input, .lobby-join input, .notice input, .room-link input {
+  flex: 1 1 auto; min-width: 0; background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 7px 10px;
+}
+
+.lobby-card { width: min(560px, 100%); }
+.room-link { display: flex; gap: 8px; align-items: center; }
+.room-link input { color: var(--muted); font-size: 13px; }
+.room-link.small { margin: 6px 0 4px; }
+.room-link.small input { padding: 4px 8px; font-size: 12px; }
+.room-link.small .btn { padding: 4px 10px; }
+.lobby-card .hint { margin: 6px 0 12px; }
+.lobby-join { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; color: var(--muted); }
+.lobby-join[hidden] { display: none; }
+.lobby-seats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.lobby-seat {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-height: 52px; background: var(--panel-2);
+}
+.lobby-seat.mine { border-color: var(--accent); }
+.lobby-seat.kind-open { background: transparent; border-style: dashed; }
+.seat-num { color: var(--muted); font-size: 12px; font-weight: 600; }
+.seat-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.seat-sub { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+.seat-ctl { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.seat-ctl .btn { padding: 5px 10px; }
+.seat-select { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 6px; max-width: 190px; }
+.tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; vertical-align: 1px; }
+.tag.you { background: #4a3517; color: var(--accent-2); }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+.dot.on { background: var(--good); box-shadow: 0 0 6px rgba(108, 192, 138, .6); }
+.dot.off { background: transparent; border: 2px solid var(--muted); }
+.dot.bot { background: #7d93b8; border-radius: 2px; }
+.dot.open { background: transparent; border: 2px dashed var(--line); }
+.lobby-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-top: 14px; }
+.lobby-actions p { margin: 0; align-self: stretch; }
+.lobby-actions p.muted { text-align: center; }
+.lobby-seats.compact .lobby-seat { min-height: 0; padding: 6px 8px; gap: 8px; grid-template-columns: auto auto minmax(0, 1fr); }
+.lobby-seats.compact .seat-ctl { grid-column: 1 / -1; justify-content: flex-start; }
+.lobby-seats.compact .seat-ctl:empty { display: none; }
+
+/* floating room notices over the board: reconnecting pill, take a seat, replace with bot */
+.room-float {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 40;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; width: max-content; max-width: calc(100% - 16px);
+  pointer-events: none;
+}
+.room-float[hidden] { display: none; }
+.room-float > * { pointer-events: auto; }
+.pill {
+  background: #4a3517; border: 1px solid var(--accent); color: var(--accent-2); border-radius: 999px;
+  padding: 3px 12px; font-size: 13px; font-weight: 600; box-shadow: 0 4px 14px rgba(0, 0, 0, .5);
+}
+.notice {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: center;
+  background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 7px 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .55);
+}
+.notice .btn { padding: 5px 12px; }
+.notice input { flex: 0 1 150px; padding: 5px 8px; }
+
+/* icons-only bar parts: shown on phones */
+.btn-ico { display: none; }
+.overlay-head { display: none; }
+
+/* ---------------------------------------------------------------- phones */
+@media (max-width: 719.98px) {
+  html, body { overflow-x: hidden; }
+  .bar { gap: 6px; padding: 0 6px; }
+  .bar .btn-txt, .bar .drawer-arrow { display: none; }
+  .bar .btn-ico { display: inline; }
+  :root { --bar-h: 52px; }
+  .bar .icon-btn { min-width: 44px; height: 44px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; }
+  .step-title { display: block; font-size: 14px; order: 3; }
+  #toggle-drawer { order: 4; }
+  .transport { gap: 2px; }
+  .transport button { min-width: 36px; height: 44px; padding: 0 5px; }
+  .transport #btn-first, .transport #btn-last { display: none; }
+  .transport:not([hidden]) ~ .step-title { display: none; }
+
+  /* the log list and the details drawer become full-screen overlays */
+  .sidebar, .drawer {
+    position: fixed; inset: 0; width: auto; z-index: 70; border: none; box-shadow: none; flex: none;
+  }
+  .sidebar { padding: 0 12px 12px; }
+  .drawer { padding: 0 14px 24px; }
+  .overlay-head {
+    display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 1;
+    background: var(--panel); padding: 8px 0; border-bottom: 1px solid var(--line); margin-bottom: 4px;
+  }
+  .overlay-head b { font-size: 16px; color: var(--accent-2); }
+  .overlay-close { width: 44px; height: 44px; font-size: 18px; }
+  .log-item { padding: 10px 8px; }
+  .dsec > summary { padding: 10px 0; }
+
+  /* forms and lobby: full width, 44 px tap targets */
+  .play-setup, .pass-screen { padding: 12px; place-items: start center; align-content: start; }
+  .setup-card, .pass-card { padding: 14px 14px 16px; }
+  .setup-card h2 { font-size: 20px; }
+  .seat-row { grid-template-columns: 1fr; }
+  .btn, button.primary, .friends-row input, .lobby-join input, .room-link input, .notice input,
+  .seat-select, .setup-row input, .setup-row select, .seat-row select, .seat-row input { min-height: 44px; }
+  .kind-seg span { padding: 11px 14px; }
+  .lobby-seat { grid-template-columns: auto auto minmax(0, 1fr); padding: 8px; }
+  .lobby-seat .seat-ctl { grid-column: 1 / -1; justify-content: stretch; }
+  .lobby-seat .seat-ctl:empty { display: none; }
+  .lobby-seat .seat-ctl > * { flex: 1 1 auto; }
+  .seat-select { max-width: none; width: 100%; }
+  .lobby-join { flex-direction: column; align-items: stretch; gap: 4px; }
+  .lobby-actions { align-items: stretch; }
+  .lobby-actions button { width: 100%; }
+  .room-float { top: 6px; width: calc(100% - 12px); }
+  .notice { width: 100%; }
+  .notice input { flex: 1 1 100%; }
+  .over-card { padding: 12px; }
+  .over-actions .btn { flex: 1 1 auto; min-height: 44px; }
+  .toast { left: 8px; right: 8px; transform: none; bottom: 12px; }
+}

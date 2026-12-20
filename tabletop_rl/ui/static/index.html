@@ -11,11 +11,11 @@
 </head>
 <body>
   <header class="bar">
-    <button id="toggle-sidebar" class="icon-btn" aria-expanded="true" aria-controls="sidebar" title="Show / hide the game logs (L)">
-      <span aria-hidden="true">☰</span> Logs
+    <button id="toggle-sidebar" class="icon-btn" aria-expanded="true" aria-controls="sidebar" aria-label="Game logs" title="Show / hide the game logs (L)">
+      <span aria-hidden="true">☰</span><span class="btn-txt"> Logs</span>
     </button>
-    <button id="btn-mode-play" class="icon-btn play-btn" title="Start a game against the bots or other people">
-      <span aria-hidden="true">♟</span> Play
+    <button id="btn-mode-play" class="icon-btn play-btn" aria-label="Play" title="Start a game against the bots or other people">
+      <span aria-hidden="true">♟</span><span class="btn-txt"> Play</span>
     </button>
     <a id="rules-link" class="icon-btn rules-btn" aria-label="Rules" href="#" target="_blank" rel="noopener" hidden title="How to play: rules summary and card reference (opens in a new tab)">
       <span aria-hidden="true">§</span><span class="rules-txt"> Rules</span>
@@ -36,8 +36,8 @@
     </div>
     <div id="step-title" class="step-title"></div>
     <div id="log-meta" class="log-meta">Pick a game log to watch, or press Play.</div>
-    <button id="toggle-drawer" class="icon-btn" aria-expanded="false" aria-controls="drawer" title="What happened, bot thinking and the final score (D)">
-      Details <span aria-hidden="true">▸</span>
+    <button id="toggle-drawer" class="icon-btn" aria-expanded="false" aria-controls="drawer" aria-label="Details" title="What happened, bot thinking and the final score (D)">
+      <span class="btn-ico" aria-hidden="true">ⓘ</span><span class="btn-txt">Details </span><span aria-hidden="true" class="drawer-arrow">▸</span>
     </button>
   </header>
 
@@ -48,13 +48,20 @@
 
   <div class="layout">
     <aside id="sidebar" class="sidebar">
+      <div class="overlay-head"><b>Game logs</b><button class="icon-btn overlay-close" data-close="sidebar" aria-label="Close the game logs">✕</button></div>
       <input id="log-filter" type="search" placeholder="Filter logs…" autocomplete="off">
       <div id="log-list" class="log-list"><p class="muted">Loading…</p></div>
     </aside>
 
     <main id="board" class="board"></main>
+    <div id="room-float" class="room-float" hidden></div>
 
     <aside id="drawer" class="drawer" hidden>
+      <div class="overlay-head"><b>Details</b><button class="icon-btn overlay-close" data-close="drawer" aria-label="Close details">✕</button></div>
+      <details id="room-section" class="dsec" open hidden>
+        <summary>Players</summary>
+        <div id="room-players"></div>
+      </details>
       <details class="dsec" open>
         <summary>What happened</summary>
         <ul id="events" class="events"></ul>

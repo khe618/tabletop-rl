@@ -279,3 +279,76 @@ def test_renderer_is_a_table():
     for name in ("renderCard", "renderCity", "renderHand", "renderTable", "renderChooser", "setInteraction"):
         assert f"export function {name}" in js
     assert "<img" not in js and "url(" not in js   # our own inline SVG, no image assets
+
+
+# --------------------------------------------------------------------------- #
+# Public mode: the log list shows samples + the browser's own games only
+# --------------------------------------------------------------------------- #
+SAMPLES = ROOT / "samples"
+BUNDLED = "@samples/seven_wonders/v1-agent-selfplay_seed2026.json"
+
+
+@pytest.fixture()
+def public_dirs(tmp_path):
+    import shutil
+    src = SAMPLES / "seven_wonders" / "v1-agent-selfplay_seed2026.json"
+    logs = tmp_path / "logs"
+    for rel in ("play/a.json", "play/b.json", "samples/c.json", "eval/d.json"):
+        (logs / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, logs / rel)
+    (logs / "play" / "notes.txt").write_text("x", encoding="utf-8")
+    shutil.copyfile(src, tmp_path / "outside.json")
+    return logs
+
+
+def test_bundled_sample_is_an_annotated_agent_game():
+    log = load(SAMPLES / "seven_wonders" / "v1-agent-selfplay_seed2026.json")
+    assert log.n_players == 3 and log.annotations and len(log.annotations) == len(log.actions)
+
+
+def test_public_listing_shows_samples_and_mine_only(public_dirs, tmp_path):
+    c = TestClient(create_app(public_dirs, public=True, samples_dir=SAMPLES))
+    paths = lambda **q: [e["path"] for e in c.get("/api/logs", params=q).json()]  # noqa: E731
+    assert paths() == [BUNDLED]
+    entry = c.get("/api/logs").json()[0]
+    assert entry["dir"] == "samples" and entry["annotated"]
+    assert paths(mine="play/a.json") == [BUNDLED, "play/a.json"]
+    assert paths(mine="play/b.json, eval/d.json,play/b.json") == [BUNDLED, "play/b.json", "eval/d.json"]
+    # anything that is not an existing .json inside the logs directory is ignored
+    bad = ["../outside.json", str(tmp_path / "outside.json"), (tmp_path / "outside.json").as_posix(),
+           "play/../../outside.json", "@samples/../logs/play/a.json", "@samples/seven_wonders/../../x.json",
+           "play/notes.txt", "play/missing.json", "play", "", "..", "/", "C:/Windows/win.ini"]
+    assert paths(mine=",".join(bad)) == [BUNDLED]
+    # at most 50 paths are looked at
+    assert paths(mine=",".join(["play/missing.json"] * 50 + ["play/a.json"])) == [BUNDLED]
+    # every log still opens from its link, samples included
+    assert c.get("/api/logs/play/b.json").status_code == 200
+    d = c.get(f"/api/logs/{BUNDLED}").json()
+    assert d["path"] == BUNDLED and d["annotations"] and d["final"]["placing"]
+    # (httpx folds a literal "/../" itself; the encoded forms reach the server as-is)
+    for rel in ("@samples/nope.json", "@samples", "@samplesx/a.json",
+                "@samples/%2e%2e/play/a.json", "..%2Foutside.json"):
+        assert c.get(f"/api/logs/{rel}").status_code == 404, rel
+    store = c.app.state.store
+    assert store.find("@samples/../play/a.json") is None
+    assert store.find("@samples/../../pyproject.toml") is None
+    assert store.find("../outside.json") is None
+    assert store.find(str(tmp_path / "outside.json")) is None
+
+
+def test_private_listing_lists_everything_plus_samples(public_dirs):
+    c = TestClient(create_app(public_dirs, samples_dir=SAMPLES))
+    listed = [e["path"] for e in c.get("/api/logs", params={"mine": "play/a.json"}).json()]
+    assert listed == [BUNDLED, "eval/d.json", "play/a.json", "play/b.json", "samples/c.json"]
+    # a "samples/" folder in the logs directory is not the samples directory
+    assert c.get("/api/logs/samples/c.json").json()["path"] == "samples/c.json"
+    c2 = TestClient(create_app(public_dirs))
+    assert BUNDLED not in [e["path"] for e in c2.get("/api/logs").json()]
+    assert c2.get(f"/api/logs/{BUNDLED}").status_code == 404
+
+
+def test_static_files_are_revalidated(client):
+    for url in ("/", "/static/app.js"):
+        r = client.get(url)
+        assert r.status_code == 200
+        assert r.headers.get("cache-control") == "no-cache"

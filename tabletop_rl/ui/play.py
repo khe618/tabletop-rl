@@ -5,7 +5,13 @@ Game-agnostic. A game is played through its ``GameEnv`` (``tabletop_rl.rl.env``:
 play hooks (see ``plugins.py``): ``play_snapshot``, ``play_context``,
 ``play_view`` and ``play_events``.
 
-Sessions live in memory (local use). Bots act server-side as soon as they are
+Seeds. A deal is a pure function of its seed, so nobody chooses one: every
+game gets a large random seed (``random_seed``), kept server-side until the
+game is over (the saved log records it).
+
+Sessions live in memory. Each has a secret ``token`` (returned once when the
+game is created); seat views and moves require it, so a game id alone does
+not reveal anyone's hand. Bots act server-side as soon as they are
 pending: trained agents (``agent:<run>/<file>.npz`` under the runs directory,
 ``tabletop_rl.rl.agents.PolicyAgent``, greedy) or the game's scripted bots
 (``env.scripted(name)``). A simultaneous decision resolves once every pending
@@ -24,7 +30,9 @@ import io
 import json
 import os
 import random
+import hmac
 import re
+import secrets
 import threading
 import time
 import uuid
@@ -39,7 +47,17 @@ from tabletop_rl.rl.env import make_env
 
 AGENT_PREFIX = "agent:"
 MAX_SESSIONS = 64
+# Random seeds: a deal is a pure function of its seed, so a small seed space
+# could be searched for the one matching a player's own hand (+ the public
+# setup), revealing everyone's cards. 53 bits keeps that out of reach and is
+# still exact in a browser's JSON numbers (the seed is shown in replays).
+SEED_BITS = 53
 HISTORY = 40   # events kept per seat for the "what happened" list
+
+
+def random_seed() -> int:
+    """A fresh unguessable game seed (1 .. 2**SEED_BITS - 1)."""
+    return secrets.randbits(SEED_BITS) or 1
 
 
 class PlayError(Exception):
@@ -185,8 +203,10 @@ class Session:
     annotations: dict[int, dict[int, dict]] = field(default_factory=dict)
     prev: Any = None                                # plugin snapshot before the last step
     history: list[list[str]] = field(default_factory=list)  # per seat
+    public_history: list[str] | None = None         # a spectator's (online rooms only)
     log_path: str | None = None
     final: dict | None = None
+    token: str = field(default_factory=lambda: secrets.token_urlsafe(18))
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -224,8 +244,30 @@ class PlayManager:
         return out
 
     # ------------------------------------------------------------- new game
+    def _bot_seat(self, game: str, env, seed: int, i: int, bot: str, name: str) -> Seat:
+        """A bot ``Seat`` for seat ``i`` (``bot``: ``agent:<rel>`` or a scripted name)."""
+        rng = random.Random(seed * 1_000_003 + 7919 * i + 1)
+        if bot.startswith(AGENT_PREFIX):
+            agent, meta, _ = self.agents.agent(bot[len(AGENT_PREFIX):])
+            if meta.get("game") not in (None, game):
+                raise PlayError(f"{bot} was trained on {meta.get('game')!r}, not {game!r}")
+            net = meta.get("net") or {}
+            if net.get("obs_dim") not in (None, env.spec.obs_dim) or \
+                    net.get("action_dim") not in (None, env.spec.action_dim):
+                raise PlayError(f"{bot} does not fit this game's observation/action sizes")
+            it = meta.get("iteration")
+            label = bot[len(AGENT_PREFIX):].removesuffix(".npz") + (f" it{it}" if it is not None else "")
+            return Seat("bot", name or label, bot, agent, True, rng)
+        if bot in env.scripted_names:
+            return Seat("bot", name or bot, bot, env.scripted(bot), False, rng)
+        raise PlayError(f"seat {i}: unknown bot {bot!r}")
+
     def new(self, game: str, seats: list[dict], seed: int | None = None,
-            options: dict | None = None) -> Session:
+            options: dict | None = None, register: bool = True) -> Session:
+        """Start a game (``seed`` None: a random one; only server code and
+        tests pass one, never a client). ``register`` False: the session is not kept in
+        ``sessions`` (so the hot-seat endpoints cannot reach it; online rooms
+        own theirs) and it also keeps a spectator's history."""
         plugin = self._plugin(game)
         try:
             env = make_env(game, **(options or {}))
@@ -235,7 +277,7 @@ class PlayManager:
         if len(seats) != n:
             raise PlayError(f"{game} needs exactly {n} seats")
         if seed is None:
-            seed = random.SystemRandom().randrange(1, 2**31)
+            seed = random_seed()
         seed = int(seed)
         made = []
         for i, sd in enumerate(seats):
@@ -246,30 +288,18 @@ class PlayManager:
                 continue
             if kind != "bot":
                 raise PlayError(f"seat {i}: kind must be 'human' or 'bot'")
-            bot = str(sd.get("bot") or "")
-            rng = random.Random(seed * 1_000_003 + 7919 * i + 1)
-            if bot.startswith(AGENT_PREFIX):
-                agent, meta, _ = self.agents.agent(bot[len(AGENT_PREFIX):])
-                if meta.get("game") not in (None, game):
-                    raise PlayError(f"{bot} was trained on {meta.get('game')!r}, not {game!r}")
-                net = meta.get("net") or {}
-                if net.get("obs_dim") not in (None, env.spec.obs_dim) or \
-                        net.get("action_dim") not in (None, env.spec.action_dim):
-                    raise PlayError(f"{bot} does not fit this game's observation/action sizes")
-                it = meta.get("iteration")
-                label = bot[len(AGENT_PREFIX):].removesuffix(".npz") + (f" it{it}" if it is not None else "")
-                made.append(Seat("bot", name or label, bot, agent, True, rng))
-            elif bot in env.scripted_names:
-                made.append(Seat("bot", name or bot, bot, env.scripted(bot), False, rng))
-            else:
-                raise PlayError(f"seat {i}: unknown bot {bot!r}")
+            made.append(self._bot_seat(game, env, seed, i, str(sd.get("bot") or ""), name))
         env.reset(seed)
         s = Session(id=uuid.uuid4().hex[:12], game=game, plugin=plugin, env=env, seats=made,
                     seed=seed, history=[[] for _ in range(n)])
         for p in range(n):
             s.history[p] = list(plugin.play_events(None, env, p))
+        if not register:
+            s.public_history = list(plugin.play_events(None, env, None))
         with s.lock:
             self._advance(s)
+        if not register:
+            return s
         with self._lock:
             if len(self.sessions) >= MAX_SESSIONS:   # drop the oldest
                 oldest = min(self.sessions.values(), key=lambda x: x.created)
@@ -282,6 +312,12 @@ class PlayManager:
         if s is None:
             raise PlayError(f"no game {sid!r}", 404)
         return s
+
+    @staticmethod
+    def check_token(s: Session, token: str | None) -> None:
+        """Refuse (403) unless ``token`` is the session's secret."""
+        if not token or not hmac.compare_digest(token.encode(), s.token.encode()):
+            raise PlayError("this game belongs to another browser (bad or missing token)", 403)
 
     # ------------------------------------------------------------- acting
     def act(self, s: Session, seat: int, index: int) -> None:
@@ -301,6 +337,26 @@ class PlayManager:
                 raise PlayError(f"action {index} is not legal for seat {seat}")
             s.chosen[seat] = int(index)
             self._advance(s)
+
+    def set_seat_bot(self, s: Session, seat: int, bot: str) -> None:
+        """Hand seat ``seat`` to bot ``bot`` mid-game (it keeps the seat's
+        name) and let it act at once if it is pending."""
+        with s.lock:
+            if s.env.done:
+                raise PlayError("the game is over", 409)
+            if not 0 <= seat < len(s.seats):
+                raise PlayError(f"no seat {seat}")
+            old = s.seats[seat]
+            s.seats[seat] = self._bot_seat(s.game, s.env, s.seed, seat, str(bot or ""), old.name)
+            self._advance(s)
+
+    def set_seat_human(self, s: Session, seat: int, name: str) -> None:
+        """Give seat ``seat`` (bot or human) to a human named ``name`` mid-game.
+        A choice the seat already made for the current decision stands."""
+        with s.lock:
+            if not 0 <= seat < len(s.seats):
+                raise PlayError(f"no seat {seat}")
+            s.seats[seat] = Seat("human", name or f"Player {seat + 1}")
 
     def _advance(self, s: Session) -> None:
         """Let pending bots choose; resolve every decision whose seats have
@@ -328,6 +384,10 @@ class PlayManager:
                 ev = s.plugin.play_events(s.prev, env, p)
                 if ev:
                     s.history[p] = (s.history[p] + list(ev))[-HISTORY:]
+            if s.public_history is not None:
+                ev = s.plugin.play_events(s.prev, env, None)
+                if ev:
+                    s.public_history = (s.public_history + list(ev))[-HISTORY:]
         if s.log_path is None:
             self._save(s)
 
@@ -340,11 +400,11 @@ class PlayManager:
         slug = re.sub(r"[^A-Za-z0-9]+", "-", "-".join(names)).strip("-")[:60] or "game"
         out_dir = self.logs_dir / "play"
         out_dir.mkdir(parents=True, exist_ok=True)
-        path = out_dir / f"{stamp}_{slug}_seed{s.seed}.json"
-        k = 1
+        # the random suffix makes the path unguessable: on a public server the
+        # link to a finished game is what lets someone open its replay
+        path = out_dir / f"{stamp}_{slug}_seed{s.seed}_{secrets.token_hex(4)}.json"
         while path.exists():
-            k += 1
-            path = out_dir / f"{stamp}_{slug}_seed{s.seed}_{k}.json"
+            path = out_dir / f"{stamp}_{slug}_seed{s.seed}_{secrets.token_hex(4)}.json"
         path.write_text(json.dumps(d, separators=(",", ":")), encoding="utf-8")
         s.log_path = path.relative_to(self.logs_dir).as_posix()
         try:
@@ -371,10 +431,13 @@ class PlayManager:
     def context(self, s: Session) -> dict:
         return s.plugin.play_context(s.env, [seat.name for seat in s.seats])
 
-    def view(self, s: Session, seat: int) -> dict:
-        if not 0 <= seat < len(s.seats):
+    def view(self, s: Session, seat: int | None) -> dict:
+        """Seat ``seat``'s view, or (``seat`` None) a spectator's: public
+        information only."""
+        if seat is not None and not 0 <= seat < len(s.seats):
             raise PlayError(f"no seat {seat}")
         with s.lock:
+            history = s.history[seat] if seat is not None else (s.public_history or [])
             return {"status": self.status(s),
                     "view": s.plugin.play_view(s.env, seat, s.prev, s.step),
-                    "history": list(s.history[seat])}
+                    "history": list(history)}

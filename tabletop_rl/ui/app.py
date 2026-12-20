@@ -8,48 +8,189 @@ Endpoints
 ``GET /api/games``           installed games (+ ``rules`` URL when the plugin has a rules page)
 ``GET /api/games/{n}/reference``  the plugin's static reference data (``plugin.reference()``)
 ``GET /rules/{name}``        the plugin's rules page (``plugin.rules_page``, under ui/static)
-``GET /api/logs``            every log under the logs directory (recursive)
+``GET /api/logs?mine=a,b``   the log list: every log under the logs directory
+                             (recursive) plus the samples directory; with
+                             ``public`` only the samples plus the ``mine`` paths
 ``GET /api/logs/{path}``     one log: meta, views, final, annotations, context
+                             (samples live under ``@samples/``)
 
 Play mode (see ``play.py``)
 ``GET  /api/play/games``            games whose plugin can be played
 ``GET  /api/play/bots?game=``       agent checkpoints + scripted bots for a game
-``POST /api/play/new``              ``{game, seats: [{kind, bot?, name?}], seed?, options?}``
-``GET  /api/play/{id}``             status + static render context
-``GET  /api/play/{id}/view?seat=s`` seat ``s``'s view (hidden information removed)
-``POST /api/play/{id}/act``         ``{seat, action_index}``
+``POST /api/play/new``              ``{game, seats: [{kind, bot?, name?}], options?}``
+                                    (the reply's ``token`` is shown only here). Nobody picks
+                                    the seed: it is server-random (``seed`` -> 400) and shown
+                                    once the game is over
+``GET  /api/play/{id}``             status + static render context (public)
+``GET  /api/play/{id}/view?seat=s`` seat ``s``'s view (hidden information removed);
+                                    header ``X-Play-Token`` required
+``POST /api/play/{id}/act``         ``{seat, action_index}``; ``X-Play-Token`` required
+
+Online rooms (see ``rooms.py``; seat token in ``X-Seat-Token``, host token in
+``X-Host-Token``; tokens appear only in the create / join replies)
+``POST /api/rooms``                 ``{game, name, options?}`` -> ``{room, host_token,
+                                    seat: 0, seat_token}`` (the creator hosts and sits in seat 0;
+                                    the seed is always server-random, shown once the game is over)
+``GET  /api/rooms/{id}``            public room state (+ ``you`` / ``host`` for valid tokens)
+``POST /api/rooms/{id}/join``       ``{seat, name}`` -> ``{room, seat, seat_token}``; 409 if taken
+``POST /api/rooms/{id}/seats/{s}``  host: ``{kind: "open"|"bot", bot?}``
+``POST /api/rooms/{id}/options``    host, lobby: ``{options?}``
+``POST /api/rooms/{id}/start``      host, lobby
+``POST /api/rooms/{id}/replace/{s}`` host, playing: ``{bot}`` for a seat away >= 120 s
+``GET  /api/rooms/{id}/view``       the token's seat view, or without a token the spectator view
+``POST /api/rooms/{id}/act``        ``{action_index}``; seat token required
+``WS   /ws/rooms/{id}``             first message from the client: ``{"type": "auth", token}``
+                                    (token null: a spectator) within ``AUTH_TIMEOUT`` s, else
+                                    closed 4401; a wrong token closes 4403, too many sockets 4429.
+                                    Then pushes ``{"type": "state", version, state, seats:
+                                    [presence]}``; ``{"type": "ping"}`` gets ``{"type": "pong"}``
+
+Request bodies are capped at ``MAX_BODY`` bytes (413).
+
+Client address (rate limits, per-address caps). Behind Render's proxy the
+socket peer is the proxy, and ``X-Forwarded-For`` is
+``<whatever the client sent>, ..., <client IP as the proxy saw it>``: the
+proxy appends the real address, so only the LAST entry can be trusted (the
+earlier ones are client-supplied and spoofable). ``TRUSTED_PROXY_HOPS`` (env,
+default 1) is how many trusted proxies append to the header: the address
+used is the entry that many places from the end. Without the header (local
+runs) it is the socket peer.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 from collections import OrderedDict
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.requests import HTTPConnection
 
 from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
+from .rooms import CLEANUP_EVERY, CLOSE_AUTH, PRESENCE_EVERY, Outbox, RoomManager, close_code
 
 STATIC_DIR = Path(__file__).parent / "static"
+MAX_BODY = 64 * 1024           # bytes per request body
+AUTH_TIMEOUT = 5.0             # seconds a room socket has to send its auth message
+
+
+def _trusted_hops() -> int:
+    try:
+        return max(1, int(os.environ.get("TRUSTED_PROXY_HOPS", "1")))
+    except ValueError:
+        return 1
+
+
+def client_ip(conn: HTTPConnection) -> str | None:
+    """The client's address (see the module doc): the ``X-Forwarded-For``
+    entry appended by the outermost trusted proxy, else the socket peer."""
+    hops = [h.strip() for h in conn.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    if hops:
+        return hops[-min(_trusted_hops(), len(hops))]
+    return conn.client.host if conn.client else None
+
+
+class BodyLimit:
+    """Refuse (413) a request body over ``limit`` bytes: by its
+    Content-Length, and by counting what actually arrives (chunked bodies)."""
+
+    def __init__(self, app, limit: int = MAX_BODY):
+        self.app = app
+        self.limit = limit
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        length = dict(scope.get("headers") or []).get(b"content-length")
+        if length is not None and (not length.strip().isdigit() or int(length) > self.limit):
+            return await PlainTextResponse("request body too large", 413)(scope, receive, send)
+        seen = 0
+        started = False
+
+        async def limited():
+            nonlocal seen
+            msg = await receive()
+            if msg["type"] == "http.request":
+                seen += len(msg.get("body", b""))
+                if seen > self.limit:
+                    # an HTTPException passes FastAPI's body parsing unchanged
+                    raise HTTPException(413, "request body too large")
+            return msg
+
+        async def tracked(msg):
+            nonlocal started
+            if msg["type"] == "http.response.start":
+                started = True
+            await send(msg)
+
+        try:
+            await self.app(scope, limited, tracked)
+        except HTTPException as e:
+            if e.status_code != 413 or started:
+                raise
+            await PlainTextResponse("request body too large", 413)(scope, receive, send)
+
+
+class RevalidatedStatic(StaticFiles):
+    """Static files the browser must revalidate (ETag -> 304) on every use,
+    so a deploy never leaves a visitor on stale JS/CSS modules."""
+
+    def file_response(self, *args, **kwargs):
+        resp = super().file_response(*args, **kwargs)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+SAMPLES_PREFIX = "@samples/"   # URL prefix of the samples directory's logs
+MAX_MINE = 50                  # ``mine`` paths honoured per listing request
 
 
 class LogStore:
-    """Finds logs on disk and caches what the plugins make of them."""
+    """Finds logs on disk and caches what the plugins make of them.
 
-    def __init__(self, root: Path, registry: Registry, cache_size: int = 16):
+    Logs come from ``root`` (path = relative path) and, optionally, a samples
+    directory (path = ``@samples/`` + relative path). A path that starts with
+    ``@samples/`` never refers to the logs directory, so the two cannot collide."""
+
+    def __init__(self, root: Path, registry: Registry, cache_size: int = 16,
+                 samples: Path | None = None):
         self.root = Path(root).resolve()
+        self.samples = Path(samples).resolve() if samples is not None else None
         self.registry = registry
         self._meta: dict[str, tuple[float, dict | None]] = {}
         self._detail: OrderedDict[tuple[str, float], dict] = OrderedDict()
         self._cache_size = cache_size
 
+    @staticmethod
+    def _inside(root: Path, rel: str) -> Path | None:
+        """``root/rel`` if it is an existing ``.json`` file strictly inside ``root``."""
+        if not rel or "\x00" in rel:
+            return None
+        try:
+            p = (root / rel).resolve()
+        except (OSError, ValueError):
+            return None
+        if root not in p.parents or p.suffix != ".json" or not p.is_file():
+            return None
+        return p
+
+    def find(self, rel: str) -> Path | None:
+        if rel.startswith(SAMPLES_PREFIX):
+            if self.samples is None:
+                return None
+            return self._inside(self.samples, rel[len(SAMPLES_PREFIX):])
+        if rel.startswith("@samples"):
+            return None
+        return self._inside(self.root, rel)
+
     def resolve(self, rel: str) -> Path:
-        p = (self.root / rel).resolve()
-        if self.root not in p.parents or p.suffix != ".json" or not p.is_file():
+        p = self.find(rel)
+        if p is None:
             raise HTTPException(404, f"no log {rel!r}")
         return p
 
@@ -57,12 +198,30 @@ class LogStore:
         raw = json.loads(path.read_text(encoding="utf-8"))
         return self.registry.for_raw(raw), raw
 
-    def listing(self) -> list[dict]:
+    def listing(self, public: bool = False, mine: list[str] | None = None) -> list[dict]:
+        """Samples first, then the logs directory: all of it, or with
+        ``public`` only the ``mine`` paths that name logs inside it."""
+        found: list[tuple[Path, str]] = []
+        if self.samples is not None and self.samples.is_dir():
+            found += [(p, SAMPLES_PREFIX + p.relative_to(self.samples).as_posix())
+                      for p in sorted(self.samples.rglob("*.json"))]
+        if not public:
+            if self.root.is_dir():
+                found += [(p, p.relative_to(self.root).as_posix())
+                          for p in sorted(self.root.rglob("*.json"))
+                          if not p.relative_to(self.root).as_posix().startswith("@samples")]
+        else:
+            seen = set()
+            for rel in (mine or [])[:MAX_MINE]:
+                if rel.startswith("@samples"):
+                    continue
+                p = self._inside(self.root, rel)
+                if p is None or p in seen:
+                    continue
+                seen.add(p)
+                found.append((p, p.relative_to(self.root).as_posix()))
         out = []
-        if not self.root.is_dir():
-            return out
-        for path in sorted(self.root.rglob("*.json")):
-            rel = path.relative_to(self.root).as_posix()
+        for path, rel in found:
             mtime = path.stat().st_mtime
             hit = self._meta.get(rel)
             if hit is None or hit[0] != mtime:
@@ -79,7 +238,8 @@ class LogStore:
             return None
         if plugin is None:
             return None
-        entry: dict[str, Any] = {"path": rel, "dir": str(Path(rel).parent.as_posix()),
+        group = "samples" if rel.startswith(SAMPLES_PREFIX) else str(Path(rel).parent.as_posix())
+        entry: dict[str, Any] = {"path": rel, "dir": group,
                                  "game": plugin.name, "game_title": plugin.title}
         try:
             entry.update(plugin.meta(plugin.load_log(path)))
@@ -124,12 +284,41 @@ class LogStore:
 
 
 def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None = None,
-               runs_dir: str | Path = "runs") -> FastAPI:
+               runs_dir: str | Path = "runs", public: bool = False,
+               samples_dir: str | Path | None = None) -> FastAPI:
+    """``public``: the server faces the internet, so the log list shows only
+    the samples and the logs a browser names as its own (``?mine=``)."""
     registry = Registry(discover() if plugins is None else plugins)
-    store = LogStore(Path(logs_dir), registry)
+    store = LogStore(Path(logs_dir), registry,
+                     samples=Path(samples_dir) if samples_dir is not None else None)
     play = PlayManager(registry, Path(logs_dir), Path(runs_dir))
-    app = FastAPI(title="Replay viewer")
+    rooms = RoomManager(play)
+
+    async def _sweep() -> None:
+        ticks = max(1, round(CLEANUP_EVERY / PRESENCE_EVERY))
+        n = 0
+        while True:
+            await asyncio.sleep(PRESENCE_EVERY)
+            # both wait on room locks, which bot turns hold: never on the event loop
+            await asyncio.to_thread(rooms.refresh_presence)
+            n += 1
+            if n % ticks == 0:
+                await asyncio.to_thread(rooms.cleanup)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        task = asyncio.create_task(_sweep())
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    app = FastAPI(title="Replay viewer", lifespan=lifespan)
+    app.add_middleware(BodyLimit, limit=MAX_BODY)
     app.state.store = store
+    app.state.rooms = rooms
 
     @app.get("/robots.txt", include_in_schema=False)
     def robots() -> PlainTextResponse:
@@ -160,33 +349,196 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         seats = body.get("seats")
         if not isinstance(seats, list) or not all(isinstance(x, dict) for x in seats):
             raise HTTPException(400, "seats must be a list of objects")
-        seed = body.get("seed")
-        if seed is not None and not isinstance(seed, int):
-            raise HTTPException(400, "seed must be an integer")
+        if "seed" in body:
+            raise HTTPException(400, "seed is not accepted: every game gets a random seed")
         options = body.get("options")
         if options is not None and not isinstance(options, dict):
             raise HTTPException(400, "options must be an object")
-        s = _play(play.new, str(body.get("game", "")), seats, seed, options)
-        return {**play.status(s), **_render_info(s.plugin), "context": play.context(s)}
+        s = _play(play.new, str(body.get("game", "")), seats, None, options)
+        return {**_status(s), **_render_info(s.plugin), "context": play.context(s),
+                "token": s.token}
+
+    def _status(s) -> dict:
+        st = play.status(s)
+        if not st["done"]:
+            st.pop("seed")   # the seed determines every hand: shown once the game is over
+        return st
 
     @app.get("/api/play/{sid}")
     def play_get(sid: str) -> dict:
         s = _play(play.get, sid)
-        return {**play.status(s), **_render_info(s.plugin), "context": play.context(s)}
+        return {**_status(s), **_render_info(s.plugin), "context": play.context(s)}
 
     @app.get("/api/play/{sid}/view")
-    def play_view(sid: str, seat: int) -> dict:
+    def play_view(sid: str, seat: int,
+                  x_play_token: str | None = Header(None)) -> dict:
         s = _play(play.get, sid)
-        return _play(play.view, s, seat)
+        _play(play.check_token, s, x_play_token)
+        out = _play(play.view, s, seat)
+        out["status"] = _status(s)
+        return out
 
     @app.post("/api/play/{sid}/act")
-    def play_act(sid: str, body: dict = Body(...)) -> dict:
+    def play_act(sid: str, body: dict = Body(...),
+                 x_play_token: str | None = Header(None)) -> dict:
         s = _play(play.get, sid)
+        _play(play.check_token, s, x_play_token)
         seat, index = body.get("seat"), body.get("action_index")
         if not isinstance(seat, int) or not isinstance(index, int):
             raise HTTPException(400, "seat and action_index must be integers")
         _play(play.act, s, seat, index)
-        return play.status(s)
+        return _status(s)
+
+    # ------------------------------------------------------------- rooms
+    def _int(v: Any) -> bool:
+        return isinstance(v, int) and not isinstance(v, bool)
+
+    @app.post("/api/rooms")
+    def room_create(request: Request, body: dict = Body(...)) -> dict:
+        options = body.get("options")
+        if options is not None and not isinstance(options, dict):
+            raise HTTPException(400, "options must be an object")
+        if body.get("seed") is not None:
+            raise HTTPException(400, "a room's seed is always random")
+        room, host_token, seat_token = _play(rooms.create, str(body.get("game", "")), body.get("name"),
+                                             options, client_ip(request))
+        return {"room": rooms.public(room, you=0, host=True), "host_token": host_token,
+                "seat": 0, "seat_token": seat_token}
+
+    @app.get("/api/rooms/{rid}")
+    def room_get(rid: str, x_seat_token: str | None = Header(None),
+                 x_host_token: str | None = Header(None)) -> dict:
+        room = _play(rooms.get, rid)
+        return rooms.state(room, x_seat_token, x_host_token)
+
+    @app.post("/api/rooms/{rid}/join")
+    def room_join(rid: str, body: dict = Body(...)) -> dict:
+        room = _play(rooms.get, rid)
+        seat = body.get("seat")
+        if not _int(seat):
+            raise HTTPException(400, "seat must be an integer")
+        token = _play(rooms.join, room, seat, body.get("name"))
+        return {"room": rooms.public(room, you=seat), "seat": seat, "seat_token": token}
+
+    @app.post("/api/rooms/{rid}/seats/{seat}")
+    def room_seat(rid: str, seat: int, body: dict = Body(...),
+                  x_host_token: str | None = Header(None)) -> dict:
+        room = _play(rooms.get, rid)
+        _play(rooms.require_host, room, x_host_token)
+        _play(rooms.set_seat, room, seat, body.get("kind"), body.get("bot"))
+        return rooms.public(room, host=True)
+
+    @app.post("/api/rooms/{rid}/options")
+    def room_options(rid: str, body: dict = Body(...),
+                     x_host_token: str | None = Header(None)) -> dict:
+        room = _play(rooms.get, rid)
+        _play(rooms.require_host, room, x_host_token)
+        _play(rooms.set_options, room, body)
+        return rooms.public(room, host=True)
+
+    @app.post("/api/rooms/{rid}/start")
+    def room_start(rid: str, x_host_token: str | None = Header(None)) -> dict:
+        room = _play(rooms.get, rid)
+        _play(rooms.require_host, room, x_host_token)
+        _play(rooms.start, room)
+        return rooms.public(room, host=True)
+
+    @app.post("/api/rooms/{rid}/replace/{seat}")
+    def room_replace(rid: str, seat: int, body: dict = Body(...),
+                     x_host_token: str | None = Header(None)) -> dict:
+        room = _play(rooms.get, rid)
+        _play(rooms.require_host, room, x_host_token)
+        _play(rooms.replace_with_bot, room, seat, body.get("bot"))
+        return rooms.public(room, host=True)
+
+    @app.get("/api/rooms/{rid}/view")
+    def room_view(rid: str, x_seat_token: str | None = Header(None)) -> dict:
+        room = _play(rooms.get, rid)
+        return _play(rooms.view, room, x_seat_token)
+
+    @app.post("/api/rooms/{rid}/act")
+    def room_act(rid: str, body: dict = Body(...),
+                 x_seat_token: str | None = Header(None)) -> dict:
+        room = _play(rooms.get, rid)
+        index = body.get("action_index")
+        if not _int(index):
+            raise HTTPException(400, "action_index must be an integer")
+        seat = _play(rooms.act, room, x_seat_token, index)
+        return rooms.public(room, you=seat)
+
+    @app.websocket("/ws/rooms/{rid}")
+    async def room_socket(websocket: WebSocket, rid: str) -> None:
+        await websocket.accept()   # accept first so a browser sees the close code
+        try:
+            room = await asyncio.to_thread(rooms.get, rid)   # may run cleanup, which takes room locks
+        except PlayError:
+            await websocket.close(code=4404)
+            return
+        # the seat token comes in the first message, never in the URL (proxy logs)
+        try:
+            first = json.loads(await asyncio.wait_for(websocket.receive_text(), AUTH_TIMEOUT))
+        except (asyncio.TimeoutError, ValueError, KeyError):
+            await websocket.close(code=CLOSE_AUTH)
+            return
+        except WebSocketDisconnect:
+            return
+        if not isinstance(first, dict) or first.get("type") != "auth":
+            await websocket.close(code=CLOSE_AUTH)
+            return
+        token = first.get("token")
+        token = token if isinstance(token, str) else None
+        outbox = Outbox()
+        loop = asyncio.get_running_loop()
+        # room calls wait on the room's lock, which bot turns hold: run them in
+        # worker threads so one busy room never stalls the event loop
+        fut = loop.run_in_executor(None, rooms.connect, room, token, loop, outbox,
+                                   client_ip(websocket))
+        try:
+            cid, _seat = await asyncio.shield(fut)
+        except PlayError as e:
+            await websocket.close(code=close_code(e))
+            return
+        except asyncio.CancelledError:
+            # cancelled while connecting: undo the registration once it lands
+            def undo(f) -> None:
+                if not f.cancelled() and f.exception() is None:
+                    loop.run_in_executor(None, rooms.disconnect, room, f.result()[0])
+            fut.add_done_callback(undo)
+            raise
+
+        async def send() -> None:
+            while True:
+                item = await outbox.get()
+                if isinstance(item, tuple):   # ("close", code)
+                    await websocket.close(code=item[1])
+                    return
+                await websocket.send_json(item)
+
+        async def receive() -> None:
+            while True:
+                text = await websocket.receive_text()
+                if len(text) > 1024:
+                    continue
+                try:
+                    msg = json.loads(text)
+                except ValueError:
+                    continue
+                if isinstance(msg, dict) and msg.get("type") == "ping":
+                    await asyncio.to_thread(rooms.heartbeat, room, cid)
+                    outbox.put({"type": "pong"})
+
+        tasks = [asyncio.create_task(send()), asyncio.create_task(receive())]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            # submitted before any await, so it runs even if this handler is cancelled
+            gone = loop.run_in_executor(None, rooms.disconnect, room, cid)
+            for task in tasks:
+                task.cancel()
+            # asyncio.wait, not gather: a gather cancelled meanwhile re-raises its
+            # children's CancelledError, which the server's cancel scope (e.g. on
+            # shutdown) cannot tell from its own
+            await asyncio.wait([*tasks, gone])
 
     def _rules_file(plugin: GamePlugin) -> Path | None:
         rel = getattr(plugin, "rules_page", None)
@@ -221,8 +573,9 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return FileResponse(path, media_type="text/html")
 
     @app.get("/api/logs")
-    def list_logs() -> list[dict]:
-        return store.listing()
+    def list_logs(mine: str = "") -> list[dict]:
+        paths = [m.strip() for m in mine.split(",") if m.strip()] if public else []
+        return store.listing(public=public, mine=paths)
 
     @app.get("/api/logs/{rel:path}")
     def get_log(rel: str) -> dict:
@@ -230,7 +583,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html")
+        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", RevalidatedStatic(directory=STATIC_DIR), name="static")
     return app
