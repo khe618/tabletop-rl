@@ -1,8 +1,8 @@
 """Replay-viewer plugin for 7 Wonders: turns a ``GameLog`` into render-ready JSON.
 
-The generic viewer (``wonders.ui``) knows nothing about the game. It calls the
+The generic viewer (``tablerl.ui``) knows nothing about the game. It calls the
 methods below and hands each view to the browser renderer
-``wonders/ui/static/games/seven_wonders.js``.
+``tablerl/ui/static/games/seven_wonders.js``.
 
 View ``i`` is the state after ``i`` decisions (view 0 = the deal, the last
 view = game over). It carries:
@@ -25,15 +25,15 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from wonders.engine.cards import COLORS, Cost, Effect, load_cards
-from wonders.engine.game import (
+from tablerl.games.seven_wonders.engine.cards import COLORS, Cost, Effect, load_cards
+from tablerl.games.seven_wonders.engine.game import (
     TURNS_PER_AGE, action_index, index_action, payment_choices, priced_actions, production,
     science_counts,
 )
-from wonders.engine.log import GameLog, load, replay
-from wonders.engine.powers import discard_build_options
-from wonders.engine.scoring import CATEGORIES, score
-from wonders.engine.state import CARDS, PAY, WONDERS, Action, State
+from tablerl.games.seven_wonders.engine.log import GameLog, load, replay
+from tablerl.games.seven_wonders.engine.powers import discard_build_options
+from tablerl.games.seven_wonders.engine.scoring import CATEGORIES, score
+from tablerl.games.seven_wonders.engine.state import CARDS, PAY, WONDERS, Action, State
 
 AGE_NAMES = {1: "Age I", 2: "Age II", 3: "Age III"}
 ROMAN = ("I", "II", "III", "IV", "V")
@@ -582,7 +582,7 @@ class SevenWondersPlugin:
 
 
     # ------------------------------------------------------------- play mode
-    # The generic play session (wonders/ui/play.py) drives a SevenWondersEnv
+    # The generic play session (tablerl/ui/play.py) drives a SevenWondersEnv
     # and asks for one seat's view at a time. A play view has the replay
     # view's shape minus everything that seat may not know: other seats'
     # hands (a count only), their held picks and payment state, the cards

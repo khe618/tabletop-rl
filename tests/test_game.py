@@ -8,11 +8,11 @@ from collections import Counter
 import numpy as np
 import pytest
 
-from wonders.engine.game import (
+from tablerl.games.seven_wonders.engine.game import (
     ACTION_SIZE, CARD_NAMES, Action, action_index, all_game_cards, index_action,
     legal_actions, legal_mask, new_game, score, step,
 )
-from wonders.engine.state import CARDS, State
+from tablerl.games.seven_wonders.engine.state import CARDS, State
 
 from helpers import all_discard, random_play, scenario
 

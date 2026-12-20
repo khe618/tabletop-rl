@@ -1,4 +1,4 @@
-"""Batched 7 Wonders environment (``wonders.rl.vecenv.VecGameEnv``) over the
+"""Batched 7 Wonders environment (``tablerl.rl.vecenv.VecGameEnv``) over the
 Rust engine's ``wonders_core.VecEnv``.
 
 Same observations, masks, rewards and env kwargs as ``SevenWondersEnv``
@@ -6,9 +6,9 @@ Same observations, masks, rewards and env kwargs as ``SevenWondersEnv``
 RNG: slot ``i`` starts from seed ``seed + i`` and ``reset(env_id, seed)``
 deals a new game, but a seed gives a *different* deal than
 ``SevenWondersEnv.reset(seed)`` (same distribution). Logs are therefore log
-v3, carrying the deal in an ``initial`` block (``wonders.engine.log``).
+v3, carrying the deal in an ``initial`` block (``tablerl.games.seven_wonders.engine.log``).
 
-Scripted opponents are the Rust ports of ``wonders.bots`` (``bot_act``), one
+Scripted opponents are the Rust ports of ``tablerl.games.seven_wonders.bots`` (``bot_act``), one
 call per bot name for any number of (slot, seat) rows.
 
 Importing this module imports ``wonders_core``; the package exposes it as the
@@ -22,10 +22,10 @@ from typing import Mapping, Sequence
 import numpy as np
 import wonders_core as _wc
 
-from wonders.bots import BOTS
-from wonders.engine.game import index_action, new_game_from_deal, step
-from wonders.engine.log import GameLog
-from wonders.rl.env import EnvSpec
+from tablerl.games.seven_wonders.bots import BOTS
+from tablerl.games.seven_wonders.engine.game import index_action, new_game_from_deal, step
+from tablerl.games.seven_wonders.engine.log import GameLog
+from tablerl.rl.env import EnvSpec
 
 from .env import N_PLAYERS, OBS_DIM, SevenWondersEnv, log_annotations
 

@@ -41,7 +41,7 @@ from typing import Mapping, Sequence
 
 import numpy as np
 
-from wonders.rl.env import EnvSpec, margin_rewards, placement_rewards
+from tablerl.rl.env import EnvSpec, margin_rewards, placement_rewards
 
 N_PLAYERS = 3
 K = 5   # prizes / bid cards 1..K

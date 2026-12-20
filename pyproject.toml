@@ -1,7 +1,7 @@
 [project]
-name = "wonders"
+name = "tablerl"
 version = "0.1.0"
-description = "Self-play RL agent for 3-player 7 Wonders (2nd edition)"
+description = "Self-play RL for multiplayer tabletop games; 7 Wonders is the first game"
 requires-python = ">=3.12"
 dependencies = ["numpy>=1.26"]
 
@@ -15,10 +15,10 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["wonders*"]
+include = ["tablerl*"]
 
 [tool.setuptools.package-data]
-"wonders.engine" = ["data/*.json"]
+"tablerl.games.seven_wonders.engine" = ["data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

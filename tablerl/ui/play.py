@@ -1,13 +1,13 @@
 """Play mode for the generic viewer: hot-seat games, each seat human or bot.
 
-Game-agnostic. A game is played through its ``GameEnv`` (``wonders.rl.env``:
+Game-agnostic. A game is played through its ``GameEnv`` (``tablerl.rl.env``:
 ``make_env(name)``) and shown through its viewer plugin, which must offer the
 play hooks (see ``plugins.py``): ``play_snapshot``, ``play_context``,
 ``play_view`` and ``play_events``.
 
 Sessions live in memory (local use). Bots act server-side as soon as they are
 pending: trained agents (``agent:<run>/<file>.npz`` under the runs directory,
-``wonders.rl.agents.PolicyAgent``, greedy) or the game's scripted bots
+``tablerl.rl.agents.PolicyAgent``, greedy) or the game's scripted bots
 (``env.scripted(name)``). A simultaneous decision resolves once every pending
 seat has chosen. When the game ends the log (the env's ``export_log``, with
 the agents' move probabilities and values as annotations, plus seat names and
@@ -34,8 +34,8 @@ from typing import Any
 
 import numpy as np
 
-from wonders.rl.agents import PolicyAgent, arrays_to_params
-from wonders.rl.env import make_env
+from tablerl.rl.agents import PolicyAgent, arrays_to_params
+from tablerl.rl.env import make_env
 
 AGENT_PREFIX = "agent:"
 MAX_SESSIONS = 64

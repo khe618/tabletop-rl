@@ -25,13 +25,13 @@ wc = pytest.importorskip(
     reason="wonders_core is not built: run `.venv/Scripts/maturin develop --release "
            "-m rust/wonders_core/Cargo.toml` (see rust/wonders_core/README.md)")
 
-from wonders.engine.cards import load_cards, load_wonders  # noqa: E402
-from wonders.engine.game import (  # noqa: E402
+from tablerl.games.seven_wonders.engine.cards import load_cards, load_wonders  # noqa: E402
+from tablerl.games.seven_wonders.engine.game import (  # noqa: E402
     ACTION_SIZE, CARD_NAMES, PAY_BASE, PAY_K, State, action_index, all_game_cards,
     legal_actions, legal_mask, new_game, payment_choices, placing, ranks, score, step,
 )
-from wonders.engine.payment import payment_options, stage_options  # noqa: E402
-from wonders.sim import choose_wonders  # noqa: E402
+from tablerl.games.seven_wonders.engine.payment import payment_options, stage_options  # noqa: E402
+from tablerl.games.seven_wonders.sim import choose_wonders  # noqa: E402
 
 FULL = os.environ.get("WONDERS_RUST_FULL") == "1"
 N_GAMES = 3000 if FULL else 300

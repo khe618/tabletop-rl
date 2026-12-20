@@ -2,7 +2,7 @@
 
 import pytest
 
-from wonders.engine.game import Action, legal_actions, step
+from tablerl.games.seven_wonders.engine.game import Action, legal_actions, step
 
 from helpers import scenario
 

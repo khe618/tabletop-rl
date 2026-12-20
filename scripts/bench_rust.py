@@ -21,11 +21,11 @@ import time
 import numpy as np
 import wonders_core as wc
 
-from wonders.bots import make_bot
-from wonders.engine.game import legal_actions, new_game, step
-from wonders.games.seven_wonders.env import SevenWondersEnv
-from wonders.rl.rollout import disable_power_throttling
-from wonders.sim import run_game
+from tablerl.games.seven_wonders.bots import make_bot
+from tablerl.games.seven_wonders.engine.game import legal_actions, new_game, step
+from tablerl.games.seven_wonders.env import SevenWondersEnv
+from tablerl.rl.rollout import disable_power_throttling
+from tablerl.games.seven_wonders.sim import run_game
 
 
 def bench(label: str, fn, games: int) -> float:

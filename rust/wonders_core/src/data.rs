@@ -1,15 +1,15 @@
 //! Card and wonder data, embedded from the Python package's JSON files (the
 //! single source of truth) and parsed once into compact structs.
 //!
-//! The JSON is validated by the Python loader (`wonders/engine/cards.py`); here
+//! The JSON is validated by the Python loader (`tablerl/games/seven_wonders/engine/cards.py`); here
 //! it is only decoded. A malformed file panics at first use.
 
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-const CARDS_JSON: &str = include_str!("../../../wonders/engine/data/cards.json");
-const WONDERS_JSON: &str = include_str!("../../../wonders/engine/data/wonders.json");
+const CARDS_JSON: &str = include_str!("../../../tablerl/games/seven_wonders/engine/data/cards.json");
+const WONDERS_JSON: &str = include_str!("../../../tablerl/games/seven_wonders/engine/data/wonders.json");
 
 pub const N_RES: usize = 7;
 pub const RESOURCES: [&str; N_RES] = ["wood", "stone", "clay", "ore", "glass", "loom", "papyrus"];

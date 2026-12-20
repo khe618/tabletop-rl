@@ -39,7 +39,7 @@ from __future__ import annotations
 import random
 from typing import Protocol, Sequence, runtime_checkable
 
-from wonders.engine.state import Action, State
+from tablerl.games.seven_wonders.engine.state import Action, State
 
 
 @runtime_checkable

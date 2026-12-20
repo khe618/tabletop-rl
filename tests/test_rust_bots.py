@@ -21,9 +21,9 @@ wc = pytest.importorskip(
     reason="wonders_core is not built: run `.venv/Scripts/maturin develop --release "
            "-m rust/wonders_core/Cargo.toml` (see rust/wonders_core/README.md)")
 
-from wonders.bots import BOTS, make_bot  # noqa: E402
-from wonders.engine.game import action_index, legal_actions, new_game, step  # noqa: E402
-from wonders.sim import choose_wonders, tournament  # noqa: E402
+from tablerl.games.seven_wonders.bots import BOTS, make_bot  # noqa: E402
+from tablerl.games.seven_wonders.engine.game import action_index, legal_actions, new_game, step  # noqa: E402
+from tablerl.games.seven_wonders.sim import choose_wonders, tournament  # noqa: E402
 
 import importlib.util  # noqa: E402
 from pathlib import Path  # noqa: E402

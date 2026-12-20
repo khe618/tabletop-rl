@@ -15,12 +15,12 @@ import pytest
 torch = pytest.importorskip("torch")
 psutil = pytest.importorskip("psutil")
 
-from wonders.rl import npolicy  # noqa: E402
-from wonders.rl.env import make_env  # noqa: E402
-from wonders.rl.opponents import CURRENT, Mix, OpponentPool, sample_seating  # noqa: E402
-from wonders.rl.policy import PolicyNet  # noqa: E402
-from wonders.rl.rollout import Collector, RolloutPool, gae  # noqa: E402
-from wonders.rl.train import Trainer, TrainConfig  # noqa: E402
+from tablerl.rl import npolicy  # noqa: E402
+from tablerl.rl.env import make_env  # noqa: E402
+from tablerl.rl.opponents import CURRENT, Mix, OpponentPool, sample_seating  # noqa: E402
+from tablerl.rl.policy import PolicyNet  # noqa: E402
+from tablerl.rl.rollout import Collector, RolloutPool, gae  # noqa: E402
+from tablerl.rl.train import Trainer, TrainConfig  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -165,7 +165,7 @@ def _part(name):
 
 
 def test_rollout_module_does_not_import_torch():
-    code = ("import sys, wonders.rl.rollout, wonders.rl.npolicy, wonders.rl.opponents; "
+    code = ("import sys, tablerl.rl.rollout, tablerl.rl.npolicy, tablerl.rl.opponents; "
             "assert 'torch' not in sys.modules, 'torch imported'")
     subprocess.run([sys.executable, "-c", code], check=True, cwd=ROOT)
 
@@ -202,7 +202,7 @@ def test_workers_are_torch_free_and_shut_down_cleanly():
 
 def test_workers_exit_when_parent_is_killed():
     code = ("import os, time\n"
-            "from wonders.rl.rollout import RolloutPool\n"
+            "from tablerl.rl.rollout import RolloutPool\n"
             "if __name__ == '__main__':\n"
             "    p = RolloutPool('toy', None, workers=2, envs_per_worker=2)\n"
             "    p.info()\n"                       # workers are up and in their command loop
@@ -302,7 +302,7 @@ def test_resume_continues_exactly(tmp_path):
 
 def test_cli_runs_in_chunks_with_workers(tmp_path):
     run = tmp_path / "cli"
-    base = [sys.executable, "-m", "wonders.rl.train", "--run-dir", str(run), "--device", "cpu"]
+    base = [sys.executable, "-m", "tablerl.rl.train", "--run-dir", str(run), "--device", "cpu"]
     r = subprocess.run(base + ["--game", "toy", "--workers", "2", "--envs-per-worker", "4",
                                "--games-per-iter", "40", "--iters", "2",
                                "--set", "hidden=[16]", "--set", "ckpt_every=2",

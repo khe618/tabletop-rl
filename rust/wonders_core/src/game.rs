@@ -1,4 +1,4 @@
-//! The rules engine: a port of `wonders/engine/{state,game,powers,scoring}.py`.
+//! The rules engine: a port of `tablerl/games/seven_wonders/engine/{state,game,powers,scoring}.py`.
 //!
 //! The Python engine is the reference implementation; every judgement call
 //! (order of resolution, Olympia / Babylon / Halikarnassos timing, payment

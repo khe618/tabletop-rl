@@ -2,6 +2,6 @@
 trainer).
 
 Each subpackage is one game. A subpackage that exposes ``PLUGIN`` (an object
-following ``wonders.ui.plugins.GamePlugin``) is picked up automatically by the
+following ``tablerl.ui.plugins.GamePlugin``) is picked up automatically by the
 replay viewer; nothing outside the subpackage needs to know the game exists.
 """

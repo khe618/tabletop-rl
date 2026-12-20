@@ -5,7 +5,7 @@
 
 CLI::
 
-    python -m wonders.sim --bots greedy,random,random --games 1000 [--workers 8]
+    python -m tablerl.games.seven_wonders.sim --bots greedy,random,random --games 1000 [--workers 8]
                           [--seed 0] [--save-logs DIR] [--no-rotate]
 
 Seat rotation: with ``rotate_seats`` the games cycle through every seat
@@ -23,12 +23,12 @@ import time
 from pathlib import Path
 from typing import Sequence
 
-from wonders.bots import Bot, make_bot
-from wonders.engine.cards import load_wonders
-from wonders.engine.game import action_index, legal_actions, new_game, step
-from wonders.engine.log import GameLog, save
-from wonders.engine.scoring import CATEGORIES, ranks, score
-from wonders.engine.state import State
+from tablerl.games.seven_wonders.bots import Bot, make_bot
+from tablerl.games.seven_wonders.engine.cards import load_wonders
+from tablerl.games.seven_wonders.engine.game import action_index, legal_actions, new_game, step
+from tablerl.games.seven_wonders.engine.log import GameLog, save
+from tablerl.games.seven_wonders.engine.scoring import CATEGORIES, ranks, score
+from tablerl.games.seven_wonders.engine.state import State
 
 
 def choose_wonders(seed: int, n_players: int = 3) -> tuple[list[str], list[str]]:
@@ -151,7 +151,7 @@ def format_table(rows: list[dict]) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(prog="python -m wonders.sim", description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(prog="python -m tablerl.games.seven_wonders.sim", description=__doc__.split("\n")[0])
     ap.add_argument("--bots", default="greedy,random,random",
                     help="comma-separated bot per seat (random, greedy, science, military, mixed)")
     ap.add_argument("--games", type=int, default=600)

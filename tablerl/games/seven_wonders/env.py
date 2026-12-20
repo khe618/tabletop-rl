@@ -63,18 +63,18 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
-from wonders.bots import BOTS, make_bot
-from wonders.engine.cards import COLORS, load_wonders
-from wonders.engine.game import (
+from tablerl.games.seven_wonders.bots import BOTS, make_bot
+from tablerl.games.seven_wonders.engine.cards import COLORS, load_wonders
+from tablerl.games.seven_wonders.engine.game import (
     ACTION_SIZE, CARD_NAMES, KIND_INDEX, NAME_INDEX, N_NAMES, PAY_BASE, PAY_K, TURNS_PER_AGE,
     action_index, held_action, index_action, legal_actions, legal_mask, new_game, step,
 )
-from wonders.engine.log import GameLog
-from wonders.engine.powers import has_power
-from wonders.engine.scoring import CATEGORIES, player_score, score
-from wonders.engine.state import CARDS, KINDS, State, _WONDER_ONLY
-from wonders.rl.env import EnvSpec, margin_rewards, placement_rewards
-from wonders.sim import choose_wonders
+from tablerl.games.seven_wonders.engine.log import GameLog
+from tablerl.games.seven_wonders.engine.powers import has_power
+from tablerl.games.seven_wonders.engine.scoring import CATEGORIES, player_score, score
+from tablerl.games.seven_wonders.engine.state import CARDS, KINDS, State, _WONDER_ONLY
+from tablerl.rl.env import EnvSpec, margin_rewards, placement_rewards
+from tablerl.games.seven_wonders.sim import choose_wonders
 
 N_PLAYERS = 3
 WONDER_IDS = tuple(w.id for w in load_wonders())
@@ -186,10 +186,10 @@ def _seat_block(s: State, q: int) -> np.ndarray:
 
 
 class SevenWondersEnv:
-    """3-player 7 Wonders as a ``wonders.rl.env.GameEnv``.
+    """3-player 7 Wonders as a ``tablerl.rl.env.GameEnv``.
 
     ``wonders`` / ``sides``: fixed for every episode if given; otherwise drawn
-    from the seed exactly like ``wonders.sim`` games (``choose_wonders``).
+    from the seed exactly like ``tablerl.games.seven_wonders.sim`` games (``choose_wonders``).
     """
 
     name = "seven_wonders"

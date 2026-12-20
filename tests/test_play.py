@@ -14,11 +14,11 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from wonders.engine.state import CARDS  # noqa: E402
-from wonders.games.seven_wonders.env import OBS_DIM  # noqa: E402
-from wonders.engine.game import ACTION_SIZE  # noqa: E402
-from wonders.rl.agents import save_npz  # noqa: E402
-from wonders.ui.app import create_app  # noqa: E402
+from tablerl.games.seven_wonders.engine.state import CARDS  # noqa: E402
+from tablerl.games.seven_wonders.env import OBS_DIM  # noqa: E402
+from tablerl.games.seven_wonders.engine.game import ACTION_SIZE  # noqa: E402
+from tablerl.rl.agents import save_npz  # noqa: E402
+from tablerl.ui.app import create_app  # noqa: E402
 
 GAME = "seven_wonders"
 POWER_SETUP = {"wonders": ["babylon", "halikarnassos", "olympia"], "sides": ["night", "day", "day"]}

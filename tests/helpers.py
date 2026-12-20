@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import random
 
-from wonders.engine.game import Action, legal_actions, new_game, step
-from wonders.engine.state import State
+from tablerl.games.seven_wonders.engine.game import Action, legal_actions, new_game, step
+from tablerl.games.seven_wonders.engine.state import State
 
 FILLER = ["lumber_yard", "stone_pit", "clay_pool", "ore_vein", "altar", "theater"]
 

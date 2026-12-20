@@ -1,9 +1,9 @@
 """The game-agnostic environment interface the trainer talks to.
 
-Nothing in ``wonders.rl`` knows any particular game. A game plugs in by
+Nothing in ``tablerl.rl`` knows any particular game. A game plugs in by
 exposing ``ENV_FACTORY`` (a callable ``(**kw) -> GameEnv``) in a subpackage of
-``wonders.games``; ``make_env(name)`` finds it by the subpackage name, the same
-way the replay viewer discovers ``PLUGIN`` (``wonders/ui/plugins.py``).
+``tablerl.games``; ``make_env(name)`` finds it by the subpackage name, the same
+way the replay viewer discovers ``PLUGIN`` (``tablerl/ui/plugins.py``).
 
 ``GameEnv`` protocol (simultaneous-move, n players, fixed action space):
 
@@ -40,7 +40,7 @@ from typing import Any, Callable, Mapping, NamedTuple, Protocol, Sequence, runti
 
 import numpy as np
 
-GAMES_PACKAGE = "wonders.games"
+GAMES_PACKAGE = "tablerl.games"
 FACTORY_ATTR = "ENV_FACTORY"
 
 

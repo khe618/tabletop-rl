@@ -1,6 +1,6 @@
 """Game-agnostic reinforcement-learning tooling (environment interface, trainer,
 evaluation). Must never import a specific game: games plug in through
-``wonders.rl.env.make_env`` (see ``env.py``)."""
+``tablerl.rl.env.make_env`` (see ``env.py``)."""
 
 from .env import (
     EnvSpec, GameEnv, RolloutResult, available_envs, make_env, margin_rewards,

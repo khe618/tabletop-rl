@@ -1,7 +1,7 @@
 """Rollout collection: worker processes play games with the numpy policy.
 
 Must stay torch-free (see ``npolicy``): a spawned worker imports this module,
-``wonders.rl.env`` (and through ``make_env`` the game), numpy -- nothing else.
+``tablerl.rl.env`` (and through ``make_env`` the game), numpy -- nothing else.
 
 Each worker steps ``envs_per_worker`` games in lockstep. Every lockstep it
 gathers the observations/masks of every seat that must act, across all its
@@ -16,7 +16,7 @@ receives flat arrays ``obs, mask, act, logp, val, adv, ret``.
 Determinism: a collect call is fully determined by (params, pool, the game
 seeds, the rng seed) -- workers keep no RNG state between iterations.
 
-Batched path: when the game offers a ``VecGameEnv`` (``wonders.rl.vecenv``)
+Batched path: when the game offers a ``VecGameEnv`` (``tablerl.rl.vecenv``)
 and ``vec`` is on, a worker holds one batched env with ``envs_per_worker``
 slots instead of ``envs_per_worker`` ``GameEnv`` objects. Each lockstep is a
 handful of calls: ``to_act`` over every slot, one ``observe_into`` /

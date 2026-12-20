@@ -1,13 +1,13 @@
 """PPO self-play trainer CLI (game-agnostic).
 
-    python -m wonders.rl.train --game <name> --run-dir runs/<name> --minutes 8
-    python -m wonders.rl.train --run-dir runs/<name> --minutes 8 --resume
+    python -m tablerl.rl.train --game <name> --run-dir runs/<name> --minutes 8
+    python -m tablerl.rl.train --run-dir runs/<name> --minutes 8 --resume
 
 Runs in resumable chunks: after every iteration it appends ``metrics.jsonl``
 and rewrites ``latest.pt`` (model, optimiser, iteration, RNG states, config,
 opponent pool); ``ckpt_XXXX.pt`` (model + config) every ``ckpt_every``
 iterations. Each ``.pt`` gets a torch-free numpy twin (``latest.npz``,
-``ckpt_XXXX.npz``; ``wonders.rl.agents``) for evaluation. With ``eval_every``
+``ckpt_XXXX.npz``; ``tablerl.rl.agents``) for evaluation. With ``eval_every``
 > 0 a quick greedy eval vs scripted bots runs on the rollout workers and lands
 in the metrics as ``eval_vs_<bot>_first``. ``--minutes`` stops cleanly after
 the iteration in progress when the time is up; ``--resume`` continues exactly
@@ -43,7 +43,7 @@ class TrainConfig:
     workers: int = 3
     envs_per_worker: int = 32
     worker_threads: int = 1
-    # batched env (wonders.rl.vecenv): "auto" uses the game's VecGameEnv when it
+    # batched env (tablerl.rl.vecenv): "auto" uses the game's VecGameEnv when it
     # has one that loads, "on" requires it, "off" keeps the per-env path
     vec_env: str = "auto"
     games_per_iter: int = 512
@@ -223,7 +223,7 @@ class Trainer:
         tmp = self.run_dir / "latest.pt.tmp"
         torch.save(ck, tmp)
         os.replace(tmp, self.run_dir / "latest.pt")
-        # torch-free numpy exports for evaluation workers (wonders.rl.agents)
+        # torch-free numpy exports for evaluation workers (tablerl.rl.agents)
         params, meta = self.model.numpy_params(), ckpt_meta(ck)
         save_npz(self.run_dir / "latest.npz", params, meta)
         if self.cfg.ckpt_every > 0 and self.iteration % self.cfg.ckpt_every == 0:
@@ -388,9 +388,9 @@ def _parse_set(items) -> dict:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m wonders.rl.train", description=__doc__,
+    ap = argparse.ArgumentParser(prog="python -m tablerl.rl.train", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--game", help="game name (wonders.rl.env.make_env); required for a new run")
+    ap.add_argument("--game", help="game name (tablerl.rl.env.make_env); required for a new run")
     ap.add_argument("--run-dir", required=True)
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--minutes", type=float, help="stop after the iteration in progress at this time")

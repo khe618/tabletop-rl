@@ -9,6 +9,6 @@ imported only when used: it needs the ``wonders_core`` extension).
 from .env import ENV_FACTORY, SevenWondersEnv
 from .replay_plugin import PLUGIN, SevenWondersPlugin
 
-VEC_ENV_FACTORY = "wonders.games.seven_wonders.vec_env:SevenWondersVecEnv"
+VEC_ENV_FACTORY = "tablerl.games.seven_wonders.vec_env:SevenWondersVecEnv"
 
 __all__ = ["ENV_FACTORY", "PLUGIN", "SevenWondersEnv", "SevenWondersPlugin", "VEC_ENV_FACTORY"]

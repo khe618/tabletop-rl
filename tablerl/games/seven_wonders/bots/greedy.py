@@ -36,11 +36,11 @@ import random
 from dataclasses import dataclass, replace
 from typing import Sequence
 
-from wonders.engine.cards import SCIENCE_SYMBOLS, Card, Effect, load_cards
-from wonders.engine.game import priced_actions
-from wonders.engine.payment import build_cost, stage_cost
-from wonders.engine.scoring import player_score, science_points
-from wonders.engine.state import CARDS, MILITARY_WIN, PAY, RES_INDEX, Action, State
+from tablerl.games.seven_wonders.engine.cards import SCIENCE_SYMBOLS, Card, Effect, load_cards
+from tablerl.games.seven_wonders.engine.game import priced_actions
+from tablerl.games.seven_wonders.engine.payment import build_cost, stage_cost
+from tablerl.games.seven_wonders.engine.scoring import player_score, science_points
+from tablerl.games.seven_wonders.engine.state import CARDS, MILITARY_WIN, PAY, RES_INDEX, Action, State
 
 RARE = (4, 5, 6)  # glass, loom, papyrus indices in RESOURCES
 TOTAL_TURNS = 18

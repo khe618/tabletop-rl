@@ -5,11 +5,11 @@ from collections import Counter
 
 import pytest
 
-from wonders.bots import BOTS, GreedyBot, RandomBot, Weights, make_bot
-from wonders.bots.greedy import _Evaluator
-from wonders.engine.game import legal_actions, new_game, step
-from wonders.engine.state import CARDS
-from wonders.sim import play_game, run_game, tournament
+from tablerl.games.seven_wonders.bots import BOTS, GreedyBot, RandomBot, Weights, make_bot
+from tablerl.games.seven_wonders.bots.greedy import _Evaluator
+from tablerl.games.seven_wonders.engine.game import legal_actions, new_game, step
+from tablerl.games.seven_wonders.engine.state import CARDS
+from tablerl.games.seven_wonders.sim import play_game, run_game, tournament
 
 
 @pytest.mark.parametrize("name", sorted(BOTS))

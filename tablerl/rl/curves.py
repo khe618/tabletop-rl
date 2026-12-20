@@ -1,6 +1,6 @@
 """Render a run's training curves as one self-contained HTML page.
 
-    python -m wonders.rl.curves runs/v1            # writes runs/v1/curves.html
+    python -m tablerl.rl.curves runs/v1            # writes runs/v1/curves.html
 
 Game-agnostic: reads only ``metrics.jsonl``. Every ``eval_vs_<name>_first`` key
 becomes a series in the evaluation panel. Charts are inline SVG drawn by a small

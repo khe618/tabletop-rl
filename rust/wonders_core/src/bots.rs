@@ -1,4 +1,4 @@
-//! Scripted bots: a port of `wonders/bots` (RandomBot, GreedyBot and the
+//! Scripted bots: a port of `tablerl/games/seven_wonders/bots` (RandomBot, GreedyBot and the
 //! science / military / mixed weight presets).
 //!
 //! The value terms, their order of evaluation and the tie rules follow

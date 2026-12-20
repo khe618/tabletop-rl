@@ -1,6 +1,6 @@
 """Card and wonder data: loading, validation and Age-deck building.
 
-The data lives in ``wonders/engine/data/cards.json`` and ``wonders.json``
+The data lives in ``tablerl/games/seven_wonders/engine/data/cards.json`` and ``wonders.json``
 (7 Wonders 2nd edition, base game). Everything here is immutable; the engine
 refers to cards by object or by ``Card.id``.
 

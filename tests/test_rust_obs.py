@@ -22,11 +22,11 @@ wc = pytest.importorskip(
     reason="wonders_core is not built: run `.venv/Scripts/maturin develop --release "
            "-m rust/wonders_core/Cargo.toml` (see rust/wonders_core/README.md)")
 
-from wonders.engine.cards import load_wonders  # noqa: E402
-from wonders.engine.game import ACTION_SIZE, index_action, step as engine_step  # noqa: E402
-from wonders.engine.state import State  # noqa: E402
-from wonders.games.seven_wonders.env import OBS_DIM, OBS_LAYOUT, SevenWondersEnv  # noqa: E402
-from wonders.sim import choose_wonders  # noqa: E402
+from tablerl.games.seven_wonders.engine.cards import load_wonders  # noqa: E402
+from tablerl.games.seven_wonders.engine.game import ACTION_SIZE, index_action, step as engine_step  # noqa: E402
+from tablerl.games.seven_wonders.engine.state import State  # noqa: E402
+from tablerl.games.seven_wonders.env import OBS_DIM, OBS_LAYOUT, SevenWondersEnv  # noqa: E402
+from tablerl.games.seven_wonders.sim import choose_wonders  # noqa: E402
 
 FULL = os.environ.get("WONDERS_RUST_FULL") == "1"
 N_TRAJ = 2000 if FULL else 500

@@ -2,7 +2,7 @@
 
 The viewer never imports a game. A game plugs in by providing an object with
 this interface (see ``GamePlugin``) as ``PLUGIN`` in a subpackage of
-``wonders.games``; ``discover()`` finds them.
+``tablerl.games``; ``discover()`` finds them.
 
 View contract (what the generic frontend reads from each view; everything
 else in a view is for the game's own renderer):
@@ -18,7 +18,7 @@ Annotation contract (``annotations(log)``): ``{view_index: [row, ...]}`` with
 decision taken at that view.
 
 Play contract (optional; a plugin with ``play_view`` can be played, see
-``play.py``). The game's ``GameEnv`` (``wonders.rl.env.make_env(plugin.name)``)
+``play.py``). The game's ``GameEnv`` (``tablerl.rl.env.make_env(plugin.name)``)
 runs the game; the plugin only renders it:
 
 - ``play_snapshot(env)``: an opaque snapshot taken before each step (passed
@@ -47,7 +47,7 @@ import pkgutil
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
-GAMES_PACKAGE = "wonders.games"
+GAMES_PACKAGE = "tablerl.games"
 
 
 @runtime_checkable

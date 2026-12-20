@@ -1,4 +1,4 @@
-"""``python -m wonders.ui [--port 8077] [--logs logs] [--runs runs] [--host 127.0.0.1]``
+"""``python -m tablerl.ui [--port 8077] [--logs logs] [--runs runs] [--host 127.0.0.1]``
 
 Serves the replay viewer for every game log (``*.json``, recursive) under
 ``--logs``, and play mode (hot-seat games against the agents under ``--runs``
@@ -13,7 +13,7 @@ from typing import Sequence
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(prog="python -m wonders.ui", description="Replay viewer")
+    ap = argparse.ArgumentParser(prog="python -m tablerl.ui", description="Replay viewer")
     ap.add_argument("--port", type=int, default=8077)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--logs", default="logs", help="directory searched for *.json game logs")

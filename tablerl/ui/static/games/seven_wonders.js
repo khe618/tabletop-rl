@@ -2,7 +2,7 @@
 //
 // Entry point (the shell calls it once per step):
 //   render(container, view, ctx)
-//     view: one decision point (wonders/games/seven_wonders/replay_plugin.py)
+//     view: one decision point (tablerl/games/seven_wonders/replay_plugin.py)
 //     ctx:  static per-log data: ctx.cards (catalog), ctx.colors, ctx.seats
 //
 // The board is a top-down table on a fixed 1280×760 design stage that is

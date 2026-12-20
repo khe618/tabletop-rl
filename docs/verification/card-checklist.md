@@ -1,7 +1,7 @@
 # Card & wonder checklist (7 Wonders 2nd edition)
 
 Tick each row against the physical box. Wrong data silently teaches the bot the wrong game.
-When a row is wrong, fix `wonders/engine/data/cards.json` / `wonders.json` and set that entry's
+When a row is wrong, fix `tablerl/games/seven_wonders/engine/data/cards.json` / `wonders.json` and set that entry's
 `"verified": true` once it matches. Confidence: **high** = chart effect + 1st-ed cost + community
 YAML cost all agree; **medium** = single source (2nd-ed-only card, or wonder stage from YAML);
 **low** = sources disagree or the source is internally inconsistent.

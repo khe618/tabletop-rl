@@ -12,10 +12,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from wonders.rl import npolicy
-from wonders.rl.agents import PolicyAgent, load_params, save_npz
-from wonders.rl.env import make_env
-from wonders.rl.evaluate import (
+from tablerl.rl import npolicy
+from tablerl.rl.agents import PolicyAgent, load_params, save_npz
+from tablerl.rl.env import make_env
+from tablerl.rl.evaluate import (
     NET, SCRIPTED, SUBJECT, evaluate, ladder, main, make_jobs, make_tables, placings, ranks,
     wilson,
 )
@@ -46,7 +46,7 @@ def _toy_params(**kw):
 # --------------------------------------------------------------------------- #
 def test_npz_export_matches_torch_forward(tmp_path):
     torch = pytest.importorskip("torch")
-    from wonders.rl.policy import PolicyNet
+    from tablerl.rl.policy import PolicyNet
     torch.manual_seed(0)
     net = PolicyNet(40, 9, (32, 16))
     for prm in net.parameters():               # non-trivial weights
@@ -78,14 +78,14 @@ def test_npz_export_matches_torch_forward(tmp_path):
 
 
 def test_agents_and_evaluate_do_not_import_torch():
-    code = ("import sys, wonders.rl.agents, wonders.rl.evaluate; "
+    code = ("import sys, tablerl.rl.agents, tablerl.rl.evaluate; "
             "assert 'torch' not in sys.modules, 'torch imported'")
     subprocess.run([sys.executable, "-c", code], check=True, cwd=ROOT)
 
 
 def test_trainer_writes_npz_twins(tmp_path):
     pytest.importorskip("torch")
-    from wonders.rl.train import TrainConfig, Trainer
+    from tablerl.rl.train import TrainConfig, Trainer
     cfg = TrainConfig.from_dict(dict(game="toy", workers=0, envs_per_worker=8, games_per_iter=24,
                                      hidden=[16], device="cpu", minibatch=128, ckpt_every=2,
                                      eval_every=2, eval_games=30, seed=1))
@@ -243,8 +243,8 @@ def _seven_wonders_ckpt(tmp_path) -> Path:
 
 
 def test_annotated_seven_wonders_log_opens_in_viewer(tmp_path):
-    from wonders.engine.log import GameLog, replay
-    from wonders.games.seven_wonders.replay_plugin import PLUGIN
+    from tablerl.games.seven_wonders.engine.log import GameLog, replay
+    from tablerl.games.seven_wonders.replay_plugin import PLUGIN
     ck = _seven_wonders_ckpt(tmp_path)
     logs = tmp_path / "logs"
     rc = main(["--agent", str(ck), "--vs", "military,random", "--games", "3", "--workers", "0",
@@ -272,7 +272,7 @@ def test_annotated_seven_wonders_log_opens_in_viewer(tmp_path):
     # the viewer app lists them
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
-    from wonders.ui.app import create_app
+    from tablerl.ui.app import create_app
     client = TestClient(create_app(logs))
     listed = client.get("/api/logs").json()
     assert len(listed) == 3

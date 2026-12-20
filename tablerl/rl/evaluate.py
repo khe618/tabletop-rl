@@ -1,6 +1,6 @@
 """Evaluation tables, TrueSkill ladder and annotated logs (game-agnostic, torch-free).
 
-    python -m wonders.rl.evaluate --agent runs/X/ckpt_0100.npz \\
+    python -m tablerl.rl.evaluate --agent runs/X/ckpt_0100.npz \\
         [--game <name>] [--vs <bot>,<bot>,ckpt:<path>] [--games 600] \\
         [--workers 3] [--greedy | --sample [--temperature 1]] \\
         [--save-logs logs/eval/X --n-logs 10] [--ladder runs/X --ladder-games 600]
@@ -32,7 +32,7 @@ tables, each deal played once per cyclic seat rotation; ratings persist in
 (``--ladder-reset`` starts over).
 
 Workers are spawned processes running numpy only (power throttling disabled).
-When the game has a batched env (``wonders.rl.vecenv``; ``--vec-env auto``,
+When the game has a batched env (``tablerl.rl.vecenv``; ``--vec-env auto``,
 the default) each worker plays its jobs through one ``VecGameEnv``
 (``VecRunner``): deal ``seed`` then means the batched env's deal for that seed,
 which may differ from the per-env deal of the same seed (tables still compare
@@ -314,7 +314,7 @@ def run_jobs(game: str, env_kwargs: dict | None, nets: dict[str, dict], jobs: li
              info: dict | None = None, vec_env: str = "auto") -> list[dict]:
     """Play ``jobs`` (in ``workers`` spawned processes; in-process when 0);
     results in ``id`` order. ``info`` (optional dict) receives worker facts.
-    ``vec_env``: ``auto`` / ``on`` / ``off`` (``wonders.rl.vecenv.resolve_vec``);
+    ``vec_env``: ``auto`` / ``on`` / ``off`` (``tablerl.rl.vecenv.resolve_vec``);
     batched runners play ``chunk`` jobs at once (default: up to 64)."""
     if not jobs:
         return []
@@ -725,7 +725,7 @@ def _rss_mb(pids) -> float | None:
 # CLI
 # --------------------------------------------------------------------------- #
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m wonders.rl.evaluate", description=__doc__,
+    ap = argparse.ArgumentParser(prog="python -m tablerl.rl.evaluate", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--agent", help="checkpoint (.npz, or .pt) to evaluate")
     ap.add_argument("--game", help="game name (default: from the checkpoint)")

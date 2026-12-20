@@ -1,7 +1,7 @@
 """Rust scripted bots against the Python bots, statistically and per decision.
 
 1. Tournaments: each matchup is played with seat rotation by the Python bots
-   (``wonders.sim.tournament``, Python deals) and by the Rust bots
+   (``tablerl.games.seven_wonders.sim.tournament``, Python deals) and by the Rust bots
    (``wonders_core.play_bot_games``, Rust deals). Per bot: first-place rate and
    mean total, with the difference in standard errors.
 2. Decision match: Python games of greedy / science / military bots; at every
@@ -23,9 +23,9 @@ from collections import Counter
 import numpy as np
 import wonders_core as wc
 
-from wonders.bots import make_bot
-from wonders.engine.game import action_index, legal_actions, new_game, step
-from wonders.sim import choose_wonders, tournament
+from tablerl.games.seven_wonders.bots import make_bot
+from tablerl.games.seven_wonders.engine.game import action_index, legal_actions, new_game, step
+from tablerl.games.seven_wonders.sim import choose_wonders, tournament
 
 MATCHUPS = [
     ("greedy", "random", "random"),
@@ -37,7 +37,7 @@ MATCHUPS = [
 
 
 def rust_tournament(specs, games: int, seed0: int = 0) -> list[dict]:
-    """Same rows as ``wonders.sim.tournament`` (rotating seats) from Rust games."""
+    """Same rows as ``tablerl.games.seven_wonders.sim.tournament`` (rotating seats) from Rust games."""
     perms = list(itertools.permutations(range(len(specs))))
     seeds = list(range(seed0, seed0 + -(-games // len(perms))))
     per: dict[str, dict[str, list]] = {}

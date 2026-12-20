@@ -2,7 +2,7 @@
 
 import pytest
 
-from wonders.engine.scoring import placing, player_score, ranks, science_points, score
+from tablerl.games.seven_wonders.engine.scoring import placing, player_score, ranks, science_points, score
 
 from helpers import scenario
 

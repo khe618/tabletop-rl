@@ -4,11 +4,11 @@ import json
 
 import pytest
 
-from wonders.bots import make_bot
-from wonders.engine.game import step
-from wonders.engine.log import GameLog, initial_state, load, replay, save
-from wonders.engine.scoring import score
-from wonders.sim import run_game
+from tablerl.games.seven_wonders.bots import make_bot
+from tablerl.games.seven_wonders.engine.game import step
+from tablerl.games.seven_wonders.engine.log import GameLog, initial_state, load, replay, save
+from tablerl.games.seven_wonders.engine.scoring import score
+from tablerl.games.seven_wonders.sim import run_game
 
 MIX = ["greedy", "random", "science", "military", "mixed"]
 
