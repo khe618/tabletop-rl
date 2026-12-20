@@ -1,0 +1,4 @@
+# Runtime dependencies for the hosted play site (no torch / Rust needed).
+numpy>=1.26
+fastapi>=0.110
+uvicorn>=0.29

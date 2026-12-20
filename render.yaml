@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: tablerl-seven-wonders
+    runtime: python
+    plan: free
+    branch: main
+    autoDeploy: true
+    buildCommand: pip install -r requirements-web.txt && pip install --no-deps .
+    startCommand: python -m tablerl.ui --host 0.0.0.0 --port $PORT --runs models --logs logs
+    healthCheckPath: /robots.txt
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"

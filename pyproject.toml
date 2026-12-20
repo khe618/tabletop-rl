@@ -19,6 +19,7 @@ include = ["tablerl*"]
 
 [tool.setuptools.package-data]
 "tablerl.games.seven_wonders.engine" = ["data/*.json"]
+"tablerl.ui" = ["static/*.html", "static/*.js", "static/*.css", "static/games/*.js", "static/games/*.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

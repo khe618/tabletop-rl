@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from .play import PlayError, PlayManager
@@ -127,6 +127,17 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     play = PlayManager(registry, Path(logs_dir), Path(runs_dir))
     app = FastAPI(title="Replay viewer")
     app.state.store = store
+
+    # The site is meant to be shared by link only: ask search engines not to index it.
+    @app.middleware("http")
+    async def _noindex(request, call_next):
+        response = await call_next(request)
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        return response
+
+    @app.get("/robots.txt", include_in_schema=False)
+    def robots() -> PlainTextResponse:
+        return PlainTextResponse("User-agent: *\nDisallow: /\n")
     app.state.play = play
 
     def _play(fn, *a, **kw):
