@@ -1416,8 +1416,15 @@ function floatTag(text, rect, at, cls = "") {
   });
 }
 
-const ageEnded = (prev, view) => view.age > prev.age
-  || (view.decision.kind === "done" && prev.decision.kind !== "done");
+// The view's last step closed an Age (its military is in military_new). A
+// jump of several steps (a view that waited behind the end-of-age moment, a
+// reconnect) only counts if its last step is the one that closed the Age:
+// otherwise the shields and tokens on screen belong to a later turn.
+const ageEnded = (prev, view) => (view.age > prev.age
+  || (view.decision.kind === "done" && prev.decision.kind !== "done"))
+  && (view.step === prev.step + 1 || view.players.some((pl) => (pl.military_new || []).length > 0));
+// the Age whose conflicts the view's last step resolved
+const endedAge = (view) => (view.decision.kind === "done" ? view.age : view.age - 1);
 const handCount = (pl) => pl.hand_count ?? pl.hand.length;
 const seatEl = (p) => root().querySelector(`[data-seat="${p}"]`);
 const handEl = (p) => root().querySelector(`[data-hand="${p}"]`) || root().querySelector(`[data-seat="${p}"] .ph-hn`);
@@ -1604,7 +1611,7 @@ function dealPhase(view, start, hands) {
 // Neighbours (a, a+1) fight once per pair; each side compares shields.
 function conflicts(prev, view) {
   const n = view.players.length;
-  const win = [1, 3, 5][prev.age - 1] ?? 1;
+  const win = [1, 3, 5][endedAge(view) - 1] ?? 1;
   const rows = [];
   for (let a = 0; a < n && n > 1; a++) {
     const b = (a + 1) % n;
@@ -1635,7 +1642,7 @@ function militaryPanel(prev, view, ctx, { still = false } = {}) {
   const el = document.createElement("div");
   el.className = `sw-mil${still ? " still" : ""}`;
   el.setAttribute("role", "status");
-  el.innerHTML = `<header><span class="ml-age">End of Age ${ROMAN[prev.age - 1]}</span><b>Military conflicts</b>
+  el.innerHTML = `<header><span class="ml-age">End of Age ${ROMAN[endedAge(view) - 1]}</span><b>Military conflicts</b>
       <span class="ml-key">More shields than a neighbour: <span class="mtok win">+${win}</span> · fewer: <span class="mtok loss">−1</span> · equal: nothing</span></header>
     <div class="ml-rows">${body || `<p class="ml-none">No neighbours to fight.</p>`}</div>
     <footer>${ui.phone ? "Tap" : "Click or press Enter"} to continue</footer>`;
