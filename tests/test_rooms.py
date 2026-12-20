@@ -746,3 +746,35 @@ def test_sweep_never_blocks_the_event_loop(app):
             finally:
                 release.set()
                 t.join()
+
+
+def test_socket_room_calls_never_block_the_event_loop(app):
+    """A ping (and a new socket) waiting for a busy room's lock must not
+    stall requests for everything else."""
+    import threading
+    import time
+    with TestClient(app) as client:
+        rid, host, toks = three_humans(client)
+        room = app.state.rooms.rooms[rid]
+        with ws_connect(client, rid, toks[0]) as ws:
+            ws.receive_json()
+            release, held = threading.Event(), threading.Event()
+
+            def hold():
+                with room.lock:
+                    held.set()
+                    release.wait(10)
+
+            t = threading.Thread(target=hold)
+            t.start()
+            held.wait(5)
+            try:
+                ws.send_json({"type": "ping"})   # its heartbeat now waits on the lock
+                time.sleep(0.3)
+                t0 = time.perf_counter()
+                assert client.get("/robots.txt").status_code == 200
+                assert time.perf_counter() - t0 < 1.0
+            finally:
+                release.set()
+                t.join()
+            assert _until(ws, lambda m: m.get("type") == "pong")

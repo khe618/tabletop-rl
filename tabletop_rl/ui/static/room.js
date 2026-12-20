@@ -115,7 +115,7 @@ function stopLive() {
   clearInterval(R.pollTimer);
   clearInterval(R.pingTimer);
   clearInterval(R.tickTimer);
-  clearTimeout(R.viewRetry);
+  clearTimeout(R.retryTimer);
   R.wsTimer = R.pollTimer = R.pingTimer = R.tickTimer = null;
   if (R.ws) {
     const ws = R.ws;
@@ -208,7 +208,8 @@ async function sync() {
           return false;
         }
         if (!R.room) $("board").innerHTML = `<div class="error-box">Could not load the room: ${esc(e.message)}</div>`;
-        return true;   // a network blip: the socket / polling will try again
+        retrySoon(g);   // a network blip: a healthy socket won't announce this version again
+        return true;
       }
       if (g !== gen) return false;
       // the seat token changed meanwhile (sat down / lost the seat): that reply is about someone else
@@ -581,7 +582,7 @@ async function renderGame(g) {
         return;
       }
       if (!R.view) $("board").innerHTML = `<div class="error-box">Could not load the table: ${esc(e.message)}</div>`;
-      retryView(g);
+      retrySoon(g);
       return;
     }
     if (g !== gen) return;
@@ -595,9 +596,11 @@ async function renderGame(g) {
 // the table is older than the room (a /view fetch failed): the version will
 // not move again on its own, so retry until it catches up
 const viewStale = () => R.mode === "game" && R.room && R.viewVersion !== R.room.version;
-function retryView(g) {
-  clearTimeout(R.viewRetry);
-  R.viewRetry = setTimeout(() => { if (g === gen && viewStale()) sync(); }, 3000);
+// a failed room or view fetch: a healthy socket only speaks on the next change,
+// so try again shortly (each failure schedules the next try)
+function retrySoon(g) {
+  clearTimeout(R.retryTimer);
+  R.retryTimer = setTimeout(() => { if (g === gen && R.active && !R.gone) sync(); }, 3000);
 }
 
 function paintGame() {

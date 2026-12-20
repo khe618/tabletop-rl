@@ -488,12 +488,23 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         token = first.get("token")
         token = token if isinstance(token, str) else None
         outbox = Outbox()
+        loop = asyncio.get_running_loop()
+        # room calls wait on the room's lock, which bot turns hold: run them in
+        # worker threads so one busy room never stalls the event loop
+        fut = loop.run_in_executor(None, rooms.connect, room, token, loop, outbox,
+                                   client_ip(websocket))
         try:
-            cid, _seat = rooms.connect(room, token, asyncio.get_running_loop(), outbox,
-                                       client_ip(websocket))
+            cid, _seat = await asyncio.shield(fut)
         except PlayError as e:
             await websocket.close(code=close_code(e))
             return
+        except asyncio.CancelledError:
+            # cancelled while connecting: undo the registration once it lands
+            def undo(f) -> None:
+                if not f.cancelled() and f.exception() is None:
+                    loop.run_in_executor(None, rooms.disconnect, room, f.result()[0])
+            fut.add_done_callback(undo)
+            raise
 
         async def send() -> None:
             while True:
@@ -513,20 +524,21 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
                 except ValueError:
                     continue
                 if isinstance(msg, dict) and msg.get("type") == "ping":
-                    rooms.heartbeat(room, cid)
+                    await asyncio.to_thread(rooms.heartbeat, room, cid)
                     outbox.put({"type": "pong"})
 
         tasks = [asyncio.create_task(send()), asyncio.create_task(receive())]
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            rooms.disconnect(room, cid)   # before any await: runs even if this handler is cancelled
+            # submitted before any await, so it runs even if this handler is cancelled
+            gone = loop.run_in_executor(None, rooms.disconnect, room, cid)
             for task in tasks:
                 task.cancel()
             # asyncio.wait, not gather: a gather cancelled meanwhile re-raises its
             # children's CancelledError, which the server's cancel scope (e.g. on
             # shutdown) cannot tell from its own
-            await asyncio.wait(tasks)
+            await asyncio.wait([*tasks, gone])
 
     def _rules_file(plugin: GamePlugin) -> Path | None:
         rel = getattr(plugin, "rules_page", None)
