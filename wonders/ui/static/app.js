@@ -8,10 +8,12 @@
 // markers, and the board, which the game renderer owns edge to edge. The log
 // list (left) and the details drawer (right: events, bot thinking, final
 // score) collapse so the board can take the whole window.
+//
+// Play mode (play.js) shares the bar, board and drawer: "#play" is the
+// new-game form, "#play=<id>" a game in progress, "#log=<path>" a replay.
 
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
-  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+import { $, esc, finalTableHtml, loadGame } from "./common.js";
+import { initPlay, isPlaying, leave as leavePlay, resumeGame, showSetup } from "./play.js";
 
 const ui = {
   logs: [],
@@ -23,7 +25,6 @@ const ui = {
   sidebarAuto: false,  // the log list was opened for lack of a log: fold it on first pick
   wasAtEnd: false,
 };
-const rendererCache = new Map();
 
 // ------------------------------------------------------------------ logs list
 async function loadList() {
@@ -70,6 +71,7 @@ function renderList() {
 // ------------------------------------------------------------------ one log
 async function openLog(path, step = 0) {
   stopPlay();
+  if (isPlaying()) leavePlay();
   $("board").innerHTML = `<p class="muted">Loading ${esc(path)}…</p>`;
   let data;
   try {
@@ -80,18 +82,7 @@ async function openLog(path, step = 0) {
     $("board").innerHTML = `<div class="error-box">Could not open ${esc(path)}: ${esc(e.message || e)}</div>`;
     return;
   }
-  if (data.stylesheet) {
-    let link = document.querySelector("link[data-game-css]");
-    if (!link) {
-      link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.dataset.gameCss = "";
-      document.head.appendChild(link);
-    }
-    if (link.getAttribute("href") !== data.stylesheet) link.href = data.stylesheet;
-  }
-  if (!rendererCache.has(data.renderer)) rendererCache.set(data.renderer, await import(data.renderer));
-  ui.renderer = rendererCache.get(data.renderer);
+  ui.renderer = await loadGame(data);
   ui.data = data;
   const m = data.meta || {};
   $("log-meta").innerHTML = `<b>${esc(data.game_title)}</b> · ${esc(m.title || path)}`
@@ -186,17 +177,7 @@ function renderAnnotations() {
 }
 
 function renderFinal() {
-  const f = ui.data.final;
-  if (!f || !f.rows?.length) {
-    $("final").innerHTML = `<p class="muted">No final scores in this log.</p>`;
-    return;
-  }
-  const winner = f.placing?.[0];
-  const head = f.players.map((p, i) => `<th class="${i === winner ? "winner" : ""}">${esc(p)}${i === winner ? " 🏆" : ""}</th>`).join("");
-  const body = f.rows.map((r) => `<tr class="${r.total ? "total" : ""}"><td>${esc(r.label)}</td>`
-    + r.values.map((v, i) => `<td class="${r.total && i === winner ? "winner" : ""}">${esc(v)}</td>`).join("") + "</tr>").join("");
-  const order = f.placing?.length ? `<div class="final-note">Placing: ${f.placing.map((i) => esc(f.players[i].split(" ")[0])).join(" › ")}</div>` : "";
-  $("final").innerHTML = `<div class="final-wrap"><table class="final"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table>${order}</div>`;
+  $("final").innerHTML = finalTableHtml(ui.data.final);
 }
 
 // ------------------------------------------------------------------ playback
@@ -274,16 +255,35 @@ document.addEventListener("keydown", (e) => {
 
 function fromHash() {
   const h = new URLSearchParams(location.hash.slice(1));
-  return { log: h.get("log"), step: Number(h.get("step") || 0) };
+  return { log: h.get("log"), step: Number(h.get("step") || 0), play: h.has("play"), game: h.get("play") };
+}
+
+// ------------------------------------------------------------------ play mode
+initPlay({
+  enterPlay() {
+    stopPlay();
+    ui.data = null;
+    $("controls").hidden = true;
+    $("timeline").hidden = true;
+    if (ui.sidebarAuto || window.innerWidth < 1400) setSidebar(false);
+    renderList();
+  },
+  refreshLogs: loadList,
+});
+$("btn-mode-play").addEventListener("click", () => {
+  if (location.hash === "#play") showSetup();
+  else location.hash = "play";
+});
+
+function route(h) {
+  if (h.play) return h.game ? resumeGame(h.game) : showSetup();
+  if (!h.log) return null;
+  if (ui.data && ui.data.path === h.log) return go(h.step);
+  return openLog(h.log, h.step);
 }
 
 // Follow hand-edited or pasted deep links. Our own replaceState calls don't fire hashchange.
-window.addEventListener("hashchange", () => {
-  const h = fromHash();
-  if (!h.log) return;
-  if (ui.data && ui.data.path === h.log) go(h.step);
-  else openLog(h.log, h.step);
-});
+window.addEventListener("hashchange", () => route(fromHash()));
 
 let drawerPref = null;
 try { drawerPref = localStorage.getItem("replay.drawer"); } catch { /* private mode */ }
@@ -293,6 +293,6 @@ await loadList();
 const initial = fromHash();
 // the log list starts open only when there is nothing to watch yet; picking a
 // log then folds it away so the board gets the room
-setSidebar(!initial.log);
-ui.sidebarAuto = !initial.log;
-if (initial.log) openLog(initial.log, initial.step);
+setSidebar(!initial.log && !initial.play);
+ui.sidebarAuto = !initial.log && !initial.play;
+route(initial);

@@ -1,7 +1,9 @@
-"""``python -m wonders.ui [--port 8077] [--logs logs] [--host 127.0.0.1]``
+"""``python -m wonders.ui [--port 8077] [--logs logs] [--runs runs] [--host 127.0.0.1]``
 
 Serves the replay viewer for every game log (``*.json``, recursive) under
-``--logs``. Open http://localhost:8077/ in a browser.
+``--logs``, and play mode (hot-seat games against the agents under ``--runs``
+and the scripted bots; finished games are saved to ``<logs>/play/``). Open
+http://localhost:8077/ in a browser.
 """
 
 from __future__ import annotations
@@ -15,14 +17,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     ap.add_argument("--port", type=int, default=8077)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--logs", default="logs", help="directory searched for *.json game logs")
+    ap.add_argument("--runs", default="runs", help="training runs (agent checkpoints for play mode)")
     args = ap.parse_args(argv)
 
     import uvicorn
 
     from .app import create_app
 
-    app = create_app(args.logs)
-    print(f"Replay viewer on http://{args.host}:{args.port}/  (logs: {args.logs})")
+    app = create_app(args.logs, runs_dir=args.runs)
+    print(f"Replay viewer + play mode on http://{args.host}:{args.port}/  (logs: {args.logs}, runs: {args.runs})")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 

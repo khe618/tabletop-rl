@@ -17,6 +17,24 @@ Annotation contract (``annotations(log)``): ``{view_index: [row, ...]}`` with
 "value": float (optional)}`` -- one row per player that annotated the
 decision taken at that view.
 
+Play contract (optional; a plugin with ``play_view`` can be played, see
+``play.py``). The game's ``GameEnv`` (``wonders.rl.env.make_env(plugin.name)``)
+runs the game; the plugin only renders it:
+
+- ``play_snapshot(env)``: an opaque snapshot taken before each step (passed
+  back as ``prev``);
+- ``play_context(env, names)``: the renderer's static context (as
+  ``context(log)``), ``names`` = one label per seat;
+- ``play_view(env, seat, prev, step)``: the view of seat ``seat`` -- the
+  same contract as a replay view, but containing ONLY what that seat may
+  know (no other seat's private cards or choices), plus whatever the
+  renderer needs to offer the seat its legal moves as action indices;
+- ``play_events(prev, env, seat)``: list[str], what ``seat`` saw happen in
+  the step ``prev -> env`` (``prev`` None: the start of the game).
+
+The renderer module exports ``renderPlay(container, view, context, {seat,
+onAct, locked})``; ``onAct(action_index)`` sends a move.
+
 Final contract (``final(log)``): ``{"players": [str], "rows": [{"label": str,
 "values": [number per player], "total": bool (optional)}], "placing": [seat
 indices best-first]}``.

@@ -173,7 +173,7 @@ def test_shell_does_not_import_games():
             assert not mod.startswith(FORBIDDEN), f"{f.name} imports {mod}"
         text = f.read_text(encoding="utf-8")
         assert "seven_wonders" not in text and "7 Wonders" not in text, f.name
-    for f in ("index.html", "app.js", "app.css"):
+    for f in ("index.html", "app.js", "app.css", "play.js", "common.js"):
         text = (UI_DIR / "static" / f).read_text(encoding="utf-8")
         assert "seven_wonders" not in text and "7 Wonders" not in text, f
     # and at runtime: importing the shell loads no game code

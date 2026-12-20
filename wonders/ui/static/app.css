@@ -148,3 +148,73 @@ table.final .winner { color: var(--accent-2); }
   .step-title { display: none; }
   .transport select, .step-counter { display: none; }
 }
+
+/* ---------------------------------------------------------------- play mode */
+.play-btn { border-color: #7a5a26; color: var(--accent-2); }
+body.mode-play .play-btn { background: #4a3517; }
+body.play-busy .board { cursor: progress; }
+body.play-busy .board button, body.play-busy .board [role=button] { pointer-events: none; }
+.btn, button.primary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 7px 16px; border-radius: var(--radius); border: 1px solid var(--line);
+  background: var(--panel-2); color: var(--text); text-decoration: none; cursor: pointer; font-weight: 600;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.primary, button.primary { background: #6b4b1c; border-color: var(--accent); color: #fff3d6; }
+.btn.primary:hover, button.primary:hover { background: #82601f; }
+button.primary:disabled { opacity: .6; cursor: progress; }
+
+.play-setup, .pass-screen {
+  position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(ellipse 80% 70% at 50% 40%, #3a2716, var(--bg) 75%);
+}
+.setup-card, .pass-card {
+  width: min(640px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 18px 22px 20px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5);
+}
+.setup-card h2, .pass-card h2, .over-card h2 { margin: 0 0 10px; font-size: 22px; color: var(--accent-2); font-weight: 600; }
+.setup-game { margin: 0 0 8px; color: var(--muted); }
+.setup-row { display: flex; align-items: center; gap: 10px; margin: 10px 0; color: var(--muted); }
+.setup-row select, .setup-row input, .seat-row select, .seat-row input {
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 8px; min-width: 0;
+}
+.setup-row input[type=number] { width: 140px; }
+.seats { display: flex; flex-direction: column; gap: 8px; }
+.seat-row {
+  display: grid; grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1fr); gap: 8px; align-items: center;
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 10px; margin: 0;
+}
+.seat-row legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+.seat-row select:disabled { opacity: .4; }
+.kind-seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.kind-seg label { position: relative; cursor: pointer; }
+.kind-seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.kind-seg span { display: block; padding: 5px 12px; color: var(--muted); }
+.kind-seg input:checked + span { background: #4a3517; color: var(--accent-2); }
+.kind-seg input:focus-visible + span { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+.setup-card .hint { margin: 6px 0 12px; }
+.setup-card .error-box { margin-bottom: 10px; }
+.setup-actions { display: flex; justify-content: flex-end; }
+
+.pass-card { text-align: center; width: min(460px, 100%); padding: 28px 24px; }
+.pass-card h2 { font-size: 30px; margin: 4px 0 6px; }
+.pass-l { margin: 0; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
+.pass-card button { margin-top: 14px; font-size: 16px; padding: 10px 20px; }
+
+.play-over {
+  position: absolute; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px;
+  background: rgba(12, 8, 4, .55);
+}
+.over-card {
+  width: min(720px, 100%); max-height: 100%; overflow: auto; background: var(--panel); border: 1px solid var(--accent);
+  border-radius: 10px; padding: 16px 20px 18px; box-shadow: 0 16px 50px rgba(0, 0, 0, .7);
+}
+.over-card table.final { font-size: 14px; }
+.over-card .small { font-size: 12px; margin: 8px 0 0; }
+.over-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; flex-wrap: wrap; }
+
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 100;
+  background: #3a1d1d; border: 1px solid #7a3434; color: #f3c4c4; padding: 9px 14px; border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+}

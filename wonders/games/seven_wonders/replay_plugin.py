@@ -27,7 +27,8 @@ from typing import Any
 
 from wonders.engine.cards import COLORS, Cost, Effect, load_cards
 from wonders.engine.game import (
-    TURNS_PER_AGE, action_index, index_action, payment_choices, production, science_counts,
+    TURNS_PER_AGE, action_index, index_action, payment_choices, priced_actions, production,
+    science_counts,
 )
 from wonders.engine.log import GameLog, load, replay
 from wonders.engine.powers import discard_build_options
@@ -426,8 +427,14 @@ class SevenWondersPlugin:
         return out
 
     # ------------------------------------------------------------- events
-    def _events(self, s: State, prev: State, acts: dict[int, Action]):
+    def _events(self, s: State, prev: State, acts: dict[int, Action],
+                viewer: int | None = None):
+        """What happened in the step ``prev -> s``: ``(per_seat, all)`` texts.
+        ``viewer`` None: omniscient (replays). Otherwise only what seat
+        ``viewer`` may know (play mode): held picks, the card under a wonder
+        stage, other seats' discarded cards and leftover cards stay hidden."""
         n = s.n_players
+        own = lambda p: viewer is None or p == viewer  # noqa: E731
         per: list[list[str]] = [[] for _ in range(n)]
         events: list[str] = []
 
@@ -441,6 +448,10 @@ class SevenWondersPlugin:
         src = prev.held_kind if prev.pending.kind == PAY else prev.pending.kind
         if s.pending.kind == PAY and prev.pending.kind != PAY:
             # picks are held until the payment decision; replays may show them
+            if viewer is not None:
+                if viewer in s.pending.players:
+                    add(viewer, "must choose how to pay for the pick")
+                return per, events
             for p in sorted(acts):
                 if p in s.pending.players:
                     add(p, f"picked “{action_label(acts[p])}” and must choose how to pay")
@@ -473,11 +484,12 @@ class SevenWondersPlugin:
                     text = f"built {name} with own resources"
             elif k == "wonder":
                 stage = e.get("stage", 0)
-                text = f"built wonder stage {ROMAN[stage]} (tucked {name})"
+                text = (f"built wonder stage {ROMAN[stage]} (tucked {name})" if own(p)
+                        else f"built wonder stage {ROMAN[stage]}")
                 if paid:
                     text += f", paying {paid}"
             else:
-                text = f"discarded {name} for 3 coins"
+                text = f"discarded {name} for 3 coins" if own(p) else "discarded a card for 3 coins"
                 gain -= 3
             text += suffix
             if gain > 0:
@@ -498,6 +510,8 @@ class SevenWondersPlugin:
                 left_over = list(prev.hands[p])
                 if p in played and played[p] in left_over:
                     left_over.remove(played[p])
+                if not own(p):
+                    continue
                 for cid in left_over:
                     if s.pending.kind == "seventh" and p in s.pending.players:
                         add(p, f"keeps {_name(cid)} for the seventh-card turn (Babylon)")
@@ -565,6 +579,134 @@ class SevenWondersPlugin:
                 rows.append(row)
             out[i] = rows
         return out
+
+
+    # ------------------------------------------------------------- play mode
+    # The generic play session (wonders/ui/play.py) drives a SevenWondersEnv
+    # and asks for one seat's view at a time. A play view has the replay
+    # view's shape minus everything that seat may not know: other seats'
+    # hands (a count only), their held picks and payment state, the cards
+    # under their wonder stages, the discard pile's faces (only counts and
+    # ages; Halikarnassos sees the faces while it searches the pile) and
+    # other seats' discarded / leftover cards. The seat's own entry gains
+    # ``legal`` (every legal move with its action index and cheapest
+    # payment), ``blocked`` (why a hand card cannot be built / used for a
+    # stage) and indexed, cheapest-first ``pay_options``.
+    def play_snapshot(self, env) -> State:
+        return env.state   # states are immutable: step() returns a new one
+
+    def play_context(self, env, names: list[str]) -> dict[str, Any]:
+        s = env.state
+        log = GameLog(seed=s.seed, n_players=s.n_players, wonders=list(s.wonders),
+                      sides=list(s.sides), bots=list(names))
+        return self.context(log)
+
+    def play_events(self, prev: State | None, env, seat: int) -> list[str]:
+        if prev is None:
+            return ["Cards dealt for Age I"]
+        return self._events(env.state, prev, {}, viewer=seat)[1]
+
+    def play_view(self, env, seat: int, prev: State | None, step: int) -> dict[str, Any]:
+        s: State = env.state
+        n = s.n_players
+        v = self._view(step, s, prev, {}, {})
+        if prev is not None:
+            per, events = self._events(s, prev, {}, viewer=seat)
+        else:
+            per, events = [[] for _ in range(n)], ["Cards dealt for Age I"]
+        v["events"] = events
+        v["you"] = seat
+        kind = s.pending.kind
+        searching = kind == "discard_build" and seat in s.pending.players
+
+        # a pay decision is an engine detail: to everyone but the payers it
+        # looks like the pick is still going on
+        if kind == PAY:
+            acting = [p for p, h in enumerate(s.held) if h is not None]
+            payer = seat in s.pending.players
+            shown = PAY if payer else s.held_kind
+            others = [p for p in acting if p != seat]
+            v["decision"] = {"kind": shown, "players": acting if payer else others,
+                             "label": DECISION_LABELS[shown]}
+            if not payer:
+                v["title"] = f"{AGE_NAMES[s.age]} · turn {s.turn} · {DECISION_LABELS[s.held_kind]}"
+            for p, pl in enumerate(v["players"]):
+                if p == seat:
+                    pl["pending"] = PAY if payer else None
+                else:
+                    pl["pending"] = s.held_kind if p in acting else None
+
+        v["discard_count"] = len(s.discard)
+        v["discard_ages"] = [CARDS[c].age for c in s.discard]
+        if not searching:
+            v["discard"] = []
+        for p, pl in enumerate(v["players"]):
+            pl["events"] = per[p]
+            pl["wonder_ages"] = [CARDS[c].age for c in s.wonder_cards[p]]
+            pl["hand_count"] = len(s.hands[p])
+            if p == seat:
+                continue
+            pl["hand"] = []
+            pl["wonder_cards"] = [None] * len(s.wonder_cards[p])
+            pl["next"] = None
+            for k in ("held", "held_card", "pay_options", "discard_options"):
+                pl.pop(k, None)
+            moves = []
+            for m in pl["moves"]:
+                if m["kind"] == "leftover":
+                    continue
+                if m["dst"] in ("wonder", "discard"):
+                    m = {**m, "card": None, "age": CARDS[m["card"]].age}
+                moves.append(m)
+            pl["moves"] = moves
+        me = v["players"][seat]
+        if seat in s.pending.players:
+            self._play_choices(s, seat, me)
+        return v
+
+    def _play_choices(self, s: State, seat: int, me: dict[str, Any]) -> None:
+        kind = s.pending.kind
+        if kind == PAY:
+            opts = sorted(payment_choices(s, seat), key=lambda o: (o.total, max(o.left, o.right), o.left))
+            me["pay_options"] = [
+                {"left": o.left, "right": o.right, "bank": o.bank, "chosen": False,
+                 "index": action_index(Action(PAY, (o.left, o.right)))} for o in opts]
+            return
+        if kind == "discard_build":
+            me["legal"] = [{"kind": "build", "card": cid, "index": action_index(Action("build", cid)),
+                            "pay": [0, 0, 0], "note": "free, from the discard pile"}
+                           for cid in discard_build_options(s, seat)]
+            return
+        info = s.info(seat)
+        legal = []
+        for a, pay in priced_actions(s, seat):
+            entry = {"kind": a.kind, "card": a.card_id, "index": action_index(a),
+                     "pay": [pay.left, pay.right, pay.bank]}
+            if a.kind in ("build", "wonder"):
+                entry["options"] = len(payment_choices(s, seat, a))
+            if a.kind == "build" and pay.total == 0:
+                card = CARDS[a.card_id]
+                entry["note"] = ("free" if card.cost.is_free else
+                                 "free by chain" if set(card.chain_in) & info.chain_symbols else
+                                 "own resources")
+            elif a.kind == "wonder" and pay.total == 0:
+                entry["note"] = "own resources"
+            elif a.kind == "build_free":
+                entry["note"] = "free (Olympia)"
+            legal.append(entry)
+        me["legal"] = legal
+        have = {(e["kind"], e["card"]) for e in legal}
+        side = s.wonder_side(seat)
+        blocked: dict[str, dict[str, str]] = {}
+        for cid in s.hands[seat]:
+            why = {}
+            if ("build", cid) not in have:
+                why["build"] = "already built" if CARDS[cid].name in info.names else "can't afford"
+            if ("wonder", cid) not in have:
+                why["wonder"] = ("wonder complete" if len(s.wonder_cards[seat]) >= len(side.stages)
+                                 else "can't afford the stage")
+            blocked[cid] = why
+        me["blocked"] = blocked
 
 
 def _ordinal(n: int) -> str:

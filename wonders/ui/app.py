@@ -7,6 +7,14 @@ Endpoints
 ``GET /static/...``          frontend files (generic shell + game renderers)
 ``GET /api/logs``            every log under the logs directory (recursive)
 ``GET /api/logs/{path}``     one log: meta, views, final, annotations, context
+
+Play mode (see ``play.py``)
+``GET  /api/play/games``            games whose plugin can be played
+``GET  /api/play/bots?game=``       agent checkpoints + scripted bots for a game
+``POST /api/play/new``              ``{game, seats: [{kind, bot?, name?}], seed?, options?}``
+``GET  /api/play/{id}``             status + static render context
+``GET  /api/play/{id}/view?seat=s`` seat ``s``'s view (hidden information removed)
+``POST /api/play/{id}/act``         ``{seat, action_index}``
 """
 
 from __future__ import annotations
@@ -16,10 +24,11 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -111,11 +120,66 @@ class LogStore:
         return data
 
 
-def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None = None) -> FastAPI:
+def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None = None,
+               runs_dir: str | Path = "runs") -> FastAPI:
     registry = Registry(discover() if plugins is None else plugins)
     store = LogStore(Path(logs_dir), registry)
+    play = PlayManager(registry, Path(logs_dir), Path(runs_dir))
     app = FastAPI(title="Replay viewer")
     app.state.store = store
+    app.state.play = play
+
+    def _play(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except PlayError as e:
+            raise HTTPException(e.status, str(e)) from None
+
+    def _render_info(plugin: GamePlugin) -> dict:
+        return {"renderer": f"/static/{plugin.renderer}",
+                "stylesheet": f"/static/{plugin.stylesheet}" if plugin.stylesheet else None,
+                "game_title": plugin.title}
+
+    @app.get("/api/play/games")
+    def play_games() -> list[dict]:
+        return play.playable()
+
+    @app.get("/api/play/bots")
+    def play_bots(game: str) -> list[dict]:
+        return _play(play.bots, game)
+
+    @app.post("/api/play/new")
+    def play_new(body: dict = Body(...)) -> dict:
+        seats = body.get("seats")
+        if not isinstance(seats, list) or not all(isinstance(x, dict) for x in seats):
+            raise HTTPException(400, "seats must be a list of objects")
+        seed = body.get("seed")
+        if seed is not None and not isinstance(seed, int):
+            raise HTTPException(400, "seed must be an integer")
+        options = body.get("options")
+        if options is not None and not isinstance(options, dict):
+            raise HTTPException(400, "options must be an object")
+        s = _play(play.new, str(body.get("game", "")), seats, seed, options)
+        return {**play.status(s), **_render_info(s.plugin), "context": play.context(s)}
+
+    @app.get("/api/play/{sid}")
+    def play_get(sid: str) -> dict:
+        s = _play(play.get, sid)
+        return {**play.status(s), **_render_info(s.plugin), "context": play.context(s)}
+
+    @app.get("/api/play/{sid}/view")
+    def play_view(sid: str, seat: int) -> dict:
+        s = _play(play.get, sid)
+        return _play(play.view, s, seat)
+
+    @app.post("/api/play/{sid}/act")
+    def play_act(sid: str, body: dict = Body(...)) -> dict:
+        s = _play(play.get, sid)
+        seat, index = body.get("seat"), body.get("action_index")
+        if not isinstance(seat, int) or not isinstance(index, int):
+            raise HTTPException(400, "seat and action_index must be integers")
+        _play(play.act, s, seat, index)
+        return play.status(s)
 
     @app.get("/api/games")
     def games() -> list[dict]:

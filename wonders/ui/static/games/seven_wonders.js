@@ -36,13 +36,16 @@
 //                                          discard pile.
 //   renderTable(view, ctx, opts)           the whole stage.
 //
-// Play mode (future): call setInteraction({mode: "play", seat, onAction}).
-// Hand cards then become selectable (click → card is selected, the chooser
-// enables its buttons); a chooser button calls
-//   onAction({kind: "build" | "wonder" | "discard", card})
-// and a payment chip calls onAction({kind: "pay", left, right}). Legal moves
-// are read from view.players[seat].legal when present
-// ([{kind, card}] / pay_options); in replay everything is shown but inert.
+// Play mode: the generic shell calls
+//   renderPlay(container, view, ctx, {seat, onAct, locked})
+// with a play view (replay_plugin.py play_view: other seats' hands, held
+// picks, tucked cards and discard faces are already removed server-side).
+// Hand cards become selectable (click / Enter); the chooser then offers the
+// card's legal moves from view.players[seat].legal (Build with its price,
+// Build free, Wonder stage, Discard +3; impossible ones disabled with the
+// reason from .blocked); a pay decision shows the payment splits
+// (.pay_options, cheapest first); Halikarnassos picks from the discard
+// options by its board. Each choice calls onAct(action_index).
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -64,6 +67,7 @@ const CARD_SIZE = { city: 76, nb: 64, hand: 96, mini: 58, pop: 70, fly: 76 };
 // ---------------------------------------------------------------- module state
 const ui = {
   viewAs: 0,          // perspective seat
+  locked: false,      // play: the seat has nothing to do (shown, not interactive)
   showHands: false,   // replay: opponents' hands face up
   discardOpen: false,
   mode: "replay",     // "replay" | "play"
@@ -306,7 +310,7 @@ export function renderBoard(seat, pl, view, ctx, { role = "me", rank = null } = 
   const nextStage = pl.next && pl.next.card_kind === "wonder" ? pl.stages_built : -1;
   const stages = seat.stages.map((st, i) => {
     const tucked = pl.wonder_cards?.[i];
-    const age = tucked ? cardInfo(ctx, tucked).age : view.age;
+    const age = pl.wonder_ages?.[i] ?? (tucked ? cardInfo(ctx, tucked).age : view.age);
     return stageSlot(st, i, i < pl.stages_built, age, w, i === nextStage && (role === "me" || ui.showHands));
   }).join("");
   const delta = pl.coins_delta || 0;
@@ -360,7 +364,7 @@ function badgeHtml(p, pl, view, ctx) {
     let t;
     if (m.kind === "leftover") t = `Last card ${name(m.card)} discarded`;
     else if (m.dst === "wonder") t = `Wonder stage ${ROMAN[m.stage]} built ${payBits(m.pay)}`;
-    else if (m.dst === "discard") t = `Discarded ${name(m.card)}`;
+    else if (m.dst === "discard") t = m.card ? `Discarded ${name(m.card)}` : "Discarded a card";
     else if (m.via === "discard_pile") t = `Built ${name(m.card)} from the discard, free`;
     else if (m.via === "olympia") t = `Built ${name(m.card)} free (Olympia)`;
     else if (m.via === "chain") t = `Built ${name(m.card)} free by chain`;
@@ -391,6 +395,13 @@ function pendingTray(p, pl, view, ctx, role) {
       ${payChips(pl)}</div>`;
   }
   if (kind === "discard_build" && pl.discard_options) {
+    const live = ui.mode === "play" && role === "me" && !ui.locked;
+    if (live) {
+      return `<div class="tray wide"><span class="tray-h">Pick a card to build free</span>
+        <div class="tray-cards">${pl.discard_options.map((id) => renderCard(id, ctx, {
+          size: "mini", interactive: true, cls: ui.selected === id ? "selected" : "",
+          attrs: "data-option" })).join("")}</div></div>`;
+    }
     return `<div class="tray wide"><span class="tray-h">Builds one from the discard, free</span>
       <div class="tray-cards">${pl.discard_options.map((id) => renderCard(id, ctx, {
         size: "mini", cls: pl.next && pl.next.card === id ? "chosen" : "dim", tag: pl.next && pl.next.card === id ? "Build free" : "",
@@ -402,21 +413,22 @@ function pendingTray(p, pl, view, ctx, role) {
   return "";
 }
 
-function payChips(pl, interactive = false) {
+function payChips(pl, interactive = false, names = null) {
   if (!pl.pay_options) return "";
-  return `<div class="paychips" role="group" aria-label="Ways to pay">${pl.pay_options.map((o) => `
+  const [L, R] = names || ["the left neighbour", "the right neighbour"];
+  return `<div class="paychips${interactive ? " live" : ""}" role="group" aria-label="Ways to pay">${pl.pay_options.map((o) => `
     <button class="paychip${o.chosen ? " chosen" : ""}" ${interactive ? "" : "disabled"} data-pay="${o.left},${o.right}"
-      title="${o.left} to the left neighbour, ${o.right} to the right${o.bank ? `, ${o.bank} to the bank` : ""}">
+      title="Pay ${o.left} to ${esc(L)}, ${o.right} to ${esc(R)}${o.bank ? `, ${o.bank} to the bank` : ""}">
       ${icon("arrowL", "dir")}${coin(o.left, "small")}<span class="sep"></span>${coin(o.right, "small")}${icon("arrowR", "dir")}${o.bank ? `<small>+${o.bank} bank</small>` : ""}
     </button>`).join("")}</div>`;
 }
 
 function handStrip(p, pl, view, ctx) {
   // an opponent's hand: tabs (show all hands) or backs with a count
-  const k = pl.hand.length;
+  const k = pl.hand_count ?? pl.hand.length;
   if (!k) return `<div class="hstrip empty" data-hand="${p}"></div>`;
   const mark = pl.pending === "discard_build" ? null : (pl.held_card || pl.next);
-  if (ui.showHands) {
+  if (ui.showHands && ui.mode !== "play") {
     let marked = false;
     return `<div class="hstrip open" data-hand="${p}">${pl.hand.map((id) => {
       const hit = mark && !marked && mark.card === id;
@@ -454,11 +466,12 @@ export function renderHand(p, view, ctx, { interactive = false } = {}) {
     const hit = mark && !marked && mark.card === id;
     if (hit) marked = true;
     const sel = interactive && ui.selected === id;
+    const cant = interactive && pl.blocked?.[id]?.build ? " cant" : "";
     const a = (i - (k - 1) / 2);
     const style = `--rot:${(a * 3.2).toFixed(2)}deg;--dy:${(a * a * 2.2).toFixed(1)}px`;
     return renderCard(id, ctx, {
-      size: "hand", interactive: true,
-      cls: `${hit ? "chosen" : ""}${sel ? " selected" : ""}${mark && !hit ? " dim" : ""}`,
+      size: "hand", interactive: interactive || ui.mode !== "play",
+      cls: `${hit ? "chosen" : ""}${sel ? " selected" : ""}${mark && !hit ? " dim" : ""}${cant}`,
       tag: hit ? KIND_TAG[mark.card_kind] : "",
       attrs: `style="${style}"`,
     });
@@ -466,10 +479,75 @@ export function renderHand(p, view, ctx, { interactive = false } = {}) {
   return `<div class="hand${interactive ? "" : " replay"}" data-hand="${p}" aria-label="Your hand">${cards || `<span class="hand-empty">No cards in hand</span>`}</div>`;
 }
 
+function neighbourNames(p, view, ctx) {
+  const n = view.players.length;
+  const nm = (q) => `${ctx.seats[q].label} ${ctx.seats[q].bot}`;
+  return [nm((p + 1) % n), nm((p - 1 + n) % n)];
+}
+
+function priceHtml(e, p, view, ctx) {
+  const [l, r, b] = e.pay;
+  const tot = l + r + b;
+  if (!tot) return `<small>${esc(e.note || "free")}</small>`;
+  const [L, R] = neighbourNames(p, view, ctx);
+  const parts = [];
+  if (l) parts.push(`${l} to ${L} (left)`);
+  if (r) parts.push(`${r} to ${R} (right)`);
+  if (b) parts.push(`${b} to the bank`);
+  const many = e.options > 1;
+  return `<small title="${esc((many ? "Cheapest: " : "Pay ") + parts.join(", "))}">${coin(tot, "small")}${
+    l ? ` ${icon("arrowL", "dir")}${l}` : ""}${r ? ` ${r}${icon("arrowR", "dir")}` : ""}${b ? ` ${b} bank` : ""}${many ? " · choose split" : ""}</small>`;
+}
+
+function playChooser(p, view, ctx) {
+  const pl = view.players[p];
+  const kind = view.decision.kind;
+  const acting = pl.pending && view.decision.players.includes(p) && !ui.locked;
+  if (!acting) {
+    const others = view.decision.players.filter((q) => q !== p).map((q) => ctx.seats[q].label);
+    return `<div class="chooser idle"><span class="ch-h">${others.length ? `Waiting for ${esc(others.join(", "))}` : "Waiting for the others"}</span></div>`;
+  }
+  if (kind === "pay") {
+    const held = pl.held_card;
+    return `<div class="chooser live">
+      <span class="ch-h">How to pay for ${held ? `<b>${esc(cardInfo(ctx, held.card).name)}</b> <small class="ch-kind">(${esc(KIND_TAG[held.card_kind] || held.card_kind)})</small>` : "your pick"}</span>
+      <span class="ch-note">Coins to your left / right neighbour, cheapest first.</span>
+      ${payChips(pl, true, neighbourNames(p, view, ctx))}
+    </div>`;
+  }
+  const legal = pl.legal || [];
+  const pickId = ui.selected;
+  const name = pickId ? cardInfo(ctx, pickId).name : null;
+  if (kind === "discard_build") {
+    const e = pickId && legal.find((x) => x.card === pickId);
+    return `<div class="chooser live"><span class="ch-h">Build from the discard pile, free${name ? `: <b>${esc(name)}</b>` : ""}</span>
+      ${e ? `<div class="acts"><button class="act" data-act="build">Build ${esc(name)}<small>free</small></button></div>`
+        : `<span class="ch-note">Pick one of the cards beside your city.</span>`}</div>`;
+  }
+  const blocked = (pickId && pl.blocked?.[pickId]) || {};
+  const btn = (k, label, fallbackWhy) => {
+    const e = pickId && legal.find((x) => x.card === pickId && x.kind === k);
+    const why = !pickId ? "" : e ? "" : (blocked[k] || fallbackWhy);
+    const sub = e ? (k === "discard" ? `<small>+3 coins</small>` : priceHtml(e, p, view, ctx)) : (why ? `<small class="why">${esc(why)}</small>` : "<small>&nbsp;</small>");
+    return `<button class="act" data-act="${k}" ${e ? "" : "disabled"}${why ? ` title="${esc(why)}"` : ""}>${label}${sub}</button>`;
+  };
+  const olympia = pickId && legal.some((x) => x.card === pickId && x.kind === "build_free");
+  return `<div class="chooser live">
+    <span class="ch-h">${kind === "seventh" ? "Seventh card" : "Play"} ${name ? `<b>${esc(name)}</b>` : `<i>select a card from your hand</i>`}</span>
+    <div class="acts">
+      ${btn("build", "Build", "not possible")}
+      ${olympia ? btn("build_free", "Build free", "") : ""}
+      ${btn("wonder", "Wonder stage", "not possible")}
+      ${btn("discard", "Discard", "")}
+    </div>
+  </div>`;
+}
+
 export function renderChooser(p, view, ctx, { interactive = false } = {}) {
   const pl = view.players[p];
   const kind = view.decision.kind;
   if (kind === "done") return "";
+  if (ui.mode === "play") return playChooser(p, view, ctx);
   const acting = pl.pending && view.decision.players.includes(p);
   if (!acting) return `<div class="chooser idle"><span class="ch-h">Waiting for the others</span></div>`;
   if (kind === "discard_build") {
@@ -509,9 +587,11 @@ function passArrow(dir) {
 
 export function renderCentre(view, ctx) {
   const done = view.decision.kind === "done";
-  const n = view.discard.length;
+  const n = view.discard_count ?? view.discard.length;
+  const ages = view.discard_ages || view.discard.map((id) => cardInfo(ctx, id).age);
+  const faces = view.discard.length;   // play: the faces are known only while searching the pile
   const pile = n ? Array.from({ length: Math.min(n, 6) }, (_, i) =>
-    `<span class="pile-card" style="--i:${i}">${renderBack(cardInfo(ctx, view.discard[Math.max(0, n - Math.min(n, 6) + i)]).age)}</span>`).join("") : "";
+    `<span class="pile-card" style="--i:${i}">${renderBack(ages[Math.max(0, n - Math.min(n, 6) + i)] || 1)}</span>`).join("") : "";
   const decks = [1, 2, 3].filter((a) => a > view.age && !done).map((a) =>
     `<div class="deck" title="Age ${ROMAN[a - 1]} cards, dealt when Age ${ROMAN[a - 2]} ends">
       ${renderBack(a, { cls: "d1" })}${renderBack(a, { cls: "d2" })}${renderBack(a, { cls: "d3" })}</div>`).join("");
@@ -523,7 +603,7 @@ export function renderCentre(view, ctx) {
       <div class="age-token age-${view.age}${done ? " over" : ""}"><span class="age-l">${done ? "Final" : "Age"}</span><b>${done ? "✦" : ROMAN[view.age - 1]}</b></div>
       ${done ? "" : `<div class="turn">Turn <b>${view.turn}</b> of 6</div>`}
     </div>
-    <button class="discard-pile${ui.discardOpen ? " open" : ""}" data-discard title="Discard pile: ${n} card${n === 1 ? "" : "s"}. Click to look through it." ${n ? "" : "disabled"}>
+    <button class="discard-pile${ui.discardOpen ? " open" : ""}" data-discard title="Discard pile: ${n} card${n === 1 ? "" : "s"}.${faces ? " Click to look through it." : " Face down."}" ${faces ? "" : "disabled"}>
       <span class="pile">${pile || `<span class="pile-empty"></span>`}</span>
       <span class="pile-count"><b>${n}</b> discarded</span>
     </button>
@@ -566,6 +646,19 @@ export function renderTable(view, ctx, { interactive = false } = {}) {
   const seatBtns = view.players.map((_, i) => `<button class="seg${i === ui.viewAs ? " on" : ""}" data-viewas="${i}"
      aria-pressed="${i === ui.viewAs}" title="Sit at ${esc(ctx.seats[i].label)}'s place (${esc(ctx.seats[i].bot)})">${esc(ctx.seats[i].label)}</button>`).join("");
   const far = r.far.length ? `<div class="far">${r.far.map((p) => renderCity(p, view, ctx, { role: "far", rank: rk[p] })).join("")}</div>` : "";
+  if (ui.mode === "play") {
+    const s = ctx.seats[ui.viewAs];
+    const head = `<div class="tablebar"><span class="tb-l">Playing as</span> <b class="tb-me">${esc(s.label)} ${esc(s.bot)}</b>
+      <span class="tb-l">· ${esc(s.wonder)} (${esc(s.side)})</span></div>`;
+    return `${head}${far}
+    ${n > 1 ? renderCity(r.left, view, ctx, { role: "left", rank: rk[r.left] }) : ""}
+    ${n > 2 ? renderCity(r.right, view, ctx, { role: "right", rank: rk[r.right] }) : ""}
+    ${renderCentre(view, ctx)}
+    ${renderCity(r.me, view, ctx, { role: "me", rank: rk[r.me] })}
+    ${renderHand(r.me, view, ctx, { interactive })}
+    ${renderChooser(r.me, view, ctx, { interactive })}
+    ${discardPopover(view, ctx)}`;
+  }
   return `<div class="tablebar">
       <span class="tb-l">View as</span><span class="segs" role="group" aria-label="View as">${seatBtns}</span>
       <label class="tb-hands"><input type="checkbox" data-showhands ${ui.showHands ? "checked" : ""}> Show all hands</label>
@@ -631,12 +724,37 @@ function draw(view, ctx, animate) {
   const table = ui.container.querySelector(".sw-table");
   const before = animate ? captureSources(view) : null;
   ui.pulse = !!animate;
-  table.innerHTML = renderTable(view, ctx, { interactive: ui.mode === "play" });
+  table.innerHTML = renderTable(view, ctx, { interactive: ui.mode === "play" && !ui.locked });
   ui.pulse = false;
   if (before) fly(before, view, ctx);
 }
 
 export function render(container, view, ctx) {
+  ui.mode = "replay";
+  ui.onAction = null;
+  ui.locked = false;
+  show(container, view, ctx);
+}
+
+export function renderPlay(container, view, ctx, { seat, onAct, locked = false } = {}) {
+  const pl = view.players[seat];
+  const sameDecision = ui.mode === "play" && ui.ctx === ctx && ui.view && ui.view.step === view.step
+    && ui.viewAs === seat;
+  if (!sameDecision) { ui.selected = null; ui.discardOpen = false; }
+  ui.mode = "play";
+  ui.viewAs = seat;
+  ui.showHands = false;
+  ui.locked = !!locked;
+  ui.onAction = (a) => {
+    let e = null;
+    if (a.kind === "pay") e = (pl.pay_options || []).find((o) => o.left === a.left && o.right === a.right);
+    else e = (pl.legal || []).find((x) => x.kind === a.kind && x.card === a.card);
+    if (e && onAct) onAct(e.index);
+  };
+  show(container, view, ctx);
+}
+
+function show(container, view, ctx) {
   ensureSprite();
   const newLog = ui.ctx !== ctx;
   mount(container);
@@ -698,7 +816,7 @@ function fly(sources, view, ctx) {
     const ghost = document.createElement("div");
     ghost.className = "ghost";
     ghost.style.cssText = `left:${to.x}px;top:${to.y}px;width:${to.w}px;height:${to.h}px;--cw:${to.w}px`;
-    ghost.innerHTML = m.dst === "city" ? renderCard(m.card, ctx, { size: "fly" }) : renderBack(cardInfo(ctx, m.card).age);
+    ghost.innerHTML = m.dst === "city" ? renderCard(m.card, ctx, { size: "fly" }) : renderBack(m.age ?? cardInfo(ctx, m.card).age);
     layer.appendChild(ghost);
     dest.style.visibility = "hidden";
     const dx = from.x - to.x;

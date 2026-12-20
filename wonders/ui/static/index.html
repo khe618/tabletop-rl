@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Replay viewer</title>
+  <title>Replay viewer · Play</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap">
@@ -13,6 +13,9 @@
   <header class="bar">
     <button id="toggle-sidebar" class="icon-btn" aria-expanded="true" aria-controls="sidebar" title="Show / hide the game logs (L)">
       <span aria-hidden="true">☰</span> Logs
+    </button>
+    <button id="btn-mode-play" class="icon-btn play-btn" title="Start a game against the bots or other people">
+      <span aria-hidden="true">♟</span> Play
     </button>
     <div id="controls" class="transport" hidden>
       <button id="btn-first" title="First step (Home)" aria-label="First step">⏮</button>
@@ -29,7 +32,7 @@
       <span id="step-counter" class="step-counter"></span>
     </div>
     <div id="step-title" class="step-title"></div>
-    <div id="log-meta" class="log-meta">Pick a game log to watch.</div>
+    <div id="log-meta" class="log-meta">Pick a game log to watch, or press Play.</div>
     <button id="toggle-drawer" class="icon-btn" aria-expanded="false" aria-controls="drawer" title="What happened, bot thinking and the final score (D)">
       Details <span aria-hidden="true">▸</span>
     </button>

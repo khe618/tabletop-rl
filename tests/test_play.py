@@ -1,0 +1,241 @@
+"""Play mode: the session API, bots acting server-side, saved logs, and --
+most important -- that a seat's view never shows what that seat may not know."""
+
+from __future__ import annotations
+
+import json
+import random
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from wonders.engine.state import CARDS  # noqa: E402
+from wonders.games.seven_wonders.env import OBS_DIM  # noqa: E402
+from wonders.engine.game import ACTION_SIZE  # noqa: E402
+from wonders.rl.agents import save_npz  # noqa: E402
+from wonders.ui.app import create_app  # noqa: E402
+
+GAME = "seven_wonders"
+POWER_SETUP = {"wonders": ["babylon", "halikarnassos", "olympia"], "sides": ["night", "day", "day"]}
+
+
+@pytest.fixture(scope="module")
+def runs_dir(tmp_path_factory):
+    """A runs directory with one tiny random agent (no dependency on real runs)."""
+    root = tmp_path_factory.mktemp("runs")
+    rng = np.random.default_rng(0)
+    h = 16
+    params = {"trunk": [(rng.normal(0, 0.05, (OBS_DIM, h)).astype(np.float32), np.zeros(h, np.float32))],
+              "pi": (rng.normal(0, 0.05, (h, ACTION_SIZE)).astype(np.float32), np.zeros(ACTION_SIZE, np.float32)),
+              "v": (rng.normal(0, 0.05, (h, 1)).astype(np.float32), np.zeros(1, np.float32))}
+    meta = {"net": {"obs_dim": OBS_DIM, "action_dim": ACTION_SIZE, "hidden": [h]}, "game": GAME,
+            "env_kwargs": {}, "iteration": 7, "total_games": 1}
+    save_npz(root / "tiny" / "latest.npz", params, meta)
+    save_npz(root / "tiny" / "ckpt_0005.npz", params, {**meta, "iteration": 5})
+    return root
+
+
+@pytest.fixture()
+def app(tmp_path, runs_dir):
+    return create_app(tmp_path / "logs", runs_dir=runs_dir)
+
+
+@pytest.fixture()
+def client(app):
+    return TestClient(app)
+
+
+AGENT = "agent:tiny/latest.npz"
+
+
+def new_game(client, seats, seed=3, options=None):
+    body = {"game": GAME, "seats": seats, "seed": seed}
+    if options:
+        body["options"] = options
+    r = client.post("/api/play/new", json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def choices(view, seat):
+    """Every action index the view offers ``seat`` now."""
+    me = view["players"][seat]
+    if view["decision"]["kind"] == "pay":
+        return [o["index"] for o in me.get("pay_options", [])]
+    return [e["index"] for e in me.get("legal", [])]
+
+
+# --------------------------------------------------------------------------- #
+# Catalog
+# --------------------------------------------------------------------------- #
+def test_games_and_bots(client):
+    games = client.get("/api/play/games").json()
+    assert games == [{"name": GAME, "title": "7 Wonders (2nd ed.)", "n_players": 3}]
+    bots = client.get("/api/play/bots", params={"game": GAME}).json()
+    ids = [b["id"] for b in bots]
+    assert ids[:2] == ["agent:tiny/latest.npz", "agent:tiny/ckpt_0005.npz"]
+    assert {"greedy", "military", "random"} <= set(ids)
+    assert bots[0]["iteration"] == 7 and "latest" in bots[0]["label"]
+    assert client.get("/api/play/bots", params={"game": "chess"}).status_code == 400
+
+
+# --------------------------------------------------------------------------- #
+# Flow
+# --------------------------------------------------------------------------- #
+def test_all_bot_game_finishes_and_is_logged(client, app):
+    d = new_game(client, [{"kind": "bot", "bot": AGENT}, {"kind": "bot", "bot": "greedy"},
+                          {"kind": "bot", "bot": "military", "name": "Ares"}])
+    assert d["done"] and d["log_path"].startswith("play/") and d["final"]
+    assert d["renderer"].endswith("seven_wonders.js") and d["context"]["seats"][2]["bot"] == "Ares"
+    raw = json.loads((app.state.store.root / d["log_path"]).read_text(encoding="utf-8"))
+    assert raw["version"] == 2 and raw["seed"] == 3 and raw["game"] == GAME and raw["mode"] == "play"
+    assert [s["kind"] for s in raw["seats"]] == ["bot"] * 3 and raw["bots"][2] == "Ares"
+    # the agent seat annotated every decision it took; scripted seats none
+    assert raw["annotations"] and all(set(per) == {"0"} for per in raw["annotations"].values())
+    # it opens in replay mode
+    listed = {e["path"]: e for e in client.get("/api/logs").json()}
+    assert d["log_path"] in listed and listed[d["log_path"]]["annotated"]
+    rep = client.get(f"/api/logs/{d['log_path']}").json()
+    assert rep["final"]["placing"] == d["final"]["placing"]
+    assert rep["annotations"]
+
+
+def test_human_flow_and_rejections(client):
+    d = new_game(client, [{"kind": "human", "name": "Me"}, {"kind": "bot", "bot": AGENT},
+                          {"kind": "bot", "bot": "greedy"}], seed=11)
+    sid = d["id"]
+    assert d["waiting"] == [0] and not d["done"] and d["step"] == 0
+    assert client.get("/api/play/nope/view", params={"seat": 0}).status_code == 404
+    v = client.get(f"/api/play/{sid}/view", params={"seat": 0}).json()
+    legal = choices(v["view"], 0)
+    assert legal
+    illegal = next(i for i in range(ACTION_SIZE) if i not in legal)
+    act = lambda seat, i: client.post(f"/api/play/{sid}/act", json={"seat": seat, "action_index": i})  # noqa: E731
+    assert act(0, illegal).status_code == 400
+    assert act(1, legal[0]).status_code == 400          # a bot seat
+    assert act(0, -1).status_code == 400
+    assert act(5, legal[0]).status_code == 400
+    assert client.post(f"/api/play/{sid}/act", json={"seat": 0}).status_code == 400
+    rng = random.Random(0)
+    steps = 0
+    while True:
+        st = client.get(f"/api/play/{sid}").json()
+        if st["done"]:
+            break
+        assert st["waiting"] == [0]   # the bots never keep the human waiting
+        v = client.get(f"/api/play/{sid}/view", params={"seat": 0}).json()
+        r = act(0, rng.choice(choices(v["view"], 0)))
+        assert r.status_code == 200, r.text
+        steps += 1
+    assert steps >= 18
+    assert st["log_path"] and st["final"]["rows"]
+    assert act(0, legal[0]).status_code == 409
+    rep = client.get(f"/api/logs/{st['log_path']}").json()
+    ann_seats = {row["seat"] for rows in rep["annotations"].values() for row in rows}
+    assert ann_seats == {1}
+    assert "Me" in rep["meta"]["players"][0]
+
+
+def test_bad_new_game_requests(client):
+    bad = [
+        {"game": GAME, "seats": [{"kind": "human"}] * 2},
+        {"game": GAME, "seats": [{"kind": "human"}, {"kind": "bot", "bot": "nobody"}, {"kind": "human"}]},
+        {"game": GAME, "seats": [{"kind": "alien"}] * 3},
+        {"game": GAME, "seats": [{"kind": "bot", "bot": "agent:../../pyproject.toml"}] + [{"kind": "human"}] * 2},
+        {"game": GAME, "seats": [{"kind": "human"}] * 3, "seed": "x"},
+        {"game": "chess", "seats": [{"kind": "human"}] * 3},
+        {"game": GAME, "seats": "me"},
+    ]
+    for body in bad:
+        assert client.post("/api/play/new", json=body).status_code == 400, body
+
+
+# --------------------------------------------------------------------------- #
+# Hidden information
+# --------------------------------------------------------------------------- #
+def _check_view(resp: dict, env, seat: int, seen: Counter) -> None:
+    s = env.state
+    view = resp["view"]
+    n = s.n_players
+    kind = s.pending.kind
+    seen[kind] += 1
+    if kind == "pay":
+        seen["pay_as_payer" if seat in s.pending.players else "pay_as_other"] += 1
+    searching = kind == "discard_build" and seat in s.pending.players
+    for q, pl in enumerate(view["players"]):
+        if q == seat:
+            assert pl["hand"] == list(s.hands[seat])
+            continue
+        assert pl["hand"] == [] and pl["hand_count"] == len(s.hands[q])
+        for k in ("held", "held_card", "pay_options", "discard_options", "legal", "blocked"):
+            assert k not in pl, (k, q)
+        assert pl["next"] is None
+        assert all(c is None for c in pl["wonder_cards"])
+        if kind == "pay":   # nobody else can tell who is paying
+            assert pl["pending"] != "pay"
+    if kind == "pay" and seat not in s.pending.players:
+        assert view["decision"]["kind"] != "pay"
+    if not searching:
+        assert view["discard"] == []
+    # the seat's own discards are known to it; everything else below is not
+    own_disc = set(env._own_disc[seat])
+    hidden = set()
+    for q in range(n):
+        if q != seat:
+            hidden |= set(s.hands[q]) | set(s.wonder_cards[q])
+    if not searching:
+        hidden |= set(s.discard) - own_disc
+    text = json.dumps(resp)
+    for cid in hidden:
+        assert f'"{cid}"' not in text, (cid, kind, seat)
+    public_names = {CARDS[c].name for q in range(n) for c in s.cities[q]}
+    public_names |= {CARDS[c].name for c in list(s.hands[seat]) + list(s.wonder_cards[seat]) + list(own_disc)}
+    if searching:
+        public_names |= {CARDS[c].name for c in s.discard}
+    words = "\n".join(resp["history"] + view["events"] + [e for pl in view["players"] for e in pl["events"]])
+    for name in sorted(public_names, key=len, reverse=True):   # "Siege Workshop" is not "Workshop"
+        words = words.replace(name, "#")
+    for cid in hidden:
+        name = CARDS[cid].name
+        if name not in public_names:
+            assert name not in words, (name, kind, seat)
+    # what the seat is offered is exactly what the engine allows
+    if seat in s.pending.players and not resp["status"]["done"]:
+        mask = env.legal_mask(seat)
+        assert sorted(choices(view, seat)) == sorted(np.flatnonzero(mask).tolist())
+
+
+def test_views_hide_other_seats_information(client, app):
+    seen: Counter = Counter()
+    for g, seed in enumerate((21, 22, 23, 24)):
+        sides = ["night", "day" if g % 2 else "night", "day"]
+        d = new_game(client, [{"kind": "human", "name": "Ann"}, {"kind": "human", "name": "Bob"},
+                              {"kind": "bot", "bot": AGENT}], seed=seed,
+                     options={**POWER_SETUP, "sides": sides})
+        sid = d["id"]
+        sess = app.state.play.sessions[sid]
+        rng = random.Random(seed)
+        while True:
+            st = client.get(f"/api/play/{sid}").json()
+            views = {p: client.get(f"/api/play/{sid}/view", params={"seat": p}).json() for p in range(3)}
+            for p, resp in views.items():
+                _check_view(resp, sess.env, p, seen)
+            if st["done"]:
+                break
+            p = st["waiting"][0]
+            r = client.post(f"/api/play/{sid}/act",
+                            json={"seat": p, "action_index": rng.choice(choices(views[p]["view"], p))})
+            assert r.status_code == 200, r.text
+            # after one human chose, the other's view still shows no trace of it
+            st2 = r.json()
+            if not st2["done"] and st2["chosen"]:
+                assert p in st2["chosen"]
+                other = client.get(f"/api/play/{sid}/view", params={"seat": 1 - p}).json()
+                _check_view(other, sess.env, 1 - p, seen)
+                assert json.dumps(other["view"]) == json.dumps(views[1 - p]["view"])
+    assert {"pick", "pay", "pay_as_payer", "pay_as_other", "discard_build", "seventh", "done"} <= set(seen), seen
