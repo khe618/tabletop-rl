@@ -778,3 +778,30 @@ def test_socket_room_calls_never_block_the_event_loop(app):
                 release.set()
                 t.join()
             assert _until(ws, lambda m: m.get("type") == "pong")
+
+
+def test_edge_client_ip_header_wins(client, app, monkeypatch):
+    """Behind Cloudflare every request's X-Forwarded-For may end in a proxy
+    address; CF-Connecting-IP is the visitor and cannot be forged through it.
+    Trusted only when the deploy opts in (CLIENT_IP_HEADER)."""
+    monkeypatch.setattr(rooms_mod, "MAX_ROOMS", 12)
+    w = client.get("/api/whoami", headers={"CF-Connecting-IP": "6.6.6.6", "X-Forwarded-For": "a, b"}).json()
+    assert w["ip"] == "b" and w["source"] == "x-forwarded-for"   # not opted in: ignored
+    monkeypatch.setenv("CLIENT_IP_HEADER", "cf-connecting-ip")
+    rm = app.state.rooms
+    for i in range(3):   # same proxy at the end, different visitors: no shared cap
+        r = client.post("/api/rooms", json={"game": GAME, "name": "x"},
+                        headers={"X-Forwarded-For": f"9.9.9.{i}, 172.16.0.1", "CF-Connecting-IP": f"9.9.9.{i}"})
+        assert r.status_code == 200
+    for _ in range(3):
+        client.post("/api/rooms", json={"game": GAME, "name": "x"},
+                    headers={"X-Forwarded-For": "8.8.8.8, 172.16.0.1", "CF-Connecting-IP": "8.8.8.8"})
+    r = client.post("/api/rooms", json={"game": GAME, "name": "x"},
+                    headers={"X-Forwarded-For": "1.1.1.1, 172.16.0.1", "CF-Connecting-IP": "8.8.8.8"})
+    assert r.status_code == 429   # the edge header, not the forwarded chain
+    assert "172.16.0.1" not in {room.ip for room in rm.rooms.values()}
+    w = client.get("/api/whoami", headers={"CF-Connecting-IP": "8.8.8.8", "X-Forwarded-For": "a, b"}).json()
+    assert w == {"ip": "8.8.8.8", "source": "cf-connecting-ip", "forwarded_hops": 2}
+    monkeypatch.setenv("CLIENT_IP_HEADER", "")
+    w = client.get("/api/whoami", headers={"CF-Connecting-IP": "8.8.8.8", "X-Forwarded-For": "a, b"}).json()
+    assert w["ip"] == "b" and w["source"] == "x-forwarded-for"

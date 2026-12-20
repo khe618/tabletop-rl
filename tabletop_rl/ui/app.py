@@ -47,7 +47,13 @@ Online rooms (see ``rooms.py``; seat token in ``X-Seat-Token``, host token in
 
 Request bodies are capped at ``MAX_BODY`` bytes (413).
 
-Client address (rate limits, per-address caps). Behind Render's proxy the
+Client address (rate limits, per-address caps). Render's edge is
+Cloudflare, which sets ``CF-Connecting-IP`` to the visitor's address and
+overwrites any value a client sends. A deploy behind such an edge names the
+header in the ``CLIENT_IP_HEADER`` env var (render.yaml does); it then wins
+when present. Unset (the default), it is ignored, since elsewhere a client
+could send it. ``GET /api/whoami``
+shows the address you are counted under, to check a deploy. Otherwise the
 socket peer is the proxy, and ``X-Forwarded-For`` is
 ``<whatever the client sent>, ..., <client IP as the proxy saw it>``: the
 proxy appends the real address, so only the LAST entry can be trusted (the
@@ -88,13 +94,32 @@ def _trusted_hops() -> int:
         return 1
 
 
-def client_ip(conn: HTTPConnection) -> str | None:
-    """The client's address (see the module doc): the ``X-Forwarded-For``
-    entry appended by the outermost trusted proxy, else the socket peer."""
+def _ip_header() -> str:
+    """A header the edge in front of the app sets to the visitor's address
+    and that clients cannot forge, e.g. ``cf-connecting-ip`` behind
+    Cloudflare (Render's edge), which overwrites it. Opt-in via the
+    ``CLIENT_IP_HEADER`` env var: trusted only where the deploy sets it."""
+    return os.environ.get("CLIENT_IP_HEADER", "").strip().lower()
+
+
+def client_address(conn: HTTPConnection) -> tuple[str | None, str]:
+    """``(address, where it came from)``: the edge's client-IP header when
+    present, else the ``X-Forwarded-For`` entry appended by the outermost
+    trusted proxy, else the socket peer."""
+    name = _ip_header()
+    if name:
+        v = conn.headers.get(name, "").strip()
+        if v:
+            return v, name
     hops = [h.strip() for h in conn.headers.get("x-forwarded-for", "").split(",") if h.strip()]
     if hops:
-        return hops[-min(_trusted_hops(), len(hops))]
-    return conn.client.host if conn.client else None
+        return hops[-min(_trusted_hops(), len(hops))], "x-forwarded-for"
+    return (conn.client.host if conn.client else None), "peer"
+
+
+def client_ip(conn: HTTPConnection) -> str | None:
+    """The client's address, used for the per-address limits."""
+    return client_address(conn)[0]
 
 
 class BodyLimit:
@@ -319,6 +344,14 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     app.add_middleware(BodyLimit, limit=MAX_BODY)
     app.state.store = store
     app.state.rooms = rooms
+
+    @app.get("/api/whoami", include_in_schema=False)
+    def whoami(request: Request) -> dict:
+        """The address the per-address limits count you under (your own
+        address only), and which header it came from: a deploy check."""
+        ip, source = client_address(request)
+        hops = [h for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+        return {"ip": ip, "source": source, "forwarded_hops": len(hops)}
 
     @app.get("/robots.txt", include_in_schema=False)
     def robots() -> PlainTextResponse:
