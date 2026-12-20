@@ -25,7 +25,10 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from tabletop_rl.games.seven_wonders.engine.cards import COLORS, Cost, Effect, load_cards
+from tabletop_rl.games.seven_wonders.card_text import (
+    COLOR_LABEL, cost_sentence, effect_sentences, effects_label,
+)
+from tabletop_rl.games.seven_wonders.engine.cards import COLORS, Cost, Effect, load_cards, load_wonders
 from tabletop_rl.games.seven_wonders.engine.game import (
     TURNS_PER_AGE, action_index, index_action, payment_choices, priced_actions, production,
     science_counts,
@@ -136,6 +139,27 @@ def cost_data(cost: Cost) -> dict[str, int]:
     return d
 
 
+def stage_data(st) -> dict[str, Any]:
+    return {"cost": cost_text(st.cost), "effect": effects_text(st.effects),
+            "cost_data": cost_data(st.cost),
+            "effects": [effect_data(e) for e in st.effects],
+            "label": effects_label(st.effects), "text": effect_sentences(st.effects),
+            "cost_text": cost_sentence(st.cost)}
+
+
+def wonder_catalog() -> list[dict[str, Any]]:
+    """Every wonder, both sides, for the rules page."""
+    out = []
+    for w in load_wonders():
+        sides = {}
+        for side_name in ("day", "night"):
+            sd = w.side(side_name)
+            sides[side_name] = {"name": sd.name, "resource": sd.resource,
+                                "stages": [stage_data(st) for st in sd.stages]}
+        out.append({"id": w.id, "name": w.name, "sides": sides})
+    return out
+
+
 def effects_text(effects) -> str:
     return "; ".join(effect_text(e) for e in effects) or "no effect"
 
@@ -160,13 +184,21 @@ def _card_catalog() -> dict[str, dict[str, Any]]:
             tip.append(f"Free if you have: {', '.join(free_from)}")
         if upgrades:
             tip.append(f"Chains to (free): {', '.join(upgrades)}")
+        sym_from = {sym: sorted({n for n in by_out.get(sym, [])}) for sym in c.chain_in}
+        sym_to = {sym: sorted({n for n in by_in.get(sym, [])}) for sym in c.chain_out}
         out[c.id] = {"name": c.name, "color": c.color, "age": c.age,
+                     "kind": COLOR_LABEL[c.color],
                      "cost": cost_text(c.cost), "effect": effects_text(c.effects),
                      "tip": "\n".join(tip),
+                     # card face caption and tooltip sentences (card_text.py)
+                     "label": effects_label(c.effects),
+                     "text": effect_sentences(c.effects),
+                     "cost_text": cost_sentence(c.cost),
                      # structured, for the card faces
                      "cost_data": cost_data(c.cost),
                      "effects": [effect_data(e) for e in c.effects],
                      "chain_in": list(c.chain_in), "chain_out": list(c.chain_out),
+                     "chain_from": sym_from, "chain_to": sym_to,
                      "free_from": free_from, "upgrades": upgrades}
     return out
 
@@ -226,6 +258,11 @@ class SevenWondersPlugin:
     title = "7 Wonders (2nd ed.)"
     renderer = "games/seven_wonders.js"
     stylesheet = "games/seven_wonders.css"
+    rules_page = "games/seven_wonders_rules.html"
+
+    def reference(self) -> dict[str, Any]:
+        """Static game data for the rules page: every card and wonder side."""
+        return {"cards": card_catalog(), "colors": list(COLORS), "wonders": wonder_catalog()}
 
     # ------------------------------------------------------------- loading
     def matches(self, raw: dict) -> bool:
@@ -271,10 +308,7 @@ class SevenWondersPlugin:
                 "wonder": side.name,
                 "side": log.sides[p],
                 "resource": side.resource,
-                "stages": [{"cost": cost_text(st.cost), "effect": effects_text(st.effects),
-                            "cost_data": cost_data(st.cost),
-                            "effects": [effect_data(e) for e in st.effects]}
-                           for st in side.stages],
+                "stages": [stage_data(st) for st in side.stages],
             })
         return {"cards": card_catalog(), "colors": list(COLORS), "seats": seats}
 

@@ -68,6 +68,24 @@ function renderList() {
   $("log-list").innerHTML = html;
 }
 
+// ------------------------------------------------------------------ rules link
+// A game plugin may ship a rules page (GET /api/games -> rules URL). The bar
+// links to the current game's page, else the first game that has one.
+const rules = { byGame: new Map(), first: null };
+async function loadRules() {
+  try {
+    const games = await (await fetch("/api/games")).json();
+    for (const g of games) if (g.rules) { rules.byGame.set(g.name, g.rules); rules.first ??= g.rules; }
+  } catch { /* no link */ }
+  setRulesGame(null);
+}
+function setRulesGame(game) {
+  const href = (game && rules.byGame.get(game)) || rules.first;
+  const a = $("rules-link");
+  a.hidden = !href;
+  if (href) a.href = href;
+}
+
 // ------------------------------------------------------------------ one log
 async function openLog(path, step = 0) {
   stopPlay();
@@ -84,6 +102,7 @@ async function openLog(path, step = 0) {
   }
   ui.renderer = await loadGame(data);
   ui.data = data;
+  setRulesGame(data.game);
   const m = data.meta || {};
   $("log-meta").innerHTML = `<b>${esc(data.game_title)}</b> · ${esc(m.title || path)}`
     + (m.seed !== undefined ? ` · seed ${esc(m.seed)}` : "")
@@ -289,7 +308,7 @@ let drawerPref = null;
 try { drawerPref = localStorage.getItem("replay.drawer"); } catch { /* private mode */ }
 setDrawer(drawerPref === null ? window.innerWidth >= 1600 : drawerPref === "1");
 
-await loadList();
+await Promise.all([loadList(), loadRules()]);
 const initial = fromHash();
 // the log list starts open only when there is nothing to watch yet; picking a
 // log then folds it away so the board gets the room

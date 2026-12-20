@@ -5,6 +5,9 @@ Endpoints
 ---------
 ``GET /``                    the viewer page
 ``GET /static/...``          frontend files (generic shell + game renderers)
+``GET /api/games``           installed games (+ ``rules`` URL when the plugin has a rules page)
+``GET /api/games/{n}/reference``  the plugin's static reference data (``plugin.reference()``)
+``GET /rules/{name}``        the plugin's rules page (``plugin.rules_page``, under ui/static)
 ``GET /api/logs``            every log under the logs directory (recursive)
 ``GET /api/logs/{path}``     one log: meta, views, final, annotations, context
 
@@ -185,9 +188,37 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         _play(play.act, s, seat, index)
         return play.status(s)
 
+    def _rules_file(plugin: GamePlugin) -> Path | None:
+        rel = getattr(plugin, "rules_page", None)
+        if not rel:
+            return None
+        path = (STATIC_DIR / rel).resolve()
+        return path if STATIC_DIR.resolve() in path.parents and path.is_file() else None
+
     @app.get("/api/games")
     def games() -> list[dict]:
-        return [{"name": p.name, "title": p.title} for p in registry.plugins]
+        out = []
+        for p in registry.plugins:
+            g = {"name": p.name, "title": p.title}
+            if _rules_file(p):
+                g["rules"] = f"/rules/{p.name}"
+            out.append(g)
+        return out
+
+    @app.get("/api/games/{name}/reference")
+    def game_reference(name: str) -> dict:
+        p = registry.by_name.get(name)
+        if p is None or not hasattr(p, "reference"):
+            raise HTTPException(404, f"no reference data for {name!r}")
+        return p.reference()
+
+    @app.get("/rules/{name}", include_in_schema=False)
+    def rules(name: str) -> FileResponse:
+        p = registry.by_name.get(name)
+        path = _rules_file(p) if p is not None else None
+        if path is None:
+            raise HTTPException(404, f"no rules page for {name!r}")
+        return FileResponse(path, media_type="text/html")
 
     @app.get("/api/logs")
     def list_logs() -> list[dict]:

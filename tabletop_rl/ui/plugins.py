@@ -35,6 +35,11 @@ runs the game; the plugin only renders it:
 The renderer module exports ``renderPlay(container, view, context, {seat,
 onAct, locked})``; ``onAct(action_index)`` sends a move.
 
+Rules (optional): ``rules_page``, a path under ``ui/static`` to a standalone
+HTML page the shell links as "Rules" (served at ``/rules/<name>``), and
+``reference()``, static JSON the page may fetch from
+``/api/games/<name>/reference``.
+
 Final contract (``final(log)``): ``{"players": [str], "rows": [{"label": str,
 "values": [number per player], "total": bool (optional)}], "placing": [seat
 indices best-first]}``.

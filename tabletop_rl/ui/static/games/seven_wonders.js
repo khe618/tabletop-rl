@@ -16,17 +16,26 @@
 // mode can reuse them with its own state.
 //
 //   renderCard(id, ctx, {size, cls, tag, interactive, attrs})
-//       One card face. size: "city" | "hand" | "mini" (CSS var --cw sets the
-//       width; everything inside scales in em). tag: a ribbon such as
-//       "Build". interactive: adds .is-interactive (hover lift, focusable,
-//       data-action-card) — clicks are routed by bindTable().
+//       One card face (our own design): type-colour frame and header with
+//       the name, cost tag under it, effect icons + caption (ctx.cards[id]
+//       .label, from card_text.py) on a plaque, chain symbols in the footer.
+//       size: "hand" | "mini" | "pop" | "tip" | rules-page sizes (CSS var
+//       --cw sets the width; everything inside scales in em). tag: a ribbon
+//       such as "Build". interactive: adds .is-interactive (hover lift,
+//       focusable, data-action-card) — clicks are routed by onClick().
+//   renderChip(id, ctx)                    a built card in a city: colour
+//                                          strip with effect icon + name.
+//   stagePlate(stage, i, {built, isNext})  one wonder-stage slot.
+//   attachTips(root, getCtx)               styled hover / focus / tap
+//                                          tooltip for [data-tip-card] and
+//                                          [data-tip-stage] elements.
 //   renderBack(age, {cls, attrs})          a card back of Age `age`.
 //   renderTab(id, ctx, {cls})              the top strip of a card held in an
 //                                          opponent's hand (show-all-hands).
 //   renderBoard(seat, pl, view, ctx, {role})  wonder board + stage slots +
 //                                          coins / VP / shields / science /
 //                                          military tokens.
-//   renderCity(p, view, ctx, {role})       colour columns over the board, the
+//   renderCity(p, view, ctx, {role})       built-card strips over the board, the
 //                                          seat's hand strip, "this step" badge
 //                                          and its pending-decision tray.
 //   renderHand(p, view, ctx, {interactive}) the perspective seat's fanned hand.
@@ -54,7 +63,6 @@ const ROMAN = ["I", "II", "III", "IV", "V"];
 const STAGE_W = 1280;
 const STAGE_H = 760;
 const STAGE_H_MAX = 900;
-const COLUMNS = [["brown", "grey"], ["blue"], ["yellow"], ["red"], ["green"], ["purple"]];
 const COLOR_NAMES = {
   brown: "raw material", grey: "manufactured good", blue: "civilian", yellow: "commercial",
   red: "military", green: "science", purple: "guild", wonder_stages: "wonder stage",
@@ -62,7 +70,8 @@ const COLOR_NAMES = {
 const RAW = ["wood", "stone", "clay", "ore"];
 const RARE = ["glass", "papyrus", "loom"];
 const KIND_TAG = { build: "Build", build_free: "Build free", wonder: "Wonder", discard: "Discard +3" };
-const CARD_SIZE = { city: 76, nb: 64, hand: 96, mini: 58, pop: 70, fly: 76 };
+const CARD_SIZE = { pop: 100 };
+const RES_NAME = { wood: "Wood", stone: "Stone", clay: "Clay", ore: "Ore", glass: "Glass", papyrus: "Papyrus", loom: "Loom" };
 
 // ---------------------------------------------------------------- module state
 const ui = {
@@ -238,25 +247,52 @@ function effectIcon(e) {
 }
 
 // ---------------------------------------------------------------- cards
+// Our own card face (not the publisher's layout): the type colour is the
+// frame and header, with a per-type woven motif; the name sits in the header,
+// the cost on a tag just under it (always the same spot), the effect as one
+// big icon group on a parchment plaque with a short caption, and the chain
+// symbols on the footer: "free with" on the left, "unlocks" on the right.
 function cardInfo(ctx, id) {
-  return ctx.cards[id] || { name: id, color: "grey", tip: id, age: 1, effects: [], cost_data: {}, chain_in: [], chain_out: [] };
+  return ctx.cards[id] || { name: id, color: "grey", tip: id, age: 1, effects: [], cost_data: {},
+    chain_in: [], chain_out: [], label: "", text: [], kind: "" };
 }
 
-export function renderCard(id, ctx, { size = "city", cls = "", tag = "", interactive = false, attrs = "" } = {}) {
+function costTag(cost) {
+  const icons = costIcons(cost);
+  return icons ? `<span class="c-cost">${icons}</span>` : `<span class="c-cost free">Free</span>`;
+}
+
+const noTitles = (html) => html.replace(/ title="[^"]*"/g, "");
+
+export function renderCard(id, ctx, opts = {}) { return noTitles(cardFace(id, ctx, opts)); }
+
+function cardFace(id, ctx, { size = "city", cls = "", tag = "", interactive = false, attrs = "" } = {}) {
   const c = cardInfo(ctx, id);
-  const cost = costIcons(c.cost_data);
   const chainIn = (c.chain_in || []).map((s) => chainTok(s, "in")).join("");
   const chainOut = (c.chain_out || []).map((s) => chainTok(s, "out")).join("");
   const nEff = (c.effects || []).length;
-  return `<div class="card k-${c.color} sz-${size}${interactive ? " is-interactive" : ""} ${cls}" data-card="${esc(id)}"
-      title="${esc(c.tip)}"${interactive ? ` tabindex="0" role="button" data-action-card="${esc(id)}"` : ""} ${attrs}>
-    <div class="c-name${c.name.length > 13 ? " long" : ""}"><span>${esc(c.name)}</span></div>
-    ${cost ? `<div class="c-cost">${cost}</div>` : ""}
-    <div class="c-eff n${Math.min(nEff, 3)}">${effectIcons(c.effects || [])}</div>
-    ${chainIn || chainOut ? `<div class="c-chain"><span>${chainIn}</span><span>${chainOut}</span></div>` : ""}
-    <span class="c-age">${ROMAN[(c.age || 1) - 1]}</span>
+  const nm = c.name.length;
+  return `<div class="card k-${c.color} sz-${size}${interactive ? " is-interactive" : ""} ${cls}" data-card="${esc(id)}" data-tip-card="${esc(id)}"
+      ${interactive ? `tabindex="0" role="button" data-action-card="${esc(id)}" aria-label="${esc(`${c.name}: ${c.label}`)}"` : `aria-label="${esc(`${c.name}: ${c.label}`)}"`} ${attrs}>
+    <div class="c-head${nm > 15 ? " xlong" : nm > 11 ? " long" : ""}"><span class="c-name">${esc(c.name)}</span><span class="c-age">${ROMAN[(c.age || 1) - 1]}</span></div>
+    ${costTag(c.cost_data)}
+    <div class="c-plaque">
+      <div class="c-eff n${Math.min(nEff, 3)}">${effectIcons(c.effects || [])}</div>
+      <div class="c-label">${esc(c.label)}</div>
+    </div>
+    ${chainIn || chainOut ? `<div class="c-foot"><span class="c-in">${chainIn}</span><span class="c-out">${chainOut}</span></div>` : ""}
     ${tag ? `<span class="c-tag">${esc(tag)}</span>` : ""}
   </div>`;
+}
+
+// A built card in a city: a compact colour strip with its effect icon and name.
+export function renderChip(id, ctx, { cls = "", attrs = "" } = {}) {
+  const c = cardInfo(ctx, id);
+  return noTitles(`<div class="chip k-${c.color} ${cls}" data-card="${esc(id)}" data-tip-card="${esc(id)}" tabindex="0"
+      aria-label="${esc(`${c.name}: ${c.label}`)}" ${attrs}>
+    <span class="chip-eff">${effectIcons(c.effects || [])}</span>
+    <span class="chip-name${c.name.length > 13 ? " long" : ""}">${esc(c.name)}</span>
+  </div>`);
 }
 
 export function renderBack(age, { cls = "", attrs = "" } = {}) {
@@ -265,8 +301,146 @@ export function renderBack(age, { cls = "", attrs = "" } = {}) {
 
 export function renderTab(id, ctx, { cls = "", tag = "" } = {}) {
   const c = cardInfo(ctx, id);
-  return `<div class="tab k-${c.color} ${cls}" data-card="${esc(id)}" title="${esc(c.tip)}">
+  return `<div class="tab k-${c.color} ${cls}" data-card="${esc(id)}" data-tip-card="${esc(id)}">
     <span class="tab-name">${esc(c.name)}</span>${tag ? `<span class="tab-tag">${esc(tag)}</span>` : ""}</div>`;
+}
+
+// ---------------------------------------------------------------- tooltip
+// One styled tooltip for every card face, city strip, hand tab and wonder
+// stage ([data-tip-card] / [data-tip-stage="seat,i"]): the card drawn large
+// beside its rules in plain English. Mouse: hover. Keyboard: focus. Touch:
+// tap (a second tap elsewhere closes it). Lives in <body>, outside the zoomed
+// table, so it is always full size.
+const tip = { el: null, target: null, ctx: null, timer: null };
+
+function chainLines(c) {
+  const out = [];
+  for (const [sym, names] of Object.entries(c.chain_from || {})) {
+    if (names.length) out.push(`<p class="tip-chain">${chainTok(sym, "in")}<span>Free to build if you already have <b>${names.map(esc).join("</b> or <b>")}</b>.</span></p>`);
+  }
+  for (const [sym, names] of Object.entries(c.chain_to || {})) {
+    if (names.length) out.push(`<p class="tip-chain">${chainTok(sym, "out")}<span>Later lets you build <b>${names.map(esc).join("</b> and <b>")}</b> for free.</span></p>`);
+  }
+  return out.join("");
+}
+
+export function cardTipHtml(id, ctx) {
+  const c = cardInfo(ctx, id);
+  return `<div class="tip-face">${renderCard(id, ctx, { size: "tip" })}</div>
+    <div class="tip-body">
+      <h4>${esc(c.name)}</h4>
+      <p class="tip-kind k-${c.color}"><span class="tip-swatch"></span>Age ${ROMAN[(c.age || 1) - 1]} · ${esc(c.kind || c.color)} card (${esc(c.color)})</p>
+      <p class="tip-cost">${esc(c.cost_text || c.cost)}</p>
+      ${(c.text || []).map((t) => `<p>${esc(t)}</p>`).join("")}
+      ${chainLines(c)}
+    </div>`;
+}
+
+export function stageTipHtml(seat, i, built) {
+  const st = seat.stages[i];
+  return `<div class="tip-body wide">
+      <h4>${esc(seat.wonder)} <small>${seat.side === "day" ? "day" : "night"} side · stage ${ROMAN[i]} of ${seat.stages.length}</small></h4>
+      ${built === null ? "" : `<p class="tip-kind"><b>${built ? "Built" : "Not built yet"}</b></p>`}
+      <p class="tip-cost">${esc(st.cost_text || st.cost)} Pay it and tuck any card from your hand under the board.</p>
+      ${(st.text || []).map((t) => `<p>${esc(t)}</p>`).join("")}
+    </div>`;
+}
+
+function tipContent(t, ctx) {
+  if (t.dataset.tipCard) return cardTipHtml(t.dataset.tipCard, ctx);
+  if (t.dataset.tipStage && ctx.seats) {
+    const [seat, i] = t.dataset.tipStage.split(",").map(Number);
+    return stageTipHtml(ctx.seats[seat], i, t.classList.contains("built"));
+  }
+  if (t.dataset.tipStageRef && ctx.stageRef) {
+    const ref = ctx.stageRef(t.dataset.tipStageRef);
+    return ref ? stageTipHtml(ref.seat, ref.i, null) : "";
+  }
+  return "";
+}
+
+function placeTip(t) {
+  const el = tip.el;
+  const r = t.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth;
+  const vh = document.documentElement.clientHeight;
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  const gap = 10;
+  let x;
+  let y = r.top + r.height / 2 - h / 2;
+  if (r.right + gap + w <= vw - 6) x = r.right + gap;            // right of it
+  else if (r.left - gap - w >= 6) x = r.left - gap - w;          // left of it
+  else {                                                          // above / below
+    x = Math.max(6, Math.min(vw - w - 6, r.left + r.width / 2 - w / 2));
+    y = r.top - gap - h >= 6 ? r.top - gap - h : r.bottom + gap;
+  }
+  y = Math.max(6, Math.min(vh - h - 6, y));
+  el.style.left = `${Math.round(x)}px`;
+  el.style.top = `${Math.round(y)}px`;
+}
+
+function showTip(t, ctx) {
+  if (!ctx) return;
+  const html = tipContent(t, ctx);
+  if (!html) return;
+  if (!tip.el) {
+    tip.el = document.createElement("div");
+    tip.el.className = "sw-tip";
+    tip.el.setAttribute("role", "tooltip");
+    tip.el.id = "sw-tip";
+    document.body.appendChild(tip.el);
+  }
+  tip.target = t;
+  tip.el.innerHTML = html;
+  tip.el.hidden = false;
+  tip.el.classList.toggle("is-stage", !t.dataset.tipCard);
+  t.setAttribute("aria-describedby", "sw-tip");
+  placeTip(t);
+}
+
+export function hideTip() {
+  clearTimeout(tip.timer);
+  if (tip.target) tip.target.removeAttribute("aria-describedby");
+  tip.target = null;
+  if (tip.el) tip.el.hidden = true;
+}
+
+const TIP_SEL = "[data-tip-card], [data-tip-stage], [data-tip-stage-ref]";
+
+// Wire tooltips for everything under `root`; getCtx() returns the card
+// catalog / seats in use.
+export function attachTips(root, getCtx) {
+  if (root.dataset.tips) return;
+  root.dataset.tips = "1";
+  let touch = false;
+  root.addEventListener("pointerdown", (e) => { touch = e.pointerType !== "mouse"; }, true);
+  root.addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const t = e.target.closest(TIP_SEL);
+    if (!t || t === tip.target) return;
+    clearTimeout(tip.timer);
+    tip.timer = setTimeout(() => showTip(t, getCtx()), tip.target ? 0 : 140);
+  });
+  root.addEventListener("pointerout", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const t = e.target.closest(TIP_SEL);
+    if (t && !t.contains(e.relatedTarget)) hideTip();
+  });
+  root.addEventListener("focusin", (e) => {
+    const t = e.target.closest?.(TIP_SEL);
+    if (t && !touch) showTip(t, getCtx());
+  });
+  root.addEventListener("focusout", () => { if (!touch) hideTip(); });
+  root.addEventListener("click", (e) => {
+    if (!touch) return;
+    const t = e.target.closest(TIP_SEL);
+    if (t && t !== tip.target) showTip(t, getCtx());
+    else hideTip();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideTip(); });
+  window.addEventListener("scroll", hideTip, true);
+  window.addEventListener("resize", hideTip);
 }
 
 // ---------------------------------------------------------------- wonder board
@@ -280,16 +454,24 @@ const SILHOUETTES = {
   rhodes: `<path d="M180 100v-8h44v8zM276 100v-8h44v8zM205 92l18-34h10l2-20h-6l4-12h14l4 12h-6l2 20h10l18 34h-10l-14-26h-22l-14 26z"/><path d="M255 30l12-18h4l-12 20z"/><circle cx="246" cy="20" r="7"/><path d="M268 10c4-4 8-4 10-8 2 6-2 10-8 10z" opacity=".7"/>`,
 };
 
-function stageSlot(st, i, built, tuckedAge, widthPct, isNext) {
-  const eff = effectIcons(st.effects || []);
-  return `<div class="stage${built ? " built" : ""}${isNext ? " next" : ""}" data-stage="${i}" style="width:${widthPct}%"
-      title="Stage ${ROMAN[i]}: costs ${esc(st.cost)} — ${esc(st.effect)}${built ? " (built)" : ""}">
-    ${built ? renderBack(tuckedAge, { cls: "tucked" }) : ""}
+// One stage slot: numeral, cost, reward icons + words, built state.
+export function stagePlate(st, i, { built = false, isNext = false, tuckedAge = null, attrs = "" } = {}) {
+  const state = built ? "Built" : isNext ? "Building now" : "Not built";
+  const wide = (st.effects || []).some((e) => (e.resources || []).length >= 3 || e.type === "science_choice");
+  return noTitles(`<div class="stage${built ? " built" : ""}${isNext ? " next" : ""}${wide ? " wide-eff" : ""}" data-stage="${i}" ${attrs}
+      aria-label="Stage ${ROMAN[i]}, ${esc(state)}: costs ${esc(st.cost)}; ${esc(st.label)}">
+    ${built && tuckedAge ? renderBack(tuckedAge, { cls: "tucked" }) : ""}
     <div class="stage-plate">
-      <span class="stage-cost">${costIcons(st.cost_data) || ""}</span>
-      <span class="stage-eff">${eff}</span>
+      <span class="stage-n">${ROMAN[i]}</span>
+      <span class="stage-cost">${costIcons(st.cost_data) || "<small>free</small>"}</span>
+      <span class="stage-rew"><span class="stage-eff">${effectIcons(st.effects || [])}</span><span class="stage-label">${esc(st.label)}</span></span>
+      ${built ? `<span class="stage-done">${icon("check")}</span>` : ""}
     </div>
-  </div>`;
+  </div>`);
+}
+
+function stageSlot(st, i, built, tuckedAge, seatIdx, isNext) {
+  return stagePlate(st, i, { built, isNext, tuckedAge, attrs: `data-tip-stage="${seatIdx},${i}" tabindex="0"` });
 }
 
 function militaryTokens(list) {
@@ -303,24 +485,23 @@ function scienceTally(sci) {
   return parts.join("");
 }
 
-export function renderBoard(seat, pl, view, ctx, { role = "me", rank = null } = {}) {
+export function renderBoard(seat, pl, view, ctx, { role = "me", rank = null, seatIdx = 0 } = {}) {
   const wid = seat.wonder_id || seat.wonder.toLowerCase();
-  const n = seat.stages.length;
-  const w = 100 / n;
   const nextStage = pl.next && pl.next.card_kind === "wonder" ? pl.stages_built : -1;
   const stages = seat.stages.map((st, i) => {
     const tucked = pl.wonder_cards?.[i];
     const age = pl.wonder_ages?.[i] ?? (tucked ? cardInfo(ctx, tucked).age : view.age);
-    return stageSlot(st, i, i < pl.stages_built, age, w, i === nextStage && (role === "me" || ui.showHands));
+    return stageSlot(st, i, i < pl.stages_built, age, seatIdx, i === nextStage && (role === "me" || ui.showHands));
   }).join("");
   const delta = pl.coins_delta || 0;
-  return `<div class="wboard w-${esc(wid)} side-${seat.side}">
+  const day = seat.side === "day";
+  return `<div class="wboard w-${esc(wid)} side-${seat.side} n${seat.stages.length}">
     <svg class="wb-sil" viewBox="0 0 400 100" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">${SILHOUETTES[wid] || ""}</svg>
     <div class="wb-head">
-      <span class="seatpill">${esc(seat.label)}<span class="bot">${esc(seat.bot)}</span></span>
-      <span class="wb-res" title="Starting resource: ${esc(seat.resource)}">${icon(seat.resource)}</span>
-      <span class="wb-name">${esc(seat.wonder)}</span>
-      <span class="wb-side" title="${seat.side === "day" ? "Day" : "Night"} side">${icon(seat.side === "day" ? "sun" : "moon")}</span>
+      <span class="seatpill" title="${esc(`${seat.label} ${seat.bot}`)}">${esc(seat.label)}<span class="bot">${esc(seat.bot)}</span></span>
+      <span class="wb-name${seat.wonder.length > 9 ? " long" : ""}">${esc(seat.wonder)}</span>
+      <span class="wb-side">${icon(day ? "sun" : "moon")}${day ? "Day" : "Night"}</span>
+      <span class="wb-res" title="Starting resource: produces 1 ${esc(seat.resource)} every turn">${icon(seat.resource)}${esc(RES_NAME[seat.resource] || seat.resource)}</span>
     </div>
     <div class="wb-stats">
       <span class="stat" title="Coins">${coin(pl.coins, `purse${ui.pulse && delta > 0 ? " up" : ui.pulse && delta < 0 ? " down" : ""}`)}${
@@ -334,16 +515,44 @@ export function renderBoard(seat, pl, view, ctx, { role = "me", rank = null } = 
   </div>`;
 }
 
+// A wonder side on its own (rules page): head and stage slots, no player state.
+export function renderWonderSide(wid, sideName, side, { tipRef = "" } = {}) {
+  const day = sideName === "day";
+  const stages = side.stages.map((st, i) => stagePlate(st, i, {
+    attrs: tipRef ? `data-tip-stage-ref="${esc(tipRef)},${i}" tabindex="0"` : "" })).join("");
+  return `<div class="wboard ref w-${esc(wid)} side-${sideName} n${side.stages.length}">
+    <svg class="wb-sil" viewBox="0 0 400 100" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">${SILHOUETTES[wid] || ""}</svg>
+    <div class="wb-head">
+      <span class="wb-name">${esc(side.name)}</span>
+      <span class="wb-side">${icon(day ? "sun" : "moon")}${day ? "Day" : "Night"}</span>
+      <span class="wb-res" title="Starting resource: produces 1 ${esc(side.resource)} every turn">${icon(side.resource)}${esc(RES_NAME[side.resource] || side.resource)}</span>
+    </div>
+    <div class="wb-stages">${stages}</div>
+  </div>`;
+}
+
+export const chainToken = (sym, kind) => chainTok(sym, kind);
+
 // ---------------------------------------------------------------- city
-function columnsHtml(pl, ctx, cw, maxH) {
-  const ch = Math.round(cw * 1.45);
-  const strip = Math.round(cw * 0.14 * 1.75);
-  return COLUMNS.map((colors) => {
-    const ids = colors.flatMap((c) => pl.city[c] || []);
-    const k = ids.length;
-    const step = k > 1 ? Math.max(6, Math.min(strip, (maxH - ch) / (k - 1))) : strip;
-    return `<div class="col" style="--step:${step}px">${ids.map((id) => renderCard(id, ctx, { size: "city" })).join("")}</div>`;
+// Built cards as strips in colour order (brown, grey, blue, yellow, red,
+// green, purple), filling columns top to bottom, bottom-aligned on the board.
+// Neighbours use two wide columns until they run out of rows, then three.
+const CITY_ORDER = ["brown", "grey", "blue", "yellow", "red", "green", "purple"];
+function cityGrid(pl, ctx, maxH, role) {
+  const ids = CITY_ORDER.flatMap((c) => pl.city[c] || []);
+  if (!ids.length) return `<div class="cgrid empty"><span>No buildings yet</span></div>`;
+  const cols = role === "me" || ids.length > 14 ? 3 : 2;
+  const rows = Math.max(1, Math.ceil(ids.length / cols));
+  const h = Math.min(25, Math.floor((maxH - (rows - 1) * 2) / rows));
+  // a gap marks where one colour ends and the next begins within a column
+  let prev = null;
+  const chips = ids.map((id) => {
+    const col = cardInfo(ctx, id).color;
+    const first = prev !== null && col !== prev;
+    prev = col;
+    return renderChip(id, ctx, { cls: first ? "newk" : "" });
   }).join("");
+  return `<div class="cgrid c${cols}" style="--rows:${rows};--cols:${cols};--ch:${h}px">${chips}</div>`;
 }
 
 function badgeHtml(p, pl, view, ctx) {
@@ -445,13 +654,12 @@ export function renderCity(p, view, ctx, { role = "me", rank = null } = {}) {
   const pl = view.players[p];
   const seat = ctx.seats[p];
   const acting = view.decision.players.includes(p) && view.decision.kind !== "done";
-  const cw = role === "me" ? CARD_SIZE.city : CARD_SIZE.nb;
-  const maxH = role === "me" ? 196 : 192;
+  const maxH = role === "me" ? 186 : 180;
   const waiting = view.decision.kind !== "pick" && view.decision.kind !== "done" && !acting;
-  return `<section class="city role-${role}${acting ? " acting" : ""}${waiting ? " waiting" : ""}" data-seat="${p}" style="--cw:${cw}px">
+  return `<section class="city role-${role}${acting ? " acting" : ""}${waiting ? " waiting" : ""}" data-seat="${p}">
     <header class="plate">${role !== "me" ? handStrip(p, pl, view, ctx) : ""}</header>
-    <div class="cols">${columnsHtml(pl, ctx, cw, maxH)}</div>
-    ${renderBoard(seat, pl, view, ctx, { role, rank })}
+    <div class="cols">${cityGrid(pl, ctx, maxH, role)}</div>
+    ${renderBoard(seat, pl, view, ctx, { role, rank, seatIdx: p })}
     <div class="aside">${badgeHtml(p, pl, view, ctx)}${pendingTray(p, pl, view, ctx, role)}</div>
   </section>`;
 }
@@ -468,7 +676,7 @@ export function renderHand(p, view, ctx, { interactive = false } = {}) {
     const sel = interactive && ui.selected === id;
     const cant = interactive && pl.blocked?.[id]?.build ? " cant" : "";
     const a = (i - (k - 1) / 2);
-    const style = `--rot:${(a * 3.2).toFixed(2)}deg;--dy:${(a * a * 2.2).toFixed(1)}px`;
+    const style = `--rot:${(a * 3.2).toFixed(2)}deg;--dy:${(a * a * 1.2).toFixed(1)}px`;
     return renderCard(id, ctx, {
       size: "hand", interactive: interactive || ui.mode !== "play",
       cls: `${hit ? "chosen" : ""}${sel ? " selected" : ""}${mark && !hit ? " dim" : ""}${cant}`,
@@ -617,7 +825,7 @@ function discardPopover(view, ctx) {
   return `<div class="pop" role="dialog" aria-label="Discard pile">
     <header><span>Discard pile · ${view.discard.length}</span><button class="pop-x" data-discard aria-label="Close">×</button></header>
     <div class="pop-cards" style="--cw:${CARD_SIZE.pop}px">${view.discard.map((id) =>
-      renderCard(id, ctx, { size: "mini", cls: opts.size && !opts.has(id) ? "dim" : "" })).join("")}</div>
+      renderCard(id, ctx, { size: "pop", cls: opts.size && !opts.has(id) ? "dim" : "" })).join("")}</div>
   </div>`;
 }
 
@@ -674,7 +882,7 @@ export function renderTable(view, ctx, { interactive = false } = {}) {
 }
 
 // ---------------------------------------------------------------- mounting
-function ensureSprite() {
+export function ensureSprite() {
   if (!document.getElementById("sw-sprite")) {
     const d = document.createElement("div");
     d.id = "sw-sprite";
@@ -691,6 +899,7 @@ function mount(container) {
   vp.addEventListener("click", onClick);
   vp.addEventListener("change", onChange);
   vp.addEventListener("keydown", onKey);
+  attachTips(vp, () => ui.ctx);
   if (ui.ro) ui.ro.disconnect();
   ui.ro = new ResizeObserver(fit);
   ui.ro.observe(container);
@@ -721,6 +930,7 @@ function rerender() {
 }
 
 function draw(view, ctx, animate) {
+  hideTip();
   const table = ui.container.querySelector(".sw-table");
   const before = animate ? captureSources(view) : null;
   ui.pulse = !!animate;
@@ -804,7 +1014,7 @@ function fly(sources, view, ctx) {
     let dest = null;
     const city = table.querySelector(`[data-seat="${p}"]`);
     if (m.dst === "city") {
-      const all = city?.querySelectorAll(`.col [data-card="${m.card}"]`);
+      const all = city?.querySelectorAll(`.cgrid [data-card="${m.card}"]`);
       dest = all?.[all.length - 1];
     } else if (m.dst === "wonder") {
       dest = city?.querySelector(`.stage[data-stage="${m.stage}"] .tucked`) || city?.querySelector(`.stage[data-stage="${m.stage}"]`);
@@ -816,7 +1026,7 @@ function fly(sources, view, ctx) {
     const ghost = document.createElement("div");
     ghost.className = "ghost";
     ghost.style.cssText = `left:${to.x}px;top:${to.y}px;width:${to.w}px;height:${to.h}px;--cw:${to.w}px`;
-    ghost.innerHTML = m.dst === "city" ? renderCard(m.card, ctx, { size: "fly" }) : renderBack(m.age ?? cardInfo(ctx, m.card).age);
+    ghost.innerHTML = m.dst === "city" ? renderChip(m.card, ctx) : renderBack(m.age ?? cardInfo(ctx, m.card).age);
     layer.appendChild(ghost);
     dest.style.visibility = "hidden";
     const dx = from.x - to.x;

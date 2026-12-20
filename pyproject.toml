@@ -19,7 +19,7 @@ include = ["tabletop_rl*"]
 
 [tool.setuptools.package-data]
 "tabletop_rl.games.seven_wonders.engine" = ["data/*.json"]
-"tabletop_rl.ui" = ["static/*.html", "static/*.js", "static/*.css", "static/games/*.js", "static/games/*.css"]
+"tabletop_rl.ui" = ["static/*.html", "static/*.js", "static/*.css", "static/games/*.js", "static/games/*.css", "static/games/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
