@@ -15,18 +15,18 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from tablerl.games.seven_wonders.bots import make_bot  # noqa: E402
-from tablerl.games.seven_wonders.engine.log import load, replay, save  # noqa: E402
-from tablerl.games.seven_wonders.engine.scoring import CATEGORIES  # noqa: E402
-from tablerl.games.seven_wonders import PLUGIN  # noqa: E402
-from tablerl.games.seven_wonders.sim import run_game  # noqa: E402
-from tablerl.ui.app import create_app  # noqa: E402
+from tabletop_rl.games.seven_wonders.bots import make_bot  # noqa: E402
+from tabletop_rl.games.seven_wonders.engine.log import load, replay, save  # noqa: E402
+from tabletop_rl.games.seven_wonders.engine.scoring import CATEGORIES  # noqa: E402
+from tabletop_rl.games.seven_wonders import PLUGIN  # noqa: E402
+from tabletop_rl.games.seven_wonders.sim import run_game  # noqa: E402
+from tabletop_rl.ui.app import create_app  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "logs"
 SAMPLE = "samples/greedy-random-random_seed1.json"
 ANNOTATED = "samples/annotated-greedy_seed7.json"
-UI_DIR = ROOT / "tablerl" / "ui"
+UI_DIR = ROOT / "tabletop_rl" / "ui"
 
 
 @pytest.fixture(scope="module")
@@ -147,14 +147,14 @@ def test_events_describe_powers(tmp_path):
 # Game-agnostic boundary
 # --------------------------------------------------------------------------- #
 # the generic shell must not import any game (or the native 7W core); games
-# plug in through tablerl.games discovery at runtime
-FORBIDDEN = ("tablerl.games", "wonders_core")
+# plug in through tabletop_rl.games discovery at runtime
+FORBIDDEN = ("tabletop_rl.games", "wonders_core")
 
 
 def _imports(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     out = []
-    pkg = "tablerl.ui"
+    pkg = "tabletop_rl.ui"
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             out += [a.name for a in node.names]
@@ -181,7 +181,7 @@ def test_shell_does_not_import_games():
         text = f.read_text(encoding="utf-8")
         assert "seven_wonders" not in text and "7 Wonders" not in text, f.name
     # and at runtime: importing the shell loads no game code
-    code = ("import sys, tablerl.ui, tablerl.ui.app, tablerl.ui.plugins, tablerl.ui.__main__; "
+    code = ("import sys, tabletop_rl.ui, tabletop_rl.ui.app, tabletop_rl.ui.plugins, tabletop_rl.ui.__main__; "
             f"bad = [m for m in sys.modules if m.startswith({FORBIDDEN!r})]; "
             "assert not bad, bad")
     subprocess.run([sys.executable, "-c", code], check=True, cwd=ROOT)

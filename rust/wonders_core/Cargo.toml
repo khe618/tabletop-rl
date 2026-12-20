@@ -2,7 +2,7 @@
 name = "wonders_core"
 version = "0.1.0"
 edition = "2021"
-description = "Rust port of the 7 Wonders rules engine (tablerl/games/seven_wonders/engine), exposed to Python via PyO3"
+description = "Rust port of the 7 Wonders rules engine (tabletop_rl/games/seven_wonders/engine), exposed to Python via PyO3"
 publish = false
 
 [lib]

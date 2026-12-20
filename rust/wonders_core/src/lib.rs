@@ -1,6 +1,6 @@
 //! `wonders_core`: the 7 Wonders rules engine in Rust, exposed to Python.
 //!
-//! The Python engine (`tablerl/games/seven_wonders/engine`) is the reference; this crate is a
+//! The Python engine (`tabletop_rl/games/seven_wonders/engine`) is the reference; this crate is a
 //! second implementation for fast simulation, checked against it by
 //! differential tests (`tests/test_rust_engine.py`). Actions use the same flat
 //! encoding as Python (`action_index`): card actions `kind * N_NAMES + name`,
@@ -428,7 +428,7 @@ fn simulate_random(py: Python<'_>, n_games: usize, seed: u64, n_players: usize) 
 
 /// Play one Rust-dealt game per seed with scripted bots (`bots[seat]`),
 /// entirely in Rust. Seat `p`'s bot draws from an RNG seeded with
-/// `seed * 1_000_003 + 7919 * p + 1` (as `tablerl.games.seven_wonders.sim.run_game`). Returns
+/// `seed * 1_000_003 + 7919 * p + 1` (as `tabletop_rl.games.seven_wonders.sim.run_game`). Returns
 /// (scores int32 (games, n, 8): the categories then total, ranks int64
 /// (games, n): 1 = first, ties share, decisions int64 (games,)).
 #[pyfunction]

@@ -1,6 +1,6 @@
 //! Observation encoder, card tracking and rewards: a port of
-//! `tablerl/games/seven_wonders/env.py` (`SevenWondersEnv.observe`, `_track`,
-//! `rewards`) and `tablerl/rl/env.py` (`placement_rewards`, `margin_rewards`).
+//! `tabletop_rl/games/seven_wonders/env.py` (`SevenWondersEnv.observe`, `_track`,
+//! `rewards`) and `tabletop_rl/rl/env.py` (`placement_rewards`, `margin_rewards`).
 //!
 //! The vector layout is Python's `OBS_LAYOUT` (1227 floats for the current
 //! card data); `Layout` derives it from the data the same way. Every float is

@@ -6,8 +6,8 @@ from collections import Counter
 import numpy as np
 import pytest
 
-from tablerl.games.seven_wonders.engine import cards as C
-from tablerl.games.seven_wonders.engine.cards import CardDataError
+from tabletop_rl.games.seven_wonders.engine import cards as C
+from tabletop_rl.games.seven_wonders.engine.cards import CardDataError
 
 
 def raw_cards():

@@ -1,0 +1,118 @@
+"""Game-plugin registry for the generic replay viewer.
+
+The viewer never imports a game. A game plugs in by providing an object with
+this interface (see ``GamePlugin``) as ``PLUGIN`` in a subpackage of
+``tabletop_rl.games``; ``discover()`` finds them.
+
+View contract (what the generic frontend reads from each view; everything
+else in a view is for the game's own renderer):
+
+- ``title``: str, a one-line label of the decision point;
+- ``marker``: optional str; views that carry one become "jump to" buttons
+  (e.g. "Age II");
+- ``events``: list[str], what happened in the step that led to this view.
+
+Annotation contract (``annotations(log)``): ``{view_index: [row, ...]}`` with
+``row = {"player": str, "moves": [{"label": str, "p": float, "chosen": bool}],
+"value": float (optional)}`` -- one row per player that annotated the
+decision taken at that view.
+
+Play contract (optional; a plugin with ``play_view`` can be played, see
+``play.py``). The game's ``GameEnv`` (``tabletop_rl.rl.env.make_env(plugin.name)``)
+runs the game; the plugin only renders it:
+
+- ``play_snapshot(env)``: an opaque snapshot taken before each step (passed
+  back as ``prev``);
+- ``play_context(env, names)``: the renderer's static context (as
+  ``context(log)``), ``names`` = one label per seat;
+- ``play_view(env, seat, prev, step)``: the view of seat ``seat`` -- the
+  same contract as a replay view, but containing ONLY what that seat may
+  know (no other seat's private cards or choices), plus whatever the
+  renderer needs to offer the seat its legal moves as action indices;
+- ``play_events(prev, env, seat)``: list[str], what ``seat`` saw happen in
+  the step ``prev -> env`` (``prev`` None: the start of the game).
+
+The renderer module exports ``renderPlay(container, view, context, {seat,
+onAct, locked})``; ``onAct(action_index)`` sends a move.
+
+Final contract (``final(log)``): ``{"players": [str], "rows": [{"label": str,
+"values": [number per player], "total": bool (optional)}], "placing": [seat
+indices best-first]}``.
+"""
+
+from __future__ import annotations
+
+import importlib
+import pkgutil
+from pathlib import Path
+from typing import Any, Protocol, runtime_checkable
+
+GAMES_PACKAGE = "tabletop_rl.games"
+
+
+@runtime_checkable
+class GamePlugin(Protocol):
+    name: str          # stable id, e.g. "chess"; logs may carry it as "game"
+    title: str         # human name
+    renderer: str      # ES module path under ui/static, exporting render(container, view, context)
+    stylesheet: str | None
+
+    def matches(self, raw: dict) -> bool:
+        """Whether a parsed log file (raw JSON) belongs to this game."""
+
+    def load_log(self, path: str | Path) -> Any:
+        """Load a log file into the plugin's own (opaque) log object."""
+
+    def meta(self, log: Any) -> dict:
+        """Listing info: title, seed, players [str], winner str|None, decisions, annotated."""
+
+    def views(self, log: Any) -> list[dict]:
+        """One render-ready JSON view per decision point (initial state first)."""
+
+    def final(self, log: Any) -> dict:
+        """Final score table (see module docstring)."""
+
+    def annotations(self, log: Any) -> dict[int, list[dict]]:
+        """Per-view move probabilities / value estimates (see module docstring)."""
+
+    def context(self, log: Any) -> dict:
+        """Static per-log data for the renderer (passed as its third argument)."""
+
+
+def discover(package: str = GAMES_PACKAGE) -> list[GamePlugin]:
+    """Every ``PLUGIN`` found in the subpackages of ``package``."""
+    try:
+        pkg = importlib.import_module(package)
+    except ImportError:
+        return []
+    found = []
+    for mod in pkgutil.iter_modules(pkg.__path__, prefix=package + "."):
+        if not mod.ispkg:
+            continue
+        m = importlib.import_module(mod.name)
+        plugin = getattr(m, "PLUGIN", None)
+        if plugin is not None:
+            found.append(plugin)
+    return found
+
+
+class Registry:
+    def __init__(self, plugins: list[GamePlugin]):
+        self.plugins = list(plugins)
+        self.by_name = {p.name: p for p in self.plugins}
+
+    def for_raw(self, raw: Any) -> GamePlugin | None:
+        """The plugin that owns a parsed log (by its ``game`` field, else by
+        asking each plugin)."""
+        if not isinstance(raw, dict):
+            return None
+        game = raw.get("game")
+        if isinstance(game, str) and game in self.by_name:
+            return self.by_name[game]
+        for p in self.plugins:
+            try:
+                if p.matches(raw):
+                    return p
+            except Exception:  # noqa: BLE001 - a broken plugin must not break listing
+                continue
+        return None

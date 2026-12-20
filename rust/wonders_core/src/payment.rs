@@ -1,5 +1,5 @@
 //! Payment options: every distinct (coins to left, coins to right) split that
-//! legally pays a resource cost. Same semantics as `tablerl/games/seven_wonders/engine/payment.py`
+//! legally pays a resource cost. Same semantics as `tabletop_rl/games/seven_wonders/engine/payment.py`
 //! (`_canon` + `_options`):
 //!
 //! * own production is used as fully as possible; when own "one of" producers

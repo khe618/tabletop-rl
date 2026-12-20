@@ -1,9 +1,9 @@
 """Payment / legality scenarios. Seat 0's left neighbour is seat 1, right is seat 2."""
 
-from tablerl.games.seven_wonders.engine.cards import Cost
-from tablerl.games.seven_wonders.engine.game import Action, legal_actions, step
-from tablerl.games.seven_wonders.engine.payment import Payment, build_cost, cheapest_payment, stage_cost
-from tablerl.games.seven_wonders.engine.state import CARDS
+from tabletop_rl.games.seven_wonders.engine.cards import Cost
+from tabletop_rl.games.seven_wonders.engine.game import Action, legal_actions, step
+from tabletop_rl.games.seven_wonders.engine.payment import Payment, build_cost, cheapest_payment, stage_cost
+from tabletop_rl.games.seven_wonders.engine.state import CARDS
 
 from helpers import scenario
 
@@ -141,7 +141,7 @@ def test_solver_prefers_own_flex_and_finds_global_optimum():
 # ------------------------------------------------------- brute-force cross-check
 def _brute(s, p, cost):
     """Exhaustive reference: assign every needed unit to a distinct symbol."""
-    from tablerl.games.seven_wonders.engine.cards import RESOURCES
+    from tabletop_rl.games.seven_wonders.engine.cards import RESOURCES
     me, L, R = s.info(p), s.info(s.left(p)), s.info(s.right(p))
     src = []  # (owner, options, price per resource index)
     def price(pr, i):
@@ -184,7 +184,7 @@ def _brute(s, p, cost):
 
 def test_solver_matches_brute_force_on_random_game_states():
     import random as _r
-    from tablerl.games.seven_wonders.engine.cards import load_cards, load_wonders
+    from tabletop_rl.games.seven_wonders.engine.cards import load_cards, load_wonders
     from helpers import random_play
     costs = [c.cost for c in load_cards()] + [st.cost for w in load_wonders()
                                               for side in (w.day, w.night) for st in side.stages]

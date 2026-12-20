@@ -1,5 +1,5 @@
 """Game-agnostic GameEnv interface: the 7 Wonders adapter, the toy game, the
-registry and the tablerl.rl import boundary."""
+registry and the tabletop_rl.rl import boundary."""
 
 from __future__ import annotations
 
@@ -14,18 +14,18 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tablerl.games.seven_wonders.engine.game import NAME_INDEX, legal_mask as engine_legal_mask
-from tablerl.games.seven_wonders.engine.log import GameLog, replay
-from tablerl.games.seven_wonders.engine.state import CARDS
-from tablerl.games.seven_wonders import PLUGIN, SevenWondersEnv
-from tablerl.games.seven_wonders.env import OBS_DIM, OBS_LAYOUT
-from tablerl.games.toy import ToyEnv
-from tablerl.rl.env import (
+from tabletop_rl.games.seven_wonders.engine.game import NAME_INDEX, legal_mask as engine_legal_mask
+from tabletop_rl.games.seven_wonders.engine.log import GameLog, replay
+from tabletop_rl.games.seven_wonders.engine.state import CARDS
+from tabletop_rl.games.seven_wonders import PLUGIN, SevenWondersEnv
+from tabletop_rl.games.seven_wonders.env import OBS_DIM, OBS_LAYOUT
+from tabletop_rl.games.toy import ToyEnv
+from tabletop_rl.rl.env import (
     GameEnv, available_envs, make_env, margin_rewards, placement_rewards, random_rollout,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-RL_DIR = ROOT / "tablerl" / "rl"
+RL_DIR = ROOT / "tabletop_rl" / "rl"
 POWERS_SETUP = dict(wonders=["halikarnassos", "babylon", "olympia"], sides=["night"] * 3)
 
 
@@ -131,7 +131,7 @@ def test_random_rollouts_finish_with_rewards_in_range():
         r = random_rollout(env, seed)
         assert env.done and r.rewards.shape == (3,)
         assert np.all(np.abs(r.rewards) <= 1.2 + 1e-6)
-        from tablerl.games.seven_wonders.engine.scoring import score
+        from tabletop_rl.games.seven_wonders.engine.scoring import score
         sc = score(env.state)
         totals = [sc[p].total for p in range(3)]
         margin = margin_rewards(totals, 0.01)
@@ -145,7 +145,7 @@ def test_random_rollouts_finish_with_rewards_in_range():
 
 
 def test_ties_are_averaged_in_env_rewards():
-    from tablerl.games.seven_wonders.engine.state import Pending
+    from tabletop_rl.games.seven_wonders.engine.state import Pending
     env = SevenWondersEnv(margin_coef=0.0)
     env.reset(0)
     s = env.state.copy()
@@ -445,13 +445,13 @@ def test_registry_finds_both_games():
 
 
 # generic RL code must not reach into any game (or the native 7W core) or the UI
-FORBIDDEN = ("tablerl.games", "wonders_core", "tablerl.ui")
+FORBIDDEN = ("tabletop_rl.games", "wonders_core", "tabletop_rl.ui")
 
 
 def _imports(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     out = []
-    pkg = "tablerl.rl"
+    pkg = "tabletop_rl.rl"
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             out += [a.name for a in node.names]
@@ -472,7 +472,7 @@ def test_rl_package_imports_no_game_code():
             assert not mod.startswith(FORBIDDEN), f"{f.name} imports {mod}"
         text = f.read_text(encoding="utf-8")
         assert "seven_wonders" not in text and "7 Wonders" not in text, f.name
-    code = ("import sys, tablerl.rl, tablerl.rl.env; "
+    code = ("import sys, tabletop_rl.rl, tabletop_rl.rl.env; "
             f"bad = [m for m in sys.modules if m.startswith({FORBIDDEN!r})]; "
             "assert not bad, bad")
     subprocess.run([sys.executable, "-c", code], check=True, cwd=ROOT)

@@ -1,0 +1,380 @@
+"""Play mode for the generic viewer: hot-seat games, each seat human or bot.
+
+Game-agnostic. A game is played through its ``GameEnv`` (``tabletop_rl.rl.env``:
+``make_env(name)``) and shown through its viewer plugin, which must offer the
+play hooks (see ``plugins.py``): ``play_snapshot``, ``play_context``,
+``play_view`` and ``play_events``.
+
+Sessions live in memory (local use). Bots act server-side as soon as they are
+pending: trained agents (``agent:<run>/<file>.npz`` under the runs directory,
+``tabletop_rl.rl.agents.PolicyAgent``, greedy) or the game's scripted bots
+(``env.scripted(name)``). A simultaneous decision resolves once every pending
+seat has chosen. When the game ends the log (the env's ``export_log``, with
+the agents' move probabilities and values as annotations, plus seat names and
+kinds) is written under ``<logs>/play/`` so replay mode lists it.
+
+Hidden information is the plugin's job: ``play_view(env, seat, ...)`` must
+return only what ``seat`` may know. This module never sends a seat anything
+else (bot annotations stay server-side until the game is over and saved).
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import random
+import re
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from tabletop_rl.rl.agents import PolicyAgent, arrays_to_params
+from tabletop_rl.rl.env import make_env
+
+AGENT_PREFIX = "agent:"
+MAX_SESSIONS = 64
+HISTORY = 40   # events kept per seat for the "what happened" list
+
+
+class PlayError(Exception):
+    """A request the session refuses (HTTP 400, or ``status`` if given)."""
+
+    def __init__(self, msg: str, status: int = 400):
+        super().__init__(msg)
+        self.status = status
+
+
+# --------------------------------------------------------------------------- #
+# Agent checkpoints
+# --------------------------------------------------------------------------- #
+def _read_shared(path: Path) -> bytes:
+    """Read a file while letting its writer replace it meanwhile.
+
+    The trainer rewrites ``latest.npz`` with ``os.replace``; on Windows that
+    fails if a reader holds the file without FILE_SHARE_DELETE (which plain
+    ``open`` does not grant), so open it with every share flag there."""
+    if os.name != "nt":
+        return path.read_bytes()
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    GENERIC_READ, SHARE_ALL, OPEN_EXISTING = 0x80000000, 0x7, 3
+    h = k32.CreateFileW(str(path), GENERIC_READ, SHARE_ALL, None, OPEN_EXISTING, 0x80, None)
+    if h in (None, wintypes.HANDLE(-1).value):
+        return path.read_bytes()
+    fd = msvcrt.open_osfhandle(h, os.O_RDONLY | os.O_BINARY)
+    with os.fdopen(fd, "rb") as fh:
+        return fh.read()
+
+
+class AgentCatalog:
+    """Checkpoints under ``runs_dir``: ``<run>/latest.npz`` and each run's
+    newest ``ckpt_*.npz``. Loaded agents are cached by (path, mtime)."""
+
+    def __init__(self, runs_dir: Path):
+        self.root = Path(runs_dir).resolve()
+        self._meta: dict[Path, tuple[float, dict]] = {}
+        self._agents: dict[Path, tuple[float, PolicyAgent, dict]] = {}
+        self._lock = threading.Lock()
+
+    def _load(self, path: Path) -> tuple[dict, dict]:
+        with np.load(io.BytesIO(_read_shared(path)), allow_pickle=False) as z:
+            meta = json.loads(str(z["meta"])) if "meta" in z.files else {}
+            return arrays_to_params(z), meta
+
+    def meta(self, path: Path) -> dict:
+        mt = path.stat().st_mtime
+        hit = self._meta.get(path)
+        if hit is None or hit[0] != mt:
+            with np.load(io.BytesIO(_read_shared(path)), allow_pickle=False) as z:
+                meta = json.loads(str(z["meta"])) if "meta" in z.files else {}
+            hit = (mt, meta)
+            self._meta[path] = hit
+        return hit[1]
+
+    def listing(self, game: str) -> list[dict]:
+        """``[{id, label, kind: "agent", iteration, run, mtime}]``, newest run first."""
+        out = []
+        if not self.root.is_dir():
+            return out
+        for run in self.root.iterdir():
+            if not run.is_dir():
+                continue
+            files = []
+            latest = run / "latest.npz"
+            if latest.is_file():
+                files.append(latest)
+            ckpts = sorted(run.glob("ckpt_*.npz"))
+            if ckpts:
+                files.append(ckpts[-1])
+            for f in files:
+                try:
+                    meta = self.meta(f)
+                except (OSError, ValueError, KeyError):
+                    continue
+                if meta.get("game") not in (None, game):
+                    continue
+                it = meta.get("iteration")
+                rel = f.relative_to(self.root).as_posix()
+                out.append({"id": AGENT_PREFIX + rel, "kind": "agent", "run": run.name,
+                            "file": f.stem, "iteration": it, "mtime": f.stat().st_mtime,
+                            "label": f"{run.name} · {f.stem}" + (f" (it {it})" if it is not None else "")})
+        # newest run first; within a run latest before the newest checkpoint
+        newest: dict[str, float] = {}
+        for e in out:
+            newest[e["run"]] = max(newest.get(e["run"], 0.0), e["mtime"])
+        out.sort(key=lambda e: (-newest[e["run"]], e["run"], e["file"] != "latest"))
+        return out
+
+    def resolve(self, rel: str) -> Path:
+        p = (self.root / rel).resolve()
+        if self.root not in p.parents or p.suffix != ".npz" or not p.is_file():
+            raise PlayError(f"no agent checkpoint {rel!r}")
+        return p
+
+    def agent(self, rel: str) -> tuple[PolicyAgent, dict, Path]:
+        path = self.resolve(rel)
+        mt = path.stat().st_mtime
+        with self._lock:
+            hit = self._agents.get(path)
+            if hit is None or hit[0] != mt:
+                params, meta = self._load(path)
+                hit = (mt, PolicyAgent(params, greedy=True, name=rel), meta)
+                self._agents[path] = hit
+        return hit[1], hit[2], path
+
+
+# --------------------------------------------------------------------------- #
+# Sessions
+# --------------------------------------------------------------------------- #
+@dataclass
+class Seat:
+    kind: str                  # "human" | "bot"
+    name: str
+    bot: str | None = None     # "agent:<rel>" or a scripted name
+    policy: Any = None         # PolicyAgent or scripted callable
+    agent: bool = False
+    rng: random.Random | None = None
+
+    def public(self) -> dict:
+        return {"kind": self.kind, "name": self.name, "bot": self.bot}
+
+
+@dataclass
+class Session:
+    id: str
+    game: str
+    plugin: Any
+    env: Any
+    seats: list[Seat]
+    seed: int
+    created: float = field(default_factory=time.time)
+    step: int = 0                                   # decisions resolved
+    chosen: dict[int, int] = field(default_factory=dict)   # this decision's picks so far
+    annotations: dict[int, dict[int, dict]] = field(default_factory=dict)
+    prev: Any = None                                # plugin snapshot before the last step
+    history: list[list[str]] = field(default_factory=list)  # per seat
+    log_path: str | None = None
+    final: dict | None = None
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+class PlayManager:
+    def __init__(self, registry, logs_dir: Path, runs_dir: Path):
+        self.registry = registry
+        self.logs_dir = Path(logs_dir)
+        self.agents = AgentCatalog(Path(runs_dir))
+        self.sessions: dict[str, Session] = {}
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------- catalog
+    def playable(self) -> list[dict]:
+        out = []
+        for p in self.registry.plugins:
+            if hasattr(p, "play_view"):
+                try:
+                    n = make_env(p.name).spec.n_players
+                except ValueError:   # a plugin without a GameEnv cannot be played
+                    continue
+                out.append({"name": p.name, "title": p.title, "n_players": n})
+        return out
+
+    def _plugin(self, game: str):
+        p = self.registry.by_name.get(game)
+        if p is None or not hasattr(p, "play_view"):
+            raise PlayError(f"game {game!r} has no play mode")
+        return p
+
+    def bots(self, game: str) -> list[dict]:
+        self._plugin(game)
+        env = make_env(game)
+        out = self.agents.listing(game)
+        out += [{"id": n, "kind": "scripted", "label": f"{n} (scripted)"} for n in env.scripted_names]
+        return out
+
+    # ------------------------------------------------------------- new game
+    def new(self, game: str, seats: list[dict], seed: int | None = None,
+            options: dict | None = None) -> Session:
+        plugin = self._plugin(game)
+        try:
+            env = make_env(game, **(options or {}))
+        except (TypeError, ValueError) as e:
+            raise PlayError(f"bad options: {e}") from None
+        n = env.spec.n_players
+        if len(seats) != n:
+            raise PlayError(f"{game} needs exactly {n} seats")
+        if seed is None:
+            seed = random.SystemRandom().randrange(1, 2**31)
+        seed = int(seed)
+        made = []
+        for i, sd in enumerate(seats):
+            kind = sd.get("kind")
+            name = str(sd.get("name") or "").strip()[:40]
+            if kind == "human":
+                made.append(Seat("human", name or f"Player {i + 1}"))
+                continue
+            if kind != "bot":
+                raise PlayError(f"seat {i}: kind must be 'human' or 'bot'")
+            bot = str(sd.get("bot") or "")
+            rng = random.Random(seed * 1_000_003 + 7919 * i + 1)
+            if bot.startswith(AGENT_PREFIX):
+                agent, meta, _ = self.agents.agent(bot[len(AGENT_PREFIX):])
+                if meta.get("game") not in (None, game):
+                    raise PlayError(f"{bot} was trained on {meta.get('game')!r}, not {game!r}")
+                net = meta.get("net") or {}
+                if net.get("obs_dim") not in (None, env.spec.obs_dim) or \
+                        net.get("action_dim") not in (None, env.spec.action_dim):
+                    raise PlayError(f"{bot} does not fit this game's observation/action sizes")
+                it = meta.get("iteration")
+                label = bot[len(AGENT_PREFIX):].removesuffix(".npz") + (f" it{it}" if it is not None else "")
+                made.append(Seat("bot", name or label, bot, agent, True, rng))
+            elif bot in env.scripted_names:
+                made.append(Seat("bot", name or bot, bot, env.scripted(bot), False, rng))
+            else:
+                raise PlayError(f"seat {i}: unknown bot {bot!r}")
+        env.reset(seed)
+        s = Session(id=uuid.uuid4().hex[:12], game=game, plugin=plugin, env=env, seats=made,
+                    seed=seed, history=[[] for _ in range(n)])
+        for p in range(n):
+            s.history[p] = list(plugin.play_events(None, env, p))
+        with s.lock:
+            self._advance(s)
+        with self._lock:
+            if len(self.sessions) >= MAX_SESSIONS:   # drop the oldest
+                oldest = min(self.sessions.values(), key=lambda x: x.created)
+                self.sessions.pop(oldest.id, None)
+            self.sessions[s.id] = s
+        return s
+
+    def get(self, sid: str) -> Session:
+        s = self.sessions.get(sid)
+        if s is None:
+            raise PlayError(f"no game {sid!r}", 404)
+        return s
+
+    # ------------------------------------------------------------- acting
+    def act(self, s: Session, seat: int, index: int) -> None:
+        with s.lock:
+            if s.env.done:
+                raise PlayError("the game is over", 409)
+            if not 0 <= seat < len(s.seats):
+                raise PlayError(f"no seat {seat}")
+            if s.seats[seat].kind != "human":
+                raise PlayError(f"seat {seat} is a bot")
+            if seat not in s.env.to_act():
+                raise PlayError(f"seat {seat} is not to act now")
+            if seat in s.chosen:
+                raise PlayError(f"seat {seat} has already chosen")
+            mask = s.env.legal_mask(seat)
+            if not (0 <= index < len(mask)) or not mask[index]:
+                raise PlayError(f"action {index} is not legal for seat {seat}")
+            s.chosen[seat] = int(index)
+            self._advance(s)
+
+    def _advance(self, s: Session) -> None:
+        """Let pending bots choose; resolve every decision whose seats have
+        all chosen; stop when a human must act or the game is over."""
+        env = s.env
+        while not env.done:
+            pending = env.to_act()
+            for p in pending:
+                seat = s.seats[p]
+                if seat.kind != "bot" or p in s.chosen:
+                    continue
+                if seat.agent:
+                    a, ann = seat.policy.act_annotated(env, p, seat.rng)
+                    s.annotations.setdefault(s.step, {})[p] = ann
+                else:
+                    a = seat.policy(env, p, seat.rng)
+                s.chosen[p] = int(a)
+            if any(p not in s.chosen for p in pending):
+                return
+            s.prev = s.plugin.play_snapshot(env)
+            env.step({p: s.chosen[p] for p in pending})
+            s.chosen = {}
+            s.step += 1
+            for p in range(len(s.seats)):
+                ev = s.plugin.play_events(s.prev, env, p)
+                if ev:
+                    s.history[p] = (s.history[p] + list(ev))[-HISTORY:]
+        if s.log_path is None:
+            self._save(s)
+
+    def _save(self, s: Session) -> None:
+        names = [seat.name for seat in s.seats]
+        d = s.env.export_log(annotations=s.annotations, players=names)
+        d["seats"] = [seat.public() for seat in s.seats]
+        d["mode"] = "play"
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        slug = re.sub(r"[^A-Za-z0-9]+", "-", "-".join(names)).strip("-")[:60] or "game"
+        out_dir = self.logs_dir / "play"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = out_dir / f"{stamp}_{slug}_seed{s.seed}.json"
+        k = 1
+        while path.exists():
+            k += 1
+            path = out_dir / f"{stamp}_{slug}_seed{s.seed}_{k}.json"
+        path.write_text(json.dumps(d, separators=(",", ":")), encoding="utf-8")
+        s.log_path = path.relative_to(self.logs_dir).as_posix()
+        try:
+            s.final = s.plugin.final(s.plugin.load_log(path))
+        except Exception:  # noqa: BLE001 - the log is saved; the table is a nicety
+            s.final = None
+
+    # ------------------------------------------------------------- reading
+    def status(self, s: Session) -> dict:
+        env = s.env
+        pending = [] if env.done else env.to_act()
+        return {
+            "id": s.id, "game": s.game, "seed": s.seed, "step": s.step,
+            "seats": [seat.public() for seat in s.seats],
+            "to_act": pending,
+            # humans who still owe a choice for the current decision
+            "waiting": [p for p in pending if s.seats[p].kind == "human" and p not in s.chosen],
+            "chosen": sorted(p for p in s.chosen if s.seats[p].kind == "human"),
+            "done": env.done,
+            "log_path": s.log_path,
+            "final": s.final,
+        }
+
+    def context(self, s: Session) -> dict:
+        return s.plugin.play_context(s.env, [seat.name for seat in s.seats])
+
+    def view(self, s: Session, seat: int) -> dict:
+        if not 0 <= seat < len(s.seats):
+            raise PlayError(f"no seat {seat}")
+        with s.lock:
+            return {"status": self.status(s),
+                    "view": s.plugin.play_view(s.env, seat, s.prev, s.step),
+                    "history": list(s.history[seat])}

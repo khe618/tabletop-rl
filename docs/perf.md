@@ -12,10 +12,10 @@ All numbers are **one core, one process**, full 3-player games (setup → final 
 | --- | ---: | ---: |
 | Engine, uniform random play (`scripts/perf.py`, many discards) | ~440 | 2.3 |
 | Engine, build-heavy random play (90 % non-discard) | ~130 | 7.6 |
-| 3 × GreedyBot (`tablerl.games.seven_wonders.sim.run_game`, no logging) | ~110 | 9.0 |
+| 3 × GreedyBot (`tabletop_rl.games.seven_wonders.sim.run_game`, no logging) | ~110 | 9.0 |
 | GreedyBot + 2 × RandomBot | ~100 | 10.0 |
 
-Parallel: `python -m tablerl.games.seven_wonders.sim --workers 12` reaches ~1,500 greedy games/s on this
+Parallel: `python -m tabletop_rl.games.seven_wonders.sim --workers 12` reaches ~1,500 greedy games/s on this
 machine, including the process start-up cost.
 
 Self-play training games look like the "build-heavy" and "greedy" rows (cities grow), so
@@ -38,7 +38,7 @@ This machine is noisy: runs of the same code vary by ±15 %.
 | Engine, uniform random play | ~450 | ~350 | 2.9 |
 | Engine, build-heavy random play | ~110 | ~105 | 9.6 |
 | 3 × GreedyBot | ~240 | ~205 | 4.9 |
-| GreedyBot + 2 × RandomBot (`tablerl.games.seven_wonders.sim`, 600 games) | — | ~330 | 3.0 |
+| GreedyBot + 2 × RandomBot (`tabletop_rl.games.seven_wonders.sim`, 600 games) | — | ~330 | 3.0 |
 
 What changed in the hot path:
 
@@ -119,8 +119,8 @@ at all. They discarded ~75 % of turns and scored 27 points each.
 ## Training on the Rust batched env (phase 4, 2026-12-19)
 
 Rollouts and evaluation now use `wonders_core.VecEnv` through the generic
-`VecGameEnv` path (`tablerl/rl/vecenv.py`, adapter
-`tablerl/games/seven_wonders/vec_env.py`). `TrainConfig.vec_env` / `--vec-env`:
+`VecGameEnv` path (`tabletop_rl/rl/vecenv.py`, adapter
+`tabletop_rl/games/seven_wonders/vec_env.py`). `TrainConfig.vec_env` / `--vec-env`:
 `auto` (default) uses it when `wonders_core` is built and falls back to the
 per-env path with a one-line warning otherwise. The toy game stays per-env.
 

@@ -10,18 +10,18 @@ from collections import Counter
 
 import pytest
 
-from tablerl.games.seven_wonders.bots import GreedyBot, RandomBot, make_bot
-from tablerl.games.seven_wonders.engine.cards import Cost, load_cards, load_wonders
-from tablerl.games.seven_wonders.engine.game import (
+from tabletop_rl.games.seven_wonders.bots import GreedyBot, RandomBot, make_bot
+from tabletop_rl.games.seven_wonders.engine.cards import Cost, load_cards, load_wonders
+from tabletop_rl.games.seven_wonders.engine.game import (
     ACTION_SIZE, PAY, PAY_BASE, PAY_K, Action, action_index, index_action,
     legal_actions, legal_mask, payment_choices, priced_actions, step,
 )
-from tablerl.games.seven_wonders.engine.log import load, replay, save
-from tablerl.games.seven_wonders.engine.payment import (
+from tabletop_rl.games.seven_wonders.engine.log import load, replay, save
+from tabletop_rl.games.seven_wonders.engine.payment import (
     MAX_COST_UNITS, MAX_SIDE_PAY, Payment, _options, cheapest_payment, payment_options,
 )
-from tablerl.games.seven_wonders.engine.state import N_RES
-from tablerl.games.seven_wonders.sim import run_game
+from tabletop_rl.games.seven_wonders.engine.state import N_RES
+from tabletop_rl.games.seven_wonders.sim import run_game
 
 from helpers import random_play, scenario
 
@@ -70,7 +70,7 @@ def brute_splits(need, own_fixed, own_flex, lfix, lflex, rfix, rflex, lprice, rp
 
 
 def brute_state(s, p, cost):
-    from tablerl.games.seven_wonders.engine.payment import _cost_vec
+    from tabletop_rl.games.seven_wonders.engine.payment import _cost_vec
     me, L, R = s.info(p), s.info(s.left(p)), s.info(s.right(p))
     sp = brute_splits(_cost_vec(cost), me.own_fixed, me.own_flex, L.trade_fixed, L.trade_flex,
                       R.trade_fixed, R.trade_flex, me.price_left, me.price_right)
@@ -348,7 +348,7 @@ def test_replay_round_trip_with_pay_decisions(tmp_path):
 
 def test_pay_state_json_round_trip_and_hidden_picks():
     import json
-    from tablerl.games.seven_wonders.engine.state import State
+    from tabletop_rl.games.seven_wonders.engine.state import State
     s1 = step(_two_way_barracks(), {0: D("build", "barracks"), 1: D("discard", "baths"),
                                      2: D("discard", "theater")})
     s2 = State.from_dict(json.loads(json.dumps(s1.to_dict())))

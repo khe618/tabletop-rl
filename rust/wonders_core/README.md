@@ -1,12 +1,12 @@
 # wonders_core
 
 The 7 Wonders rules engine in Rust, exposed to Python as the `wonders_core`
-module (PyO3, abi3 for Python >= 3.12). The Python engine in `tablerl/games/seven_wonders/engine`
+module (PyO3, abi3 for Python >= 3.12). The Python engine in `tabletop_rl/games/seven_wonders/engine`
 stays the reference implementation; this crate is a second implementation for
 fast simulation, checked against it by `tests/test_rust_engine.py`.
 
 Card and wonder data are embedded at build time from
-`tablerl/games/seven_wonders/engine/data/cards.json` and `wonders.json`, so **rebuild after editing
+`tabletop_rl/games/seven_wonders/engine/data/cards.json` and `wonders.json`, so **rebuild after editing
 the data** (the Python and Rust engines then change together).
 
 ## Build
@@ -65,7 +65,7 @@ The tests skip with a message when the module is not built.
   per seed with `bots[seat]`, entirely in Rust; returns scores int32 (games, n,
   8: categories then total), ranks (games, n) and decisions per game.
 - Constants `ACTION_SIZE`, `PAY_BASE`, `PAY_K`, `N_NAMES`, `CARD_NAMES` (same
-  action encoding as `tablerl.games.seven_wonders.engine.game`), `OBS_DIM`, `BOT_NAMES`, and
+  action encoding as `tabletop_rl.games.seven_wonders.engine.game`), `OBS_DIM`, `BOT_NAMES`, and
   `obs_layout()` (Python `OBS_LAYOUT` as (name, start, stop) triples).
 
 ### `VecEnv` (batched `SevenWondersEnv`)
@@ -74,7 +74,7 @@ The tests skip with a message when the module is not built.
 margin_coef=0.01, margin_clip=20.0)` holds `n_envs` games; slot `i` starts
 from seed `seed + i`. Same kwargs and semantics as `SevenWondersEnv`
 (3 players only). Wonders and sides are drawn from the seed with the Rust
-RNG (the same distribution as `tablerl.games.seven_wonders.sim.choose_wonders`, not the same
+RNG (the same distribution as `tabletop_rl.games.seven_wonders.sim.choose_wonders`, not the same
 draw); `wonders` / `sides` fix them for every game.
 
 Hot loop (all arrays numpy; the GIL is released inside each call):
@@ -108,7 +108,7 @@ finished = venv.step(env_ids, seats, actions)  # int64 ids of envs that just end
 ### Bots
 
 `random`, `greedy`, `science`, `military`, `mixed` (`src/bots.rs`, a line-by-
-line port of `tablerl/games/seven_wonders/bots`). Float details matter for exact agreement:
+line port of `tabletop_rl/games/seven_wonders/bots`). Float details matter for exact agreement:
 Python 3.12's `sum()` of floats is Neumaier-compensated, and the port mirrors
 it (`py_sum`). Tie-breaks and the mixed preset's noise use the Rust RNG.
 
@@ -129,9 +129,9 @@ drawing a (k, 533) random matrix, not the env.
 
 ## Use in training and evaluation
 
-`tablerl/games/seven_wonders/vec_env.py` wraps `VecEnv` as the generic
-`tablerl.rl.vecenv.VecGameEnv` (`VEC_ENV_FACTORY`). Rollout workers, quick
-evals, `tablerl.rl.evaluate` and the ladder use it by default
+`tabletop_rl/games/seven_wonders/vec_env.py` wraps `VecEnv` as the generic
+`tabletop_rl.rl.vecenv.VecGameEnv` (`VEC_ENV_FACTORY`). Rollout workers, quick
+evals, `tabletop_rl.rl.evaluate` and the ladder use it by default
 (`vec_env: "auto"` / `--vec-env auto`); without a build they fall back to the
 Python env with a one-line warning. Logs exported from it are log v3 (the
 deal from `initial_deal` in an `initial` block). Numbers: `docs/perf.md`.

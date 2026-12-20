@@ -18,12 +18,12 @@ from typing import Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tablerl.games.seven_wonders.bots import GreedyBot, RandomBot  # noqa: E402
-from tablerl.games.seven_wonders.bots.greedy import _Evaluator, public_score_estimate  # noqa: E402
-from tablerl.games.seven_wonders.engine.game import action_index, priced_actions  # noqa: E402
-from tablerl.games.seven_wonders.engine.log import save  # noqa: E402
-from tablerl.games.seven_wonders.engine.state import CARDS, PAY, Action, State  # noqa: E402
-from tablerl.games.seven_wonders.sim import run_game  # noqa: E402
+from tabletop_rl.games.seven_wonders.bots import GreedyBot, RandomBot  # noqa: E402
+from tabletop_rl.games.seven_wonders.bots.greedy import _Evaluator, public_score_estimate  # noqa: E402
+from tabletop_rl.games.seven_wonders.engine.game import action_index, priced_actions  # noqa: E402
+from tabletop_rl.games.seven_wonders.engine.log import save  # noqa: E402
+from tabletop_rl.games.seven_wonders.engine.state import CARDS, PAY, Action, State  # noqa: E402
+from tabletop_rl.games.seven_wonders.sim import run_game  # noqa: E402
 
 
 class AnnotatedGreedyBot(GreedyBot):

@@ -18,16 +18,16 @@ pytest.importorskip(
     reason="wonders_core is not built: run `.venv/Scripts/maturin develop --release "
            "-m rust/wonders_core/Cargo.toml` (see rust/wonders_core/README.md)")
 
-from tablerl.games.seven_wonders.engine.game import PAY_BASE  # noqa: E402
-from tablerl.games.seven_wonders.engine.log import GameLog, replay  # noqa: E402
-from tablerl.games.seven_wonders.env import OBS_LAYOUT  # noqa: E402
-from tablerl.rl.evaluate import AGENT, SCRIPTED, VecRunner, make_jobs, make_tables  # noqa: E402
-from tablerl.rl.env import make_env  # noqa: E402
-from tablerl.rl.opponents import Mix  # noqa: E402
-from tablerl.rl.policy import PolicyNet  # noqa: E402
-from tablerl.rl.rollout import Collector, RolloutPool, gae, gae_segments  # noqa: E402
-from tablerl.rl.train import Trainer, TrainConfig  # noqa: E402
-from tablerl.rl.vecenv import VecGameEnv, VecUnavailable, make_vec_env, resolve_vec  # noqa: E402
+from tabletop_rl.games.seven_wonders.engine.game import PAY_BASE  # noqa: E402
+from tabletop_rl.games.seven_wonders.engine.log import GameLog, replay  # noqa: E402
+from tabletop_rl.games.seven_wonders.env import OBS_LAYOUT  # noqa: E402
+from tabletop_rl.rl.evaluate import AGENT, SCRIPTED, VecRunner, make_jobs, make_tables  # noqa: E402
+from tabletop_rl.rl.env import make_env  # noqa: E402
+from tabletop_rl.rl.opponents import Mix  # noqa: E402
+from tabletop_rl.rl.policy import PolicyNet  # noqa: E402
+from tabletop_rl.rl.rollout import Collector, RolloutPool, gae, gae_segments  # noqa: E402
+from tabletop_rl.rl.train import Trainer, TrainConfig  # noqa: E402
+from tabletop_rl.rl.vecenv import VecGameEnv, VecUnavailable, make_vec_env, resolve_vec  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SW = "seven_wonders"
@@ -70,7 +70,7 @@ def test_discovery_and_fallback():
 
 def test_missing_module_falls_back_with_a_warning(tmp_path):
     code = ("import sys; sys.modules['wonders_core'] = None\n"
-            "from tablerl.rl.vecenv import resolve_vec\n"
+            "from tabletop_rl.rl.vecenv import resolve_vec\n"
             "assert resolve_vec('seven_wonders', 'auto') is False\n"
             "try:\n    resolve_vec('seven_wonders', 'on')\nexcept Exception as e:\n"
             "    print('raised', type(e).__name__)\n")
@@ -264,7 +264,7 @@ def seed_of(v, env_id):
 def test_v3_log_opens_in_viewer(tmp_path):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
-    from tablerl.ui.app import create_app
+    from tabletop_rl.ui.app import create_app
     _, d = _vec_log(seed=21)
     (tmp_path / "v3.json").write_text(json.dumps(d))
     c = TestClient(create_app(tmp_path))
