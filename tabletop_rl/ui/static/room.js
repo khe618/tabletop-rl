@@ -35,7 +35,11 @@ export function roomName() {
 function saveName(name) {
   try { localStorage.setItem(NAME_KEY, name); } catch { /* ignore */ }
 }
+// this page's copy of every room's credentials: storage may be blocked or
+// fail, which should only cost recovery after a reload, not the seat itself
+const memCreds = new Map();
 function loadCreds(id) {
+  if (memCreds.has(id)) return { ...memCreds.get(id) };
   try {
     const v = JSON.parse(localStorage.getItem(KEY(id)) || "null");
     return v && typeof v === "object" ? v : {};
@@ -44,6 +48,7 @@ function loadCreds(id) {
 function saveCreds(id, c) {
   const keep = {};
   for (const k of ["seat", "seat_token", "host_token"]) if (c[k] !== undefined && c[k] !== null) keep[k] = c[k];
+  memCreds.set(id, { ...keep });
   try {
     if (Object.keys(keep).length) localStorage.setItem(KEY(id), JSON.stringify(keep));
     else localStorage.removeItem(KEY(id));
