@@ -715,3 +715,34 @@ def test_lapsed_http_presence_is_broadcast(app, clock):
             assert rooms.refresh_presence() == 1
             msg = _until(ws0, lambda m: not m.get("seats", [{}] * 3)[1].get("connected", True))
             assert msg["seats"][1]["away_seconds"] == rooms_mod.PRESENT_SECONDS
+
+
+def test_sweep_never_blocks_the_event_loop(app):
+    """A room lock held by a slow bot turn must not stall other requests
+    while the periodic sweep waits for it."""
+    import threading
+    import time
+    with TestClient(app) as client:
+        rid, host, toks = three_humans(client)
+        room = app.state.rooms.rooms[rid]
+        with ws_connect(client, rid, toks[0]) as ws:   # the sweep only visits rooms with sockets
+            ws.receive_json()
+            release = threading.Event()
+            held = threading.Event()
+
+            def hold():
+                with room.lock:
+                    held.set()
+                    release.wait(10)
+
+            t = threading.Thread(target=hold)
+            t.start()
+            held.wait(5)
+            try:
+                time.sleep(rooms_mod.PRESENCE_EVERY + 0.5)   # a sweep is now waiting on the lock
+                t0 = time.perf_counter()
+                assert client.get("/robots.txt").status_code == 200
+                assert time.perf_counter() - t0 < 1.0
+            finally:
+                release.set()
+                t.join()

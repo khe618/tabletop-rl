@@ -299,10 +299,11 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         n = 0
         while True:
             await asyncio.sleep(PRESENCE_EVERY)
-            rooms.refresh_presence()
+            # both wait on room locks, which bot turns hold: never on the event loop
+            await asyncio.to_thread(rooms.refresh_presence)
             n += 1
             if n % ticks == 0:
-                rooms.cleanup()
+                await asyncio.to_thread(rooms.cleanup)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
