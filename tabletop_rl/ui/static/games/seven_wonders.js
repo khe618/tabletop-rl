@@ -455,15 +455,141 @@ export function attachTips(root, getCtx) {
 }
 
 // ---------------------------------------------------------------- wonder board
-const SILHOUETTES = {
-  gizah: `<path d="M150 100 230 22 310 100zM250 100l60-58 60 58zM95 100l40-38 40 38z"/>`,
-  babylon: `<path d="M150 100v-16h200v16zM170 84V68h160v16zM190 68V52h120v16zM212 52V38h76v14zM232 38V26h36v12z"/><g><circle cx="182" cy="64" r="6"/><circle cx="318" cy="64" r="6"/><circle cx="204" cy="48" r="5"/><circle cx="296" cy="48" r="5"/><circle cx="224" cy="34" r="4"/><circle cx="276" cy="34" r="4"/></g>`,
-  alexandria: `<path d="M215 100l6-36h58l6 36zM229 64l5-26h32l5 26zM240 38l3-16h14l3 16zM244 22h12v-8h-12z"/><path d="M250 12 212 2v4l38 8 38-8V2z" opacity=".55"/>`,
-  ephesos: `<path d="M150 100v-8h220v8zM158 92v-6h204v6zM160 86l100-40 100 40z"/><g><rect x="170" y="56" width="9" height="30"/><rect x="196" y="56" width="9" height="30"/><rect x="222" y="56" width="9" height="30"/><rect x="289" y="56" width="9" height="30"/><rect x="315" y="56" width="9" height="30"/><rect x="341" y="56" width="9" height="30"/></g><path d="M160 58h200v-6H160z"/>`,
-  halikarnassos: `<path d="M180 100V70h140v30zM186 70v-6h128v6zM192 64V44h116v20zM188 44h124L250 12z"/><g fill-opacity=".9"><rect x="198" y="46" width="6" height="18" fill="#000" opacity=".25"/><rect x="218" y="46" width="6" height="18" fill="#000" opacity=".25"/><rect x="238" y="46" width="6" height="18" fill="#000" opacity=".25"/><rect x="258" y="46" width="6" height="18" fill="#000" opacity=".25"/><rect x="278" y="46" width="6" height="18" fill="#000" opacity=".25"/><rect x="298" y="46" width="6" height="18" fill="#000" opacity=".25"/></g>`,
-  olympia: `<path d="M150 100v-8h200v8zM160 92V50h180v42zM150 50l100-32 100 32z"/><path d="M236 92V70c0-10 28-10 28 0v22zM242 66a8 8 0 1 1 16 0 8 8 0 1 1-16 0z" fill="#000" opacity=".28"/>`,
-  rhodes: `<path d="M180 100v-8h44v8zM276 100v-8h44v8zM205 92l18-34h10l2-20h-6l4-12h14l4 12h-6l2 20h10l18 34h-10l-14-26h-22l-14 26z"/><path d="M255 30l12-18h4l-12 20z"/><circle cx="246" cy="20" r="7"/><path d="M268 10c4-4 8-4 10-8 2 6-2 10-8 10z" opacity=".7"/>`,
+// Each board carries a small painted scene of its wonder (our own drawings, in
+// the spirit of the printed boards: the monument centred in a landscape, the
+// stage slots along the bottom). viewBox 400×120, ground line at y≈68; the
+// stage slots cover everything below y≈70, the name row the top ~18 units.
+// Classes pick per-wonder tones from CSS: L lit stone, S shade, D dark,
+// G ground, F far hills, A foliage, B accent (gold / bronze), W water.
+// The glow layer (sun or moon, flames) stays bright on the night side.
+const r1 = (n) => Math.round(n * 10) / 10;
+const pyramid = (ax, ay, x1, x2, sx, y = 68) =>
+  `<path class="L" d="M${ax} ${ay}L${x1} ${y}H${sx}Z"/><path class="S" d="M${ax} ${ay}L${sx} ${y}H${x2}Z"/>`;
+const palm = (x, y = 68, h = 26, k = 1) => {
+  const t = y - h;
+  return `<path class="D" d="M${x - 1.5} ${y}Q${x - 3 * k} ${y - h / 2} ${x + 1} ${t}h2.4Q${x - 0.6 * k} ${y - h / 2} ${x + 1.5} ${y}Z"/>
+    <path class="A" d="M${x + 2} ${t}q-11-5-18 3q8-6 18-3zM${x + 2} ${t}q11-5 18 3q-8-6-18-3zM${x + 2} ${t}q-7-10-15-9q9 1 15 9zM${x + 2} ${t}q7-10 15-9q-9 1-15 9zM${x + 2} ${t}q-2-9 1-13q-1 7-1 13z"/>`;
 };
+const cypress = (x, y = 68, h = 30, w = 5) => `<path class="A" d="M${x} ${y}q-${w} -${h * 0.45} 0-${h}q${w} ${h * 0.55} 0 ${h}z"/>`;
+const olive = (x, y = 68) => `<path class="D" d="M${x - 1} ${y}l1-12h2l1 12z"/><g class="A"><circle cx="${x - 6}" cy="${y - 15}" r="7"/><circle cx="${x + 4}" cy="${y - 18}" r="8"/><circle cx="${x + 9}" cy="${y - 12}" r="6"/><circle cx="${x - 1}" cy="${y - 10}" r="6"/></g>`;
+const waves = (y0, y1, step = 6) => {
+  let d = "";
+  for (let y = y0, i = 0; y <= y1; y += step, i++) for (let x = (i % 2) * 14; x < 400; x += 28) d += `M${x} ${y}q4-2 8 0`;
+  return `<path class="Wl" d="${d}"/>`;
+};
+const columns = (x0, x1, n, top, bot, w) => {
+  let s = "";
+  for (let i = 0; i < n; i++) {
+    const x = r1(x0 + (i * (x1 - x0 - w)) / (n - 1));
+    s += `<rect class="L" x="${x}" y="${top}" width="${w}" height="${bot - top}"/><rect class="S" x="${r1(x + w * 0.62)}" y="${top}" width="${r1(w * 0.38)}" height="${bot - top}"/>`;
+  }
+  return s;
+};
+const steps = (x0, x1, y, n, h = 3, inset = 4) => {
+  let s = "";
+  for (let i = 0; i < n; i++) s += `<rect class="${i % 2 ? "S" : "L"}" x="${x0 + i * inset}" y="${y - (i + 1) * h}" width="${x1 - x0 - 2 * i * inset}" height="${h}"/>`;
+  return s;
+};
+const temple = (x0, x1, nCols, { top = 26, ped = 6 } = {}) => {
+  const mid = (x0 + x1) / 2;
+  return `${steps(x0 - 8, x1 + 8, 70, 3)}
+    <rect class="D" x="${x0 + 4}" y="${top}" width="${x1 - x0 - 8}" height="${61 - top}"/>
+    ${columns(x0 + 4, x1 - 4, nCols, top, 61, 7)}
+    <rect class="L" x="${x0}" y="${top - 5}" width="${x1 - x0}" height="5"/><rect class="S" x="${x0}" y="${top - 8}" width="${x1 - x0}" height="3"/>
+    <path class="L" d="M${x0 - 3} ${top - 8}L${mid} ${ped}L${x1 + 3} ${top - 8}Z"/><path class="S" d="M${x0 + 10} ${top - 9.5}L${mid} ${ped + 3}L${x1 - 10} ${top - 9.5}Z"/>`;
+};
+const FAR = {
+  dunes: `<path class="F" d="M0 60Q50 48 110 58T230 55T330 52T400 56V70H0Z"/>`,
+  hills: `<path class="F" d="M0 58Q40 40 90 52T180 50T280 46T400 54V70H0Z"/>`,
+  coast: `<path class="F" d="M0 56Q30 44 70 54L110 60H0ZM300 60Q340 46 400 50V60Z"/>`,
+};
+const GROUND = `<rect class="G" x="0" y="66" width="400" height="54"/>`;
+
+const SCENES = {
+  gizah: () => ({
+    art: `${FAR.dunes}${GROUND}
+      ${pyramid(286, 26, 236, 338, 298)}${pyramid(124, 36, 90, 160, 134)}${pyramid(205, 4, 120, 292, 224)}
+      <path class="Ln" d="M187 20H222M168 34H241M148 48H261M129 62H281"/>
+      ${palm(46)}${palm(64, 68, 20, -1)}${palm(354, 68, 24, -1)}`,
+    glow: `<circle class="orb" cx="318" cy="46" r="8"/>`,
+  }),
+  babylon: () => {
+    const tiers = [[108, 292, 56, 68], [126, 274, 45, 56], [144, 256, 35, 45], [162, 238, 26, 35], [182, 218, 17, 26]];
+    let s = "";
+    for (const [x0, x1, t, b] of tiers) {
+      s += `<rect class="L" x="${x0}" y="${t}" width="${x1 - x0}" height="${b - t}"/><rect class="S" x="${x1 - 12}" y="${t}" width="12" height="${b - t}"/>`;
+      for (let x = x0 + 5; x < x1 - 3; x += 9) s += `<rect class="B" x="${x}" y="${t + 1}" width="1.6" height="${r1((b - t) * (0.45 + ((x * 7) % 5) / 10))}"/>`;
+      let c = "";
+      for (let x = x0 + 3; x <= x1 - 3; x += 7) c += `<circle cx="${x}" cy="${t}" r="${3 + ((x * 3) % 3) * 0.6}"/>`;
+      s += `<g class="A">${c}</g>`;
+    }
+    return {
+      art: `${FAR.hills}${GROUND}<rect class="W" x="0" y="64" width="400" height="6"/>${s}
+        <path class="S" d="M193 68L197 17H203L207 68Z"/><path class="Ln" d="M195 60H205M196 50H204M196.5 40H203.5M197 30H203"/>
+        ${palm(52)}${palm(70, 68, 18, -1)}${palm(340)}${palm(358, 68, 21, -1)}`,
+      glow: `<circle class="orb" cx="314" cy="40" r="8"/>`,
+    };
+  },
+  alexandria: () => ({
+    art: `${FAR.coast}<rect class="W" x="0" y="56" width="400" height="64"/>${waves(60, 70)}
+      <path class="G" d="M140 70Q150 58 200 57Q252 58 262 70Z"/>
+      <path class="L" d="M178 60L183 30H200V60Z"/><path class="S" d="M200 60V30H217L222 60Z"/>
+      <path class="D" d="M190 52h4v5h-4zM190 40h4v5h-4zM206 52h4v5h-4zM206 40h4v5h-4z" opacity=".55"/>
+      <rect class="L" x="179" y="27" width="42" height="3"/>
+      <path class="L" d="M187 27L189 14H200V27Z"/><path class="S" d="M200 27V14H211L213 27Z"/>
+      <rect class="L" x="187" y="12" width="26" height="2"/>
+      <path class="L" d="M194 12V6H200V12Z"/><path class="S" d="M200 12V6H206V12Z"/>
+      <path class="D" d="M288 62q16 6 34 0z"/><path class="L" d="M304 60V43L318 58Z"/><path class="S" d="M303 60V46L294 58Z"/>`,
+    glow: `<circle class="fire-glow" cx="200" cy="4" r="9"/><circle class="fire" cx="200" cy="4" r="3.2"/><circle class="orb" cx="96" cy="44" r="7"/>`,
+  }),
+  ephesos: () => ({
+    art: `${FAR.hills}${GROUND}${temple(110, 290, 10, { top: 28, ped: 4 })}
+      ${cypress(62)}${cypress(74, 68, 24, 4)}${cypress(328, 68, 26, 4)}${cypress(342)}`,
+    glow: `<circle class="orb" cx="356" cy="40" r="7"/>`,
+  }),
+  halikarnassos: () => {
+    let roof = "";
+    for (let i = 0; i < 6; i++) roof += `<rect class="${i % 2 ? "S" : "L"}" x="${152 + i * 6}" y="${24 - i * 2.6}" width="${96 - i * 12}" height="2.6"/>`;
+    return {
+      art: `${FAR.coast}<rect class="W" x="0" y="58" width="400" height="10"/>${GROUND}
+        <path class="L" d="M150 68V44H236V68Z"/><path class="S" d="M236 68V44H250V68Z"/>
+        <path class="Ln" d="M150 52H250M150 60H250"/>
+        <rect class="D" x="152" y="31" width="96" height="13"/>${columns(152, 248, 9, 31, 44, 4.5)}
+        <rect class="L" x="148" y="27" width="104" height="4"/>${roof}
+        <path class="B" d="M187 9h26v2.5h-26zM189 9l2-6h3l-1 6zM196 9l2-6h3l-1 6zM203 9l2-6h3l-1 6zM209 9l1-5h4v5z"/>
+        ${cypress(96)}${cypress(108, 68, 22, 4)}${cypress(292, 68, 24, 4)}${cypress(304)}`,
+      glow: `<circle class="orb" cx="340" cy="40" r="7"/>`,
+    };
+  },
+  olympia: () => ({
+    art: `${FAR.hills}${GROUND}${temple(122, 278, 6, { top: 26, ped: 5 })}
+      <rect class="D" x="183" y="26" width="34" height="35"/>
+      <g class="B"><circle cx="200" cy="34" r="3.6"/><path d="M193.5 39h13l2.5 13h-18z"/><path d="M190 52h20v8h-20z"/><path d="M186 44h3v16h-3z" opacity=".7"/></g>
+      <path class="B" d="M209.5 28.5h1.4v31h-1.4z"/>
+      ${olive(58)}${olive(84)}${olive(326)}${olive(350)}`,
+    glow: `<circle class="orb" cx="100" cy="42" r="7"/>`,
+  }),
+  rhodes: () => ({
+    art: `${FAR.coast}<rect class="W" x="0" y="54" width="400" height="66"/>${waves(58, 70)}
+      <path class="G" d="M156 70V50h28v20zM216 70V50h28v20z"/><path class="L" d="M156 50h28v-3h-28zM216 50h28v-3h-28z"/>
+      <path class="L" d="M165 47L192 26L199 29L177 47Z"/><path class="S" d="M235 47L208 26L201 29L223 47Z"/>
+      <path class="L" d="M190.5 29L193 12H200V29Z"/><path class="S" d="M200 29V12H207L209.5 29Z"/>
+      <path class="L" d="M192 26.5h16v3h-16z"/>
+      <path class="S" d="M206.5 14L217 3.5L220 5.5L209.5 17Z"/><path class="L" d="M193.5 15L187.5 27.5L191 28.5L196.5 17Z"/>
+      <circle class="L" cx="200" cy="7.5" r="3.8"/>
+      <path class="Lb" d="M200 2V0M196 3.5L194.5 1.5M204 3.5L205.5 1.5M195.5 7H193.5M204.5 7H206.5"/>
+      <path class="D" d="M181 58q19 6 38 0z"/><path class="L" d="M199 56V41L212 55Z"/><path class="S" d="M198 56V44L190 55Z"/>`,
+    glow: `<circle class="fire-glow" cx="219" cy="3" r="7"/><circle class="fire" cx="219" cy="3" r="2.6"/><circle class="orb" cx="330" cy="38" r="7"/>`,
+  }),
+};
+
+function boardArt(wid) {
+  const sc = SCENES[wid];
+  if (!sc) return "";
+  const { art, glow } = sc();
+  return `<svg class="wb-art" viewBox="0 0 400 120" preserveAspectRatio="xMidYMin slice" aria-hidden="true">${art}</svg>
+    <svg class="wb-glow" viewBox="0 0 400 120" preserveAspectRatio="xMidYMin slice" aria-hidden="true">${glow}</svg>`;
+}
 
 // One stage slot: numeral, cost, reward icons + words, built state.
 export function stagePlate(st, i, { built = false, isNext = false, tuckedAge = null, attrs = "" } = {}) {
@@ -507,7 +633,7 @@ export function renderBoard(seat, pl, view, ctx, { role = "me", rank = null, sea
   const delta = pl.coins_delta || 0;
   const day = seat.side === "day";
   return `<div class="wboard w-${esc(wid)} side-${seat.side} n${seat.stages.length}">
-    <svg class="wb-sil" viewBox="0 0 400 100" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">${SILHOUETTES[wid] || ""}</svg>
+    ${boardArt(wid)}
     <div class="wb-head">
       <span class="seatpill" title="${esc(`${seat.label} ${seat.bot}`)}">${esc(seat.label)}<span class="bot">${esc(seat.bot)}</span></span>
       <span class="wb-name${seat.wonder.length > 9 ? " long" : ""}">${esc(seat.wonder)}</span>
@@ -532,7 +658,7 @@ export function renderWonderSide(wid, sideName, side, { tipRef = "" } = {}) {
   const stages = side.stages.map((st, i) => stagePlate(st, i, {
     attrs: tipRef ? `data-tip-stage-ref="${esc(tipRef)},${i}" tabindex="0"` : "" })).join("");
   return `<div class="wboard ref w-${esc(wid)} side-${sideName} n${side.stages.length}">
-    <svg class="wb-sil" viewBox="0 0 400 100" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">${SILHOUETTES[wid] || ""}</svg>
+    ${boardArt(wid)}
     <div class="wb-head">
       <span class="wb-name">${esc(side.name)}</span>
       <span class="wb-side">${icon(day ? "sun" : "moon")}${day ? "Day" : "Night"}</span>
@@ -665,7 +791,7 @@ export function renderCity(p, view, ctx, { role = "me", rank = null } = {}) {
   const pl = view.players[p];
   const seat = ctx.seats[p];
   const acting = view.decision.players.includes(p) && view.decision.kind !== "done";
-  const maxH = role === "me" ? 186 : 180;
+  const maxH = role === "me" ? 172 : 180;
   const waiting = view.decision.kind !== "pick" && view.decision.kind !== "done" && !acting;
   return `<section class="city role-${role}${acting ? " acting" : ""}${waiting ? " waiting" : ""}" data-seat="${p}">
     <header class="plate">${role !== "me" ? handStrip(p, pl, view, ctx) : ""}</header>
