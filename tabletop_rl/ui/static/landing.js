@@ -73,6 +73,9 @@ class Record {
       this.finish(true);
       this.at++;
       this.timer = setTimeout(() => { this.reset(); this.tick(); }, END_PAUSE_MS);
+    } else {
+      // resumed after the final score (a pause or a hidden tab cancelled the restart)
+      this.timer = setTimeout(() => { this.reset(); this.tick(); }, STEP_MS);
     }
   }
 
