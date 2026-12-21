@@ -7,73 +7,62 @@
     // Room links and replays used to live at "/#room=…" and "/#log=…": send them on to the app.
     if (/^#(log|play|room)(=|&|$)/.test(location.hash)) location.replace("/play" + location.hash);
   </script>
-  <title>tabletop-rl: self-play bots for board games you can play, watch and train against</title>
-  <meta name="description" content="Bots that learned 7 Wonders by playing themselves 1.6 million times. Play against them in your browser, watch their games with the odds they gave every move, or drive them from your own agent over a small HTTP API.">
+  <title>tabletop-rl: self-taught board game bots</title>
+  <meta name="description" content="A bot that learned 7 Wonders by playing itself 1.6 million times. Watch it play with its odds for every move, play against it in your browser, or plug in your own agent over a small HTTP API.">
   <link rel="canonical" href="/">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Barlow+Semi+Condensed:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Barlow+Semi+Condensed:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
   <link rel="stylesheet" href="/static/site.css">
   <link rel="stylesheet" href="/static/landing.css">
 </head>
-<body>
+<body class="at-table">
   <div class="page">
     <header class="mast">
       <a class="name" href="/">tabletop<i>-rl</i></a>
       <nav aria-label="Site">
         <a href="#games">Games</a>
-        <a href="#build">Build with it</a>
         <a href="/developers">Developers</a>
-        <a href="https://github.com/khe618/tabletop-rl" rel="noopener">Source</a>
+        <a href="https://github.com/khe618/tabletop-rl" rel="noopener">GitHub</a>
       </nav>
     </header>
 
-    <section class="lede grid">
-      <div>
-        <h1>Bots that learned board games by playing <em>themselves</em>, annotated move by move.</h1>
+    <section class="hero">
+      <h1>Self-taught board game bots.</h1>
+      <p class="sub">This one played 1.6&nbsp;million games of 7&nbsp;Wonders against itself. Watch it think, then take a seat.</p>
+      <div class="s-acts">
+        <a class="s-act main" href="/play#play">Play the bot</a>
+        <a class="s-act" id="rec-full" href="/play">Watch a full game</a>
       </div>
-      <p class="note lede-note">Each bot here started out knowing only the rules and the score. Below, three copies of the 7&nbsp;Wonders bot play a full game against each other. The numbers beside each pick are the bot's own odds for it, and the closest alternative it turned down.</p>
     </section>
 
-    <section class="record" id="record" aria-label="A game played by the bot against itself">
-      <div class="board" id="board" role="img" aria-label="The game board, step by step"></div>
-      <div class="moves">
-        <div class="moves-head">
-          <span id="rec-title">Game record</span>
+    <section class="record" id="record" aria-label="The bot playing all three seats of one game">
+      <div class="board" id="board" role="img" aria-label="The game board, turn by turn"></div>
+
+      <div class="mind">
+        <div class="mind-head">
+          <span id="rec-turn">Loading the game…</span>
           <button class="rec-ctl" id="rec-toggle" type="button" aria-pressed="false">Pause</button>
         </div>
-        <ol class="moves-list" id="moves" aria-live="off"></ol>
-        <div class="moves-foot">
-          <span class="key"><b class="r-mk">!?</b> the bot gave its own pick under even odds</span>
-          <a id="rec-full" href="/play">Open this game in the viewer</a>
-        </div>
+        <div class="odds-rows" id="odds" aria-live="off"></div>
+        <p class="mind-key">Each bar is how the bot split its confidence across that seat's options this turn. The bright part is the move it made.</p>
       </div>
-      <figure class="trace" aria-label="How each seat rated its chances over the game">
-        <svg id="trace" viewBox="0 0 300 170" preserveAspectRatio="none" role="img" aria-label="Each seat's estimate of its own chances, turn by turn"></svg>
-        <figcaption class="note">Each line is a seat's own estimate of how the game will end for it, from losing (bottom) to winning (top).</figcaption>
-      </figure>
+
+      <div class="race">
+        <div class="race-head">Who the bot thinks is winning</div>
+        <div class="track" id="track"><span class="end lo">losing</span><span class="end hi">winning</span></div>
+        <p class="mind-key">Each seat's own estimate of how the game ends for it, updated every turn.</p>
+      </div>
     </section>
 
     <section class="sec" id="games">
-      <div class="grid">
-        <h2>Games</h2>
-        <div></div>
-      </div>
+      <h2>Games</h2>
       <div id="game-list"></div>
     </section>
 
     <section class="sec" id="build">
-      <div class="grid">
-        <div>
-          <h2>Build with it: point your own agent at the table.</h2>
-        </div>
-        <p class="note">Everything the site does goes through a small HTTP API, so a script or an LLM agent can sit in a seat the same way a person does. The full reference is on the <a href="/developers">developers page</a> and in <a href="/llms.txt">llms.txt</a>.</p>
-      </div>
-
-      <div class="path grid">
-        <div>
-          <h3>Play a game from code</h3>
-          <p>Start a game with one seat for you and two for the bot, then loop: read your view, pick a legal move, send its index.</p>
+      <h2>Bring your own bot</h2>
+      <p class="sec-sub">Everything the site does goes through a small HTTP API, so a script or an LLM agent can take a seat like a person does. No sign-up, no key.</p>
 <pre><code>import requests
 S = "https://tabletop-rl.onrender.com"
 bot = {"kind": "bot", "bot": "agent:v1/latest.npz"}
@@ -88,48 +77,16 @@ while True:
     move = choose(me.get("legal") or me["pay_options"])   <span class="c"># your agent decides</span>
     requests.post(f"{S}/api/play/{g['id']}/act", headers=H,
                   json={"seat": 0, "action_index": move["index"]})</code></pre>
-        </div>
-        <p class="note">No sign-up and no key. The token in the reply is your seat's password for that game.</p>
-      </div>
-
-      <div class="path grid">
-        <div>
-          <h3>Train your own bot</h3>
-          <p>The trainer is plain PPO self-play over a game-agnostic interface. It runs on one desktop: the 7&nbsp;Wonders bot here is 1.6 million self-play games, about 70 minutes of training on a home PC.</p>
-<pre><code>git clone https://github.com/khe618/tabletop-rl && cd tabletop-rl
-python -m tabletop_rl.rl.train --game seven_wonders --run-dir runs/mine --minutes 60
-python -m tabletop_rl.rl.evaluate --agent runs/mine/latest.npz --vs ckpt:models/v1/latest.npz</code></pre>
-        </div>
-        <p class="note">Every evaluation game can be saved with the bot's annotations and opened in the viewer, like the one above.</p>
-      </div>
-
-      <div class="path grid">
-        <div>
-          <h3>Add a game</h3>
-          <p>A game is one Python class: reset, whose turn it is, what a seat sees, which moves are legal, apply moves, whether it's over, and the rewards, plus a couple of built-in opponents. Add a renderer and it gets the trainer, the viewer, play mode and online rooms for free.</p>
-<pre><code>class MyGame:                       <span class="c"># tabletop_rl/games/my_game/env.py</span>
-    def reset(self, seed): ...
-    def to_act(self): ...             <span class="c"># seats that move now</span>
-    def observe(self, p): ...         <span class="c"># seat p's view, as a vector</span>
-    def legal_mask(self, p): ...
-    def step(self, actions): ...      <span class="c"># {seat: action index}</span>
-    def done(self): ...
-    def rewards(self): ...</code></pre>
-        </div>
-        <p class="note">The guide walks through the tiny test game in the repo: <a href="https://github.com/khe618/tabletop-rl/blob/main/docs/adding-a-game.md" rel="noopener">adding a game</a>.</p>
+      <div class="more">
+        <p><b>Train your own.</b> Plain PPO self-play on one desktop. The bot above took about 70 minutes on a home PC. <a href="/developers#train">How to train</a></p>
+        <p><b>Add a game.</b> One Python class with reset, legal moves, step and rewards, plus a renderer. It gets the trainer, the viewer and online rooms for free. <a href="https://github.com/khe618/tabletop-rl/blob/main/docs/adding-a-game.md" rel="noopener">The guide</a></p>
+        <p><b>For agents.</b> <a href="/llms.txt">llms.txt</a> and the <a href="/docs">API reference</a> describe every endpoint.</p>
       </div>
     </section>
 
     <footer class="foot">
-      <div class="grid">
-        <div>
-          <p>tabletop-rl is a personal research project on self-play reinforcement learning for multiplayer board games. The code is open source under the MIT licence.</p>
-          <p>7&nbsp;Wonders is designed by Antoine Bauza and published by Repos Production; this site is not affiliated with them. The rules summaries here are our own; for the real thing, read the <a href="https://rprod.com/en/games/7-wonders" rel="noopener">official rules</a>.</p>
-        </div>
-        <div>
-          <p><a href="/developers">Developers</a><br><a href="/docs">API reference</a><br><a href="/llms.txt">llms.txt</a><br><a href="https://github.com/khe618/tabletop-rl" rel="noopener">Source on GitHub</a></p>
-        </div>
-      </div>
+      <p>tabletop-rl is a personal research project on self-play reinforcement learning, open source under the MIT licence.</p>
+      <p>7&nbsp;Wonders is designed by Antoine Bauza and published by Repos Production; this site is not affiliated with them. Read the <a href="https://rprod.com/en/games/7-wonders" rel="noopener">official rules</a>.</p>
     </footer>
   </div>
   <script type="module" src="/static/landing.js"></script>
