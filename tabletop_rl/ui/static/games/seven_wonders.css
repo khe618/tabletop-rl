@@ -254,7 +254,6 @@
   background: linear-gradient(180deg, var(--sky1), var(--sky2));
   box-shadow: inset 0 0 0 3px rgba(40, 22, 8, .85), inset 0 0 0 5px rgba(255, 236, 200, .3), 0 6px 14px rgba(0, 0, 0, .5);
 }
-.role-me .wboard { height: 144px; }
 .wboard.side-night::before {
   /* Stars sit in the band between the name/stats row and the stage slots, so they never read as punctuation. */
   content: ""; position: absolute; inset: 5px; border-radius: 4px; pointer-events: none;
@@ -305,7 +304,6 @@
 .wb-head .seatpill { flex: 0 1 auto; min-width: 0; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
 :is(.role-left, .role-right, .role-far) .wb-name.long { font-size: 18px; letter-spacing: .02em; }
 .wb-name { font: 21px/1 var(--serif); letter-spacing: .05em; color: #fff8e8; text-shadow: 0 1px 0 rgba(0, 0, 0, .55), 0 0 8px rgba(0, 0, 0, .35); }
-.role-me .wb-name { font-size: 23px; }
 .wb-side, .wb-res {
   display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px 0 4px; border-radius: 10px;
   font: 600 12px/1 var(--sans); box-shadow: 0 1px 2px rgba(0, 0, 0, .45);
@@ -326,7 +324,6 @@
 .wb-stats .coin.purse b { font-size: 12px; }
 .wb-stats .laurel.vp { --s: 21px; }
 .wb-stats .laurel.vp b { font-size: 11px; }
-.role-me .wb-stats { top: 33px; grid-template-rows: repeat(2, 21px); }
 .wb-stats .shields-stat .ic, .wb-stats .tally .ic { --s: 17px; }
 .stat { display: inline-flex; align-items: center; gap: 2px; position: relative; }
 .stat .coin.purse { --s: 24px; }
@@ -351,7 +348,6 @@
 .mtok.loss { background: linear-gradient(#55525a, #2b2930); color: #d9d4dd; }
 
 .wb-stages { position: absolute; left: 7px; right: 7px; bottom: 6px; height: 50px; display: flex; gap: 6px; }
-.role-me .wb-stages { height: 56px; }
 .stage { position: relative; height: 100%; flex: 1 1 0; min-width: 0; border-radius: 5px; }
 .stage-plate {
   position: relative; z-index: 1; height: 100%; padding: 3px 5px 3px 3px; border-radius: 5px; font-size: 9px;
@@ -373,7 +369,6 @@
 .stage-eff .eg.prod.untradable { padding: 0 .15em; }
 .stage-label { font: 600 11px/1.1 var(--sans); color: #3a2410; min-width: 0;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.role-me .stage-label { font-size: 11.5px; }
 .stage.wide-eff .stage-eff { display: none; }
 .stage-done { position: absolute; right: -5px; top: -6px; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center;
   background: #2f7a3b; color: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
@@ -436,7 +431,7 @@
 .paychip small { margin-left: 3px; }
 
 /* ---------------------------------------------------------------- centre */
-.centre { position: absolute; left: 468px; top: 44px; width: 344px; height: 232px; display: flex; align-items: center; justify-content: space-between; }
+.centre { position: absolute; left: 468px; top: 44px; width: 344px; height: 216px; display: flex; align-items: center; justify-content: space-between; }
 .decks { width: 66px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .deck { position: relative; width: 46px; height: 64px; }
 .deck .back { position: absolute; width: 46px; height: 64px; }
