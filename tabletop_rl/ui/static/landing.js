@@ -1,15 +1,16 @@
-// Landing page: replays one annotated self-play game as a printed record
-// (moves with the bot's own odds), grows each seat's city as it goes, and
-// traces each seat's estimate of its chances. Then lists the games.
+// Landing page: replays one annotated self-play game on the game's own
+// board (the same renderer module the viewer uses), with the moves set beside
+// it as a printed record (each pick with the bot's own odds) and a trace of
+// each seat's estimate of its chances. Then lists the games.
 //
-// The record reads only the generic log contract (views, annotations,
-// final); the city strips use the view's `players[i].city` (cards by colour)
-// when a game has one, and are left out otherwise.
+// Everything here reads the generic log contract (views, annotations, final,
+// renderer, stylesheet); the game's look comes from its renderer.
 
-const STEP_MS = 1700;
+import { loadGame } from "./common.js";
+
+const STEP_MS = 2600;
 const END_PAUSE_MS = 9000;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const COLORS = ["brown", "grey", "blue", "yellow", "red", "green", "purple"];
 const ROMAN = ["", "I", "II", "III", "IV"];
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const pct = (p) => (p >= 0.995 ? "1.00" : p.toFixed(2).replace(/^0/, ""));
@@ -24,29 +25,30 @@ async function getJSON(url) {
 
 // ------------------------------------------------------------------ record
 class Record {
-  constructor(log, gameName) {
+  constructor(log, renderer) {
     this.log = log;
-    this.cards = log.context?.cards || {};
+    this.renderer = renderer;
+    this.ctx = log.context || {};
+    this.cards = this.ctx.cards || {};
     this.n = log.views[0]?.players?.length || 0;
-    this.hasCity = !!log.views[0]?.players?.[0]?.city;
     this.seats = (log.meta.players || []).map((s, i) => seatLabel(s, i));
-    this.steps = Object.keys(log.annotations || {}).map(Number).sort((a, b) => a - b);
-    this.values = [];      // [step][seat] estimate, carried forward
-    this.at = -1;
+    this.last = log.views.length - 1;
+    this.values = [];      // [turn][seat] estimate, carried forward
+    this.at = -1;          // the view on the board
     this.timer = null;
     this.paused = false;
+    this.gen = 0;          // bumped by reset/pause: a stale wait does nothing
     $("rec-full").href = `/play#log=${encodeURIComponent(log.path)}&step=0`;
     $("rec-title").textContent = `${log.game_title}: ${this.seats.map((s) => s.wonder || s.name).join(", ")}`;
     this.list = $("moves");
-    this.table = $("table");
+    this.board = $("board");
     this.trace = $("trace");
-    this.table.hidden = !this.hasCity;
   }
 
   start() {
     this.reset();
     if (reduced) {
-      for (let i = 0; i < this.steps.length; i++) this.advance(false);
+      while (this.at < this.last) this.advance(false);
       this.finish(false);
       $("rec-toggle").hidden = true;
       return;
@@ -55,23 +57,22 @@ class Record {
   }
 
   reset() {
+    this.gen++;
     this.at = -1;
     this.values = [];
     this.list.innerHTML = "";
     this.lastTurn = null;
-    this.drawTable(0, null);
     this.drawTrace();
   }
 
   tick() {
     clearTimeout(this.timer);
     if (this.paused) return;
-    if (this.at + 1 < this.steps.length) {
+    if (this.at < this.last) {
       this.advance(true);
-      this.timer = setTimeout(() => this.tick(), STEP_MS);
-    } else if (this.at + 1 === this.steps.length) {
+      this.wait(STEP_MS, () => this.tick());
+    } else if (!this.done) {
       this.finish(true);
-      this.at++;
       this.timer = setTimeout(() => { this.reset(); this.tick(); }, END_PAUSE_MS);
     } else {
       // resumed after the final score (a pause or a hidden tab cancelled the restart)
@@ -79,36 +80,55 @@ class Record {
     }
   }
 
+  // ms after the step, then however long the board's own moment runs
+  // (whenIdle: e.g. the end-of-age military summary)
+  wait(ms, fn) {
+    const g = this.gen;
+    this.timer = setTimeout(async () => {
+      let idle;
+      try { idle = this.renderer.whenIdle?.(); } catch { idle = null; }
+      if (idle) await Promise.resolve(idle).catch(() => {});
+      if (g === this.gen && !this.paused) fn();
+    }, ms);
+  }
+
   toggle() {
     this.paused = !this.paused;
     $("rec-toggle").textContent = this.paused ? "Play" : "Pause";
     $("rec-toggle").setAttribute("aria-pressed", String(this.paused));
     if (!this.paused) this.tick();
-    else clearTimeout(this.timer);
+    else { this.gen++; clearTimeout(this.timer); }
   }
 
+  // Put view at+1 on the board; the moves that led to it join the record.
   advance(animate) {
     this.at++;
-    const v = this.steps[this.at];
-    const view = this.log.views[v];
-    const rows = this.log.annotations[v] || [];
+    this.done = false;
+    const view = this.log.views[this.at];
+    try {
+      this.renderer.render(this.board, view, this.ctx);
+    } catch (e) {
+      console.error(e);
+    }
+    if (this.at === 0) { this.drawTrace(); return; }
+    const from = this.log.views[this.at - 1];
+    const rows = this.log.annotations[this.at - 1] || [];
     const prev = this.values[this.values.length - 1] || Array(this.n).fill(null);
     const cur = prev.slice();
     for (const r of rows) if (typeof r.value === "number") cur[r.seat] = r.value;
     this.values.push(cur);
 
-    const kind = view.decision?.kind;
+    const kind = from.decision?.kind;
     let block = this.lastTurn;
     if (kind !== "pay" || !block) {
       block = document.createElement("li");
-      block.className = "turn" + (animate ? " in" : "");
-      block.innerHTML = `<div class="turn-h">${esc(turnTitle(view))}</div>`;
+      block.className = "r-turn" + (animate ? " r-in" : "");
+      block.innerHTML = `<div class="r-turn-h">${esc(turnTitle(from))}</div>`;
       this.list.appendChild(block);
       this.lastTurn = block;
     }
-    for (const r of rows) block.insertAdjacentHTML("beforeend", this.moveRow(r, view));
+    for (const r of rows) block.insertAdjacentHTML("beforeend", this.moveRow(r, from));
     this.list.scrollTo({ top: this.list.scrollHeight, behavior: animate ? "smooth" : "auto" });
-    this.drawTable(v + 1, animate ? view : null);
     this.drawTrace();
   }
 
@@ -120,54 +140,32 @@ class Record {
     const what = describe(chosen.label, next, this.cards);
     const odd = chosen.p < 0.5;
     const altTxt = alt && alt.p >= 0.05
-      ? `<div class="alt">over ${esc(plain(alt.label))}, ${pct(alt.p)}</div>` : "";
-    return `<div class="mv">
-      <span class="who">P${r.seat + 1}</span>
-      <span class="what">${what}</span>
-      <span class="odds"><span class="bar"><i style="width:${Math.round(chosen.p * 100)}%"></i></span>${pct(chosen.p)}</span>
-      <span class="mk"${odd ? ' title="The bot gave its own pick under even odds"' : ""}>${odd ? "!?" : ""}</span>
+      ? `<div class="r-alt">over ${esc(plain(alt.label))}, ${pct(alt.p)}</div>` : "";
+    return `<div class="r-mv">
+      <span class="r-who">P${r.seat + 1}</span>
+      <span class="r-what">${what}</span>
+      <span class="r-odds"><span class="r-bar"><i style="width:${Math.round(chosen.p * 100)}%"></i></span>${pct(chosen.p)}</span>
+      <span class="r-mk"${odd ? ' title="The bot gave its own pick under even odds"' : ""}>${odd ? "!?" : ""}</span>
       ${altTxt}
     </div>`;
   }
 
   finish(animate) {
+    this.done = true;
     const f = this.log.final;
     if (!f) return;
     const total = f.rows.find((r) => r.total) || f.rows[f.rows.length - 1];
     const order = f.placing || f.players.map((_, i) => i);
     const li = document.createElement("li");
-    li.className = "turn final" + (animate ? " in" : "");
-    li.innerHTML = `<div class="turn-h">Final score</div><ol>${order.map((p) =>
+    li.className = "r-turn r-final" + (animate ? " r-in" : "");
+    li.innerHTML = `<div class="r-turn-h">Final score</div><ol>${order.map((p) =>
       `<li><span>${esc(this.seats[p]?.wonder || f.players[p])}</span><span>${esc(total.values[p])}</span></li>`).join("")}</ol>`;
     this.list.appendChild(li);
     this.list.scrollTo({ top: this.list.scrollHeight, behavior: animate ? "smooth" : "auto" });
-    this.drawTable(this.log.views.length - 1, null);
-  }
-
-  drawTable(vi, changed) {
-    if (!this.hasCity) return;
-    const view = this.log.views[Math.min(vi, this.log.views.length - 1)];
-    const before = changed ? this.log.views[vi - 1] : null;
-    this.table.innerHTML = view.players.map((pl, i) => {
-      const had = new Set(before ? Object.values(before.players[i].city).flat() : []);
-      const grps = COLORS.map((c) => {
-        const ids = pl.city[c] || [];
-        if (!ids.length) return "";
-        return `<span class="grp">${ids.map((id) =>
-          `<span class="crd k-${c}${before && !had.has(id) ? " new" : ""}" title="${esc(this.cards[id]?.name || id)}"></span>`).join("")}</span>`;
-      }).join("");
-      const total = this.seats[i]?.stages ?? 3;
-      const stages = Array.from({ length: total }, (_, s) => `<span class="stg${s < pl.stages_built ? " on" : ""}"></span>`).join("");
-      return `<div class="seat">
-        <div class="seat-name">${esc(this.seats[i]?.wonder || `Seat ${i + 1}`)}<small>P${i + 1}, ${esc(this.seats[i]?.side || "")}</small></div>
-        <div class="strip">${grps}<span class="stages" title="Wonder stages built">${stages}</span></div>
-        <div class="vp">${pl.vp ?? ""}<small>points</small></div>
-      </div>`;
-    }).join("");
   }
 
   drawTrace() {
-    const W = 300, H = 170, N = Math.max(this.steps.length - 1, 1);
+    const W = 300, H = 170, N = Math.max(this.last - 1, 1);
     const y = (val) => (H / 2) - Math.max(-1.2, Math.min(1.2, val)) / 1.2 * (H / 2 - 4);
     let svg = `<line class="axis" x1="0" y1="${H}" x2="${W}" y2="${H}"/><line class="mid" x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}"/>`;
     for (let s = 0; s < this.n; s++) {
@@ -207,11 +205,11 @@ function describe(label, next, cards) {
   const k = card?.color || "none";
   const base = String(label).split(" · ");
   if (next?.kind === "pay") return `<i>pays neighbours: ${esc((base[1] || base[0]).replace(/^pay /, "").replace(" / ", " coins left, ").replace(/ right$/, " right"))}</i>`;
-  if (/^Build /.test(base[0])) return `<span class="chip k-${k}"></span>${esc(base[0].slice(6))}`;
+  if (/^Build /.test(base[0])) return `<span class="r-chip k-${k}"></span>${esc(base[0].slice(6))}`;
   const m = /^Wonder stage with (.*)$/.exec(base[0]);
-  if (m) return `<span class="chip k-none"></span><i>wonder stage</i>, using ${esc(m[1])}`;
+  if (m) return `<span class="r-chip k-none"></span><i>wonder stage</i>, using ${esc(m[1])}`;
   const d = /^Discard (.*?) \((\+\d+)\)$/.exec(base[0]);
-  if (d) return `<span class="chip k-none"></span><i>discards</i> ${esc(d[1])} <i>for ${esc(d[2])} coins</i>`;
+  if (d) return `<span class="r-chip k-none"></span><i>discards</i> ${esc(d[1])} <i>for ${esc(d[2])} coins</i>`;
   return esc(base[0]);
 }
 
@@ -227,11 +225,11 @@ function renderGames(games) {
         <h3><a href="${esc(g.hub)}">${esc(g.title.replace(/\s*\(.*\)$/, ""))}</a></h3>
         <p class="tag">${esc(a.tagline)}</p>
         <p class="facts">${esc(a.players)}, ${esc(a.length)}. Play the bot alone or with friends in an online room.</p>
-        <div class="acts">
-          <a class="act main" href="/play#play">Play against the bot</a>
-          <a class="act" href="${esc(watch)}">Watch a game</a>
-          ${g.rules ? `<a class="act" href="${esc(g.rules)}">Rules</a>` : ""}
-          <a class="act" href="${esc(g.hub)}">More</a>
+        <div class="s-acts">
+          <a class="s-act main" href="/play#play">Play against the bot</a>
+          <a class="s-act" href="${esc(watch)}">Watch a game</a>
+          ${g.rules ? `<a class="s-act" href="${esc(g.rules)}">Rules</a>` : ""}
+          <a class="s-act" href="${esc(g.hub)}">More</a>
         </div>
       </div>
       <div>
@@ -255,13 +253,15 @@ async function main() {
   if (!featured) { $("record").hidden = true; return; }
   try {
     const log = await getJSON(`/api/logs/${featured.about.sample.split("/").map(encodeURIComponent).join("/")}`);
-    const rec = new Record(log, featured.name);
+    const renderer = await loadGame(log);
+    const rec = new Record(log, renderer);
     $("rec-toggle").addEventListener("click", () => rec.toggle());
     document.addEventListener("visibilitychange", () => {
       if (document.hidden && !rec.paused) rec.toggle();
     });
     rec.start();
   } catch (e) {
+    console.error(e);
     $("moves").innerHTML = `<li class="note">The sample game didn't load (${esc(e.message)}).</li>`;
   }
 }

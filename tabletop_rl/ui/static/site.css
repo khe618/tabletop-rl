@@ -46,12 +46,12 @@ a:hover { color: var(--proof); }
 .mast nav a:hover { color: var(--ink); }
 
 /* ---------------------------------------------------------------- buttons */
-.act { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px 10px; border: 1px solid var(--ink); border-radius: 2px;
+.s-act { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px 10px; border: 1px solid var(--ink); border-radius: 2px;
   font: 600 16px/1 var(--sans); text-decoration: none; color: var(--ink); background: transparent; cursor: pointer; }
-.act:hover { background: var(--ink); color: var(--paper); }
-.act.main { background: var(--ink); color: var(--paper); }
-.act.main:hover { background: var(--proof); border-color: var(--proof); }
-.acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.s-act:hover { background: var(--ink); color: var(--paper); }
+.s-act.main { background: var(--ink); color: var(--paper); }
+.s-act.main:hover { background: var(--proof); border-color: var(--proof); }
+.s-acts { display: flex; flex-wrap: wrap; gap: 10px; }
 
 /* ---------------------------------------------------------------- sections */
 .sec { padding: 64px 0 0; }

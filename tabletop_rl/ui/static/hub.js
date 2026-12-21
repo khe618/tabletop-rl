@@ -63,11 +63,11 @@ async function main() {
         <h1>${esc(short(game.title))}</h1>
         <p class="stand">${esc(a.tagline)}</p>
         <p class="facts-row">${esc(a.players)}, ${esc(a.length)}.</p>
-        <div class="acts">
-          <a class="act main" href="/play#play">Play against the bot</a>
-          <a class="act" href="/play#play">Start an online room</a>
-          ${a.sample ? `<a class="act" href="${esc(watchHref(a.sample))}">Watch a game</a>` : ""}
-          ${game.rules ? `<a class="act" href="${esc(game.rules)}">Rules and card reference</a>` : ""}
+        <div class="s-acts">
+          <a class="s-act main" href="/play#play">Play against the bot</a>
+          <a class="s-act" href="/play#play">Start an online room</a>
+          ${a.sample ? `<a class="s-act" href="${esc(watchHref(a.sample))}">Watch a game</a>` : ""}
+          ${game.rules ? `<a class="s-act" href="${esc(game.rules)}">Rules and card reference</a>` : ""}
         </div>
       </div>
       <div>${winsHtml(a.bot)}</div>
