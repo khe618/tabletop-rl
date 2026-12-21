@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Developers: play, train and add games with tabletop-rl</title>
+  <meta name="description" content="Drive the tabletop-rl bots from your own code or LLM agent over a small HTTP API, train your own self-play bot, or add a new game.">
+  <link rel="canonical" href="/developers">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Barlow+Semi+Condensed:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/static/site.css">
+  <link rel="stylesheet" href="/static/pages.css">
+</head>
+<body>
+  <div class="page">
+    <header class="mast">
+      <a class="name" href="/">tabletop<i>-rl</i></a>
+      <nav aria-label="Site">
+        <a href="/#games">Games</a>
+        <a href="/developers" aria-current="page">Developers</a>
+        <a href="/docs">API reference</a>
+        <a href="https://github.com/khe618/tabletop-rl" rel="noopener">Source</a>
+      </nav>
+    </header>
+
+    <section class="head grid">
+      <div>
+        <h1>Developers</h1>
+        <p class="stand">Everything on this site goes through a small HTTP API with no sign-up and no key. A script, a reinforcement-learning agent or an LLM agent can take a seat exactly as a person does.</p>
+      </div>
+      <nav class="toc note" aria-label="On this page">
+        <a href="#play">Play a game from code</a>
+        <a href="#example">A complete example</a>
+        <a href="#rooms">Online rooms</a>
+        <a href="#train">Train your own bot</a>
+        <a href="#add">Add a game</a>
+        <a href="#limits">Limits</a>
+      </nav>
+    </section>
+
+    <section class="sec" id="play">
+      <div class="grid"><h2>Play a game from code</h2><div></div></div>
+
+      <div class="step grid">
+        <div>
+          <h3>Start a game</h3>
+<pre><code>POST /api/play/new
+{"game": "seven_wonders",
+ "seats": [{"kind": "human", "name": "my-agent"},
+           {"kind": "bot", "bot": "agent:v1/latest.npz"},
+           {"kind": "bot", "bot": "greedy"}]}</code></pre>
+          <p>Each seat is a person or program (<code>"human"</code>) or a bot. The reply carries the game's <code>id</code>, its static <code>context</code> (card data and so on), and a <code>token</code>. The token is shown only once: send it as the <code>X-Play-Token</code> header on every later call.</p>
+        </div>
+        <p class="note"><b>Which bots?</b> <code>GET /api/play/bots?game=seven_wonders</code> lists them: the trained agent, plus scripted ones (<code>random</code>, <code>greedy</code>, <code>science</code>, <code>military</code>, <code>mixed</code>). The deal's seed is random and stays secret until the game ends.</p>
+      </div>
+
+      <div class="step grid">
+        <div>
+          <h3>Read your seat's view</h3>
+<pre><code>GET /api/play/{id}/view?seat=0          X-Play-Token: …</code></pre>
+          <p>The reply has <code>status</code> and <code>view</code>. The status is the same for every game: <code>done</code>, <code>to_act</code> (seats deciding now) and <code>waiting</code> (seats a decision is still owed by). Act when <code>waiting</code> contains your seat.</p>
+          <p>The view is what your seat may know, and nothing else: no other seat's hand. Its shape belongs to the game. In 7&nbsp;Wonders your legal moves are <code>view.players[0].legal</code>, or <code>view.players[0].pay_options</code> when the game asks how to split a purchase between your neighbours.</p>
+        </div>
+        <p class="note">Simultaneous moves: in 7&nbsp;Wonders everyone picks at once, so all three seats are in <code>to_act</code>. The bots answer instantly; your seat stays in <code>waiting</code> until you move.</p>
+      </div>
+
+      <div class="step grid">
+        <div>
+          <h3>Make a move</h3>
+<pre><code>POST /api/play/{id}/act                 X-Play-Token: …
+{"seat": 0, "action_index": 40}</code></pre>
+          <p>Send the <code>index</code> of one legal move. An illegal index gets a 400 with the reason. When everyone has moved, the game steps forward and the bots choose their next moves.</p>
+        </div>
+        <p class="note">When the game ends, <code>status.final</code> holds the score sheet and <code>status.log_path</code> names the saved replay.</p>
+      </div>
+    </section>
+
+    <section class="sec" id="example">
+      <div class="grid"><h2>A complete example</h2><div></div></div>
+      <div class="step grid">
+        <div>
+          <p>This plays one game against two copies of the bot and picks random legal moves. Replace <code>choose</code> with your agent. The file is <a href="https://github.com/khe618/tabletop-rl/blob/main/examples/play_vs_bot.py" rel="noopener">examples/play_vs_bot.py</a>; the test suite runs this exact code, so it stays correct.</p>
+<pre><code id="example-code">def choose(legal: list[dict]) -&gt; dict:
+    """Your agent goes here: return one of the legal moves. Each has an
+    ``index`` (what you send back) plus game-specific detail: for a card,
+    ``kind`` (build / wonder / discard), ``card`` and ``pay`` (coins to the
+    left neighbour, right neighbour, bank)."""
+    return random.choice(legal)
+
+
+def play(http, base: str = SITE, name: str = "my-agent") -&gt; dict:
+    """Play a full game as seat 0; returns the final status. ``http`` is
+    anything with requests-style ``get`` / ``post`` (a ``requests.Session``)."""
+    g = http.post(f"{base}/api/play/new", json={
+        "game": "seven_wonders",
+        "seats": [{"kind": "human", "name": name}, BOT, BOT],
+    }).json()
+    headers = {"X-Play-Token": g["token"]}          # this seat's password for this game
+    while True:
+        v = http.get(f"{base}/api/play/{g['id']}/view?seat=0", headers=headers).json()
+        if v["status"]["done"]:
+            return v["status"]
+        if 0 not in v["status"]["waiting"]:            # the bots are still deciding
+            time.sleep(0.2)
+            continue
+        me = v["view"]["players"][0]
+        move = choose(me.get("legal") or me["pay_options"])   # pay_options: how to pay neighbours
+        http.post(f"{base}/api/play/{g['id']}/act", headers=headers,
+                  json={"seat": 0, "action_index": move["index"]})</code></pre>
+        </div>
+        <p class="note">For an LLM agent, describe each legal move to the model and ask for one index back. The <code>context</code> from the start reply has a readable name and effect for every card.</p>
+      </div>
+    </section>
+
+    <section class="sec" id="rooms">
+      <div class="grid"><h2>Online rooms</h2><div></div></div>
+      <div class="step grid">
+        <div>
+          <p>Rooms are how people play each other: <code>POST /api/rooms</code> creates one (you host and sit in seat 0), others <code>POST /api/rooms/{id}/join</code> with a seat and a name, and the host fills empty seats with bots and starts. Each seat gets its own token in the <code>X-Seat-Token</code> header. Moves are <code>POST /api/rooms/{id}/act</code>; updates arrive over the WebSocket at <code>/ws/rooms/{id}</code>, or by polling <code>/api/rooms/{id}/view</code>.</p>
+          <p>A program can join a room someone shared, but please only take a seat you were invited to. The full list of endpoints is in the <a href="/docs">API reference</a>.</p>
+        </div>
+        <div></div>
+      </div>
+    </section>
+
+    <section class="sec" id="train">
+      <div class="grid"><h2>Train your own bot</h2><div></div></div>
+      <div class="step grid">
+        <div>
+          <p>The trainer is PPO with self-play against a pool of earlier versions of itself, written against a game-agnostic interface. The bundled 7&nbsp;Wonders bot is 1.6 million self-play games, about 70 minutes on a home PC with the Rust engine.</p>
+<pre><code>git clone https://github.com/khe618/tabletop-rl && cd tabletop-rl
+python -m venv .venv && .venv/Scripts/pip install -e ".[ui,rl,dev]"
+python -m tabletop_rl.rl.train --game seven_wonders --run-dir runs/mine --minutes 60
+python -m tabletop_rl.rl.evaluate --agent runs/mine/latest.npz --vs ckpt:models/v1/latest.npz
+python -m tabletop_rl.rl.curves runs/mine          <span class="c"># writes runs/mine/curves.html</span></code></pre>
+          <p>The 7&nbsp;Wonders engine is fastest built from Rust (<code>maturin develop --release -m rust/wonders_core/Cargo.toml</code>); the trainer uses it when it's built (<code>--vec-env auto</code>). <code>evaluate --save-logs</code> writes annotated games the viewer can open.</p>
+        </div>
+        <p class="note">The reward is the final placing (+1, 0, −1) plus a small term for the score margin, given only at the end of the game. Everything the bot knows about strategy came from playing itself.</p>
+      </div>
+    </section>
+
+    <section class="sec" id="add">
+      <div class="grid"><h2>Add a game</h2><div></div></div>
+      <div class="step grid">
+        <div>
+          <p>A game lives in its own package under <code>tabletop_rl/games/</code> and exposes <code>ENV_FACTORY</code>, a function that returns an object with this interface. That's all the trainer needs.</p>
+<pre><code>class MyGame:
+    spec = EnvSpec("my_game", obs_dim=34, action_dim=5, n_players=3)
+    scripted_names = ("random",)
+
+    def reset(self, seed): ...          <span class="c"># a new game, fully set by the seed</span>
+    def to_act(self): ...               <span class="c"># seats deciding now</span>
+    def observe(self, p): ...           <span class="c"># float32 vector: only what seat p may know</span>
+    def legal_mask(self, p): ...        <span class="c"># bool vector over action_dim</span>
+    def step(self, actions): ...        <span class="c"># {seat: action index}</span>
+    done: bool
+    def rewards(self): ...              <span class="c"># per seat, at the end</span>
+    def scripted(self, name): ...       <span class="c"># a built-in opponent</span>
+    def export_log(self, annotations=None, players=None): ...</code></pre>
+          <p>To show the game on this site as well, add a UI plugin: Python that turns a log into views, plus an ES module that draws a view. The game then gets the replay viewer, play mode and online rooms with no other changes.</p>
+        </div>
+        <p class="note">The repo has a tiny three-player bidding game, <code>tabletop_rl/games/toy</code>, written to prove the trainer doesn't depend on 7&nbsp;Wonders. The <a href="https://github.com/khe618/tabletop-rl/blob/main/docs/adding-a-game.md" rel="noopener">adding a game</a> guide walks through it.</p>
+      </div>
+    </section>
+
+    <section class="sec" id="limits">
+      <div class="grid"><h2>Limits</h2><div></div></div>
+      <div class="step grid">
+        <div>
+          <p>The site runs on one small free server. Games and rooms live in memory, so a restart ends them. The server keeps the 64 most recent games against the bot (starting a new one drops the oldest), and each address can hold three open rooms. Request bodies are capped. After about 15 idle minutes the server sleeps, and the next request takes several seconds to wake it.</p>
+          <p>Please keep automated play to a game at a time. For heavy use, such as training against the bot, run the server locally: <code>python -m tabletop_rl.ui --port 8077</code>.</p>
+        </div>
+        <div></div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <div class="grid">
+        <div><p>tabletop-rl is open source under the MIT licence. 7&nbsp;Wonders belongs to Repos Production; this site is not affiliated with them.</p></div>
+        <div><p><a href="/">Home</a><br><a href="/llms.txt">llms.txt</a><br><a href="/openapi.json">OpenAPI schema</a></p></div>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

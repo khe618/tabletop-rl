@@ -259,6 +259,30 @@ class SevenWondersPlugin:
     renderer = "games/seven_wonders.js"
     stylesheet = "games/seven_wonders.css"
     rules_page = "games/seven_wonders_rules.html"
+    # Public listing for the landing page and the game hub. The bot numbers are
+    # from `evaluate --agent models/v1/latest.npz --games 1000` on 2026-12-20
+    # (greedy play, 1002 games per table); refresh them when the model changes.
+    about = {
+        "tagline": "Draft cards over three ages to build a city and one of the seven wonders.",
+        "players": "3 players",
+        "length": "18 picks over three ages",
+        "sample": "@samples/seven_wonders/v1-agent-selfplay_seed2026.json",
+        "credit": ("7 Wonders is a game by Antoine Bauza, published by Repos Production. This is an "
+                   "unofficial fan project; card names and rules belong to their owners."),
+        "official_rules": "https://rprod.com/en/games/7-wonders",
+        "bot": {
+            "name": "v1",
+            "trained_games": 1611264,
+            "wins": [
+                {"vs": "greedy bots", "rate": 0.859},
+                {"vs": "military bots", "rate": 0.791},
+                {"vs": "science bots", "rate": 0.955},
+                {"vs": "a mixed table", "rate": 0.853},
+            ],
+            "avg_score": 60.7,
+            "opp_avg_score": 46.0,
+        },
+    }
 
     def reference(self) -> dict[str, Any]:
         """Static game data for the rules page: every card and wonder side."""
