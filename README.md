@@ -17,10 +17,19 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 | Evaluate | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --games 1200` |
 | Ladder | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --ladder runs/v1` |
 | Training curves | `python -m tabletop_rl.rl.curves runs/v1` writes `runs/v1/curves.html` |
-| Viewer + play | `python -m tabletop_rl.ui --port 8077`, then open http://127.0.0.1:8077/ |
+| Site, viewer + play | `python -m tabletop_rl.ui --port 8077`, then open http://127.0.0.1:8077/ (the app itself is at `/play`) |
 
 The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`.
+
+## Playing from code, adding a game
+
+- `examples/play_vs_bot.py` plays a full game against the bot over the HTTP API; the developers page (`/developers`) and `/llms.txt` describe the API.
+- `docs/adding-a-game.md` explains how a new game plugs into the trainer and the site.
 
 ## Hosted play site
 
 `render.yaml` deploys the play site to Render's free tier (https://tabletop-rl.onrender.com). It runs only numpy, FastAPI and uvicorn, plus the bundled agent in `models/v1/latest.npz`. The site is public and indexable, as the owner decided on 2026-12-20. Card and wonder names and the rules belong to the 7 Wonders publisher, so if they object, the fallback is to reskin the game with original names.
+
+## Licence
+
+MIT (see `LICENSE`). 7 Wonders is a game by Antoine Bauza, published by Repos Production; this is an unofficial fan project, and card names and rules belong to their owners.

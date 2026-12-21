@@ -1,0 +1,60 @@
+# Adding a game
+
+A game joins tabletop-rl in two layers, and you can stop after the first:
+
+1. **An environment** (`GameEnv`). The trainer, evaluation and ladder need nothing else, so the game can be trained on at this point.
+2. **A UI plugin** (`GamePlugin`, optional). This adds the replay viewer, play mode against the bots, online rooms and a page on the site.
+
+The repo's toy game, `tabletop_rl/games/toy/`, is a complete first layer in under 200 lines. It's a three-player sealed-bid card game, and it exists to prove the trainer has no 7 Wonders code in it. Read it alongside this guide.
+
+## 1. The environment
+
+Make a package `tabletop_rl/games/<name>/` whose `__init__.py` exposes `ENV_FACTORY`: a callable that returns a fresh environment. `make_env("<name>")` finds it by the package name.
+
+```python
+# tabletop_rl/games/my_game/__init__.py
+from .env import MyGame
+ENV_FACTORY = MyGame
+```
+
+The environment implements the `GameEnv` protocol in `tabletop_rl/rl/env.py` (its docstring is the reference):
+
+| Member | What it does |
+|---|---|
+| `spec: EnvSpec` | `EnvSpec(name, obs_dim, action_dim, n_players)`: the fixed sizes the network is built for. |
+| `reset(seed)` | Start a new game. The seed must fully determine it, so games can be replayed. |
+| `to_act()` | The seats that must decide now; empty when the game is over. Several seats deciding at once (simultaneous moves) is normal. |
+| `observe(p)` | A `float32` vector of length `obs_dim` with only what seat `p` may know. |
+| `legal_mask(p)` | A `bool` vector of length `action_dim`, all False when `p` isn't deciding. |
+| `step({p: action})` | Apply one action for every seat in `to_act()`. |
+| `done` | Whether the game is over. |
+| `rewards()` | Per-seat reward at the end. `placement_rewards` and `margin_rewards` in `env.py` give the +1 / 0 / −1 placing plus a small margin term that 7 Wonders uses. |
+| `scripted_names`, `scripted(name)` | Built-in opponents: `scripted(name)` returns `policy(env, p, rng) -> action`. Training mixes them in, and evaluation measures against them. |
+| `export_log(annotations=None, players=None)` | A JSON-able record of the game. With a UI plugin, the viewer opens it. |
+
+Things that matter more than they look:
+
+- **The action space is fixed.** Every possible action has an index below `action_dim`, and the legal mask picks the ones allowed now. Moves with parameters (a card *and* how to pay for it) are either separate indices or a follow-up decision. 7 Wonders does the second for paying neighbours.
+- **Observations must not leak.** The trainer trusts `observe(p)`. If it contains another seat's hidden cards, the bot learns to cheat and falls apart against people.
+- **Speed is training time.** The trainer runs thousands of games a second when the environment is fast. Profile `step` and `observe` before a long run. 7 Wonders has a Rust port for this reason, but a pure-Python environment trains fine for smaller games.
+
+Then train and evaluate:
+
+```bash
+python -m tabletop_rl.rl.train --game my_game --run-dir runs/my_game --minutes 30
+python -m tabletop_rl.rl.evaluate --agent runs/my_game/latest.npz
+```
+
+Add tests next to the others in `tests/`: `test_rl.py` shows how the toy game is checked end to end.
+
+## 2. The UI plugin
+
+To show the game in the viewer, export `PLUGIN` from the game package: an object implementing `GamePlugin` in `tabletop_rl/ui/plugins.py`. The module docstring there defines each contract precisely. In short:
+
+- **Replays:** `matches(raw)`, `load_log(path)`, `meta(log)`, `views(log)` (one JSON view per decision), `final(log)` (the score table), `annotations(log)` (the bot's odds per move) and `context(log)` (static data for the renderer).
+- **Renderer:** `renderer`, the path under `tabletop_rl/ui/static/` of an ES module exporting `render(container, view, context)`. It may also give a `stylesheet`.
+- **Play mode** (optional): `play_snapshot`, `play_context`, `play_view` and `play_events`, plus `renderPlay(container, view, context, {seat, onAct, locked})` in the renderer. A seat's view must contain only what that seat may know.
+- **Rules page** (optional): `rules_page`, a standalone HTML file under `ui/static/`, served at `/rules/<name>`.
+- **Listing on the site** (optional): an `about` dict with at least a `tagline`. The game then appears on the landing page and gets a page at `/games/<name>`. See the 7 Wonders plugin for the other fields (`players`, `length`, `sample`, `bot`, `credit`, `official_rules`).
+
+The web app itself never imports a game. Everything game-specific goes through the plugin, and `tests/test_ui.py` checks that.

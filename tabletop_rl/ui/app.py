@@ -3,9 +3,15 @@ everything game-specific comes from a ``GamePlugin`` (see ``plugins.py``).
 
 Endpoints
 ---------
-``GET /``                    the viewer page
+``GET /``                    the landing page (old ``/#log=``, ``#play=``, ``#room=``
+                             links are forwarded to ``/play`` by the page itself)
+``GET /play``                the viewer / play app
+``GET /games/{name}``        a game's hub page (404 for unknown or unlisted games)
+``GET /developers``          the developer guide; ``GET /llms.txt`` its plain-text map
+``GET /sitemap.xml``         the public pages, for search engines
 ``GET /static/...``          frontend files (generic shell + game renderers)
-``GET /api/games``           installed games (+ ``rules`` URL when the plugin has a rules page)
+``GET /api/games``           installed games (+ ``rules`` URL when the plugin has a rules page,
+                             + ``about`` / ``hub`` when the plugin lists itself publicly)
 ``GET /api/games/{n}/reference``  the plugin's static reference data (``plugin.reference()``)
 ``GET /rules/{name}``        the plugin's rules page (``plugin.rules_page``, under ui/static)
 ``GET /api/logs?mine=a,b``   the log list: every log under the logs directory
@@ -100,6 +106,17 @@ def _ip_header() -> str:
     Cloudflare (Render's edge), which overwrites it. Opt-in via the
     ``CLIENT_IP_HEADER`` env var: trusted only where the deploy sets it."""
     return os.environ.get("CLIENT_IP_HEADER", "").strip().lower()
+
+
+def _origin(request: Request) -> str:
+    """The site's public origin for absolute links (sitemap, llms.txt):
+    ``SITE_URL`` when set, else the request's host, with the scheme the edge
+    proxy reports in ``X-Forwarded-Proto`` (uvicorn behind Render sees http)."""
+    site = os.environ.get("SITE_URL", "").strip().rstrip("/")
+    if site:
+        return site
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip() or request.url.scheme
+    return f"{proto}://{request.url.netloc}"
 
 
 def client_address(conn: HTTPConnection) -> tuple[str | None, str]:
@@ -340,7 +357,13 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             with suppress(asyncio.CancelledError):
                 await task
 
-    app = FastAPI(title="Replay viewer", lifespan=lifespan)
+    app = FastAPI(
+        title="tabletop-rl",
+        summary="Self-play RL bots for tabletop games: play them, watch them, drive them from your own code.",
+        description=("Play a game against the bots over HTTP: `POST /api/play/new`, then read "
+                     "`/api/play/{id}/view` and send moves to `/api/play/{id}/act`. "
+                     "A worked example is at [/developers](/developers)."),
+        lifespan=lifespan)
     app.add_middleware(BodyLimit, limit=MAX_BODY)
     app.state.store = store
     app.state.rooms = rooms
@@ -354,8 +377,8 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return {"ip": ip, "source": source, "forwarded_hops": len(hops)}
 
     @app.get("/robots.txt", include_in_schema=False)
-    def robots() -> PlainTextResponse:
-        return PlainTextResponse("User-agent: *\nAllow: /\n")
+    def robots(request: Request) -> PlainTextResponse:
+        return PlainTextResponse(f"User-agent: *\nAllow: /\nSitemap: {_origin(request)}/sitemap.xml\n")
     app.state.play = play
 
     def _play(fn, *a, **kw):
@@ -573,6 +596,12 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             # shutdown) cannot tell from its own
             await asyncio.wait([*tasks, gone])
 
+    def _listed(plugin: GamePlugin) -> bool:
+        """Whether a game shows on the landing page and gets a hub (its plugin
+        carries an ``about`` dict with at least a ``tagline``)."""
+        about = getattr(plugin, "about", None)
+        return isinstance(about, dict) and bool(about.get("tagline"))
+
     def _rules_file(plugin: GamePlugin) -> Path | None:
         rel = getattr(plugin, "rules_page", None)
         if not rel:
@@ -587,6 +616,9 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             g = {"name": p.name, "title": p.title}
             if _rules_file(p):
                 g["rules"] = f"/rules/{p.name}"
+            if _listed(p):
+                g["about"] = p.about
+                g["hub"] = f"/games/{p.name}"
             out.append(g)
         return out
 
@@ -614,9 +646,53 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     def get_log(rel: str) -> dict:
         return store.detail(rel)
 
+    # Site pages (landing, developers, llms.txt) live in static/site/: they are
+    # copy about this deployment's games, unlike the game-agnostic shell.
+    def _page(name: str) -> FileResponse:
+        return FileResponse(STATIC_DIR / name, media_type="text/html", headers={"Cache-Control": "no-cache"})
+
     @app.get("/", include_in_schema=False)
-    def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+    def landing() -> FileResponse:
+        return _page("site/landing.html")
+
+    @app.get("/play", include_in_schema=False)
+    def viewer() -> FileResponse:
+        return _page("index.html")
+
+    @app.get("/games/{name}", include_in_schema=False)
+    def hub(name: str) -> FileResponse:
+        p = registry.by_name.get(name)
+        if p is None or not _listed(p):
+            raise HTTPException(404, f"no game page for {name!r}")
+        return _page("hub.html")
+
+    @app.get("/developers", include_in_schema=False)
+    def developers() -> FileResponse:
+        return _page("site/developers.html")
+
+    @app.get("/llms.txt", include_in_schema=False)
+    def llms_txt(request: Request) -> PlainTextResponse:
+        base = _origin(request)
+        games = "\n".join(f"- [{p.title}]({base}/games/{p.name}): {p.about['tagline']}"
+                          + (f" Rules: {base}/rules/{p.name}" if _rules_file(p) else "")
+                          for p in registry.plugins if _listed(p))
+        text = (STATIC_DIR / "site" / "llms.txt").read_text(encoding="utf-8")
+        return PlainTextResponse(text.replace("{base}", base).replace("{games}", games),
+                                 media_type="text/markdown; charset=utf-8")
+
+    @app.get("/sitemap.xml", include_in_schema=False)
+    def sitemap(request: Request) -> PlainTextResponse:
+        base = _origin(request)
+        paths = ["/", "/developers"]
+        for p in registry.plugins:
+            if _listed(p):
+                paths.append(f"/games/{p.name}")
+                if _rules_file(p):
+                    paths.append(f"/rules/{p.name}")
+        urls = "".join(f"<url><loc>{base}{x}</loc></url>" for x in paths)
+        return PlainTextResponse('<?xml version="1.0" encoding="UTF-8"?>'
+                                 f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>',
+                                 media_type="application/xml")
 
     app.mount("/static", RevalidatedStatic(directory=STATIC_DIR), name="static")
     return app
