@@ -150,7 +150,7 @@ def test_human_flow_and_rejections(client):
     assert act(0, legal[0]).status_code == 409
     rep = client.get(f"/api/logs/{st['log_path']}").json()
     ann_seats = {row["seat"] for rows in rep["annotations"].values() for row in rows}
-    assert ann_seats == {1}
+    assert ann_seats == {0, 1}   # the agent, and its review of the person; not the scripted bot
     assert "Me" in rep["meta"]["players"][0]
 
 
@@ -307,3 +307,60 @@ def test_seed_is_random_large_and_hidden_until_the_game_is_over(client, app):
     assert st["done"] and st["seed"] == seed
     rep = client.get(f"/api/logs/{st['log_path']}")
     assert rep.status_code == 200 and rep.json()["meta"]["seed"] == seed
+
+
+def test_a_finished_game_is_reviewed(client, app):
+    """The default agent goes over the person's decisions; nothing shows before the end."""
+    d = new_game(client, [{"kind": "human", "name": "Ana"}, {"kind": "bot", "bot": "greedy"},
+                          {"kind": "bot", "bot": AGENT}])
+    made = 0
+    while True:
+        v = client.get(f"/api/play/{d['id']}/view?seat=0", headers=tok(d)).json()
+        if v["status"]["done"]:
+            break
+        assert v["status"]["reviewed"] == [] and "review" not in v["view"]
+        r = client.post(f"/api/play/{d['id']}/act", headers=tok(d),
+                        json={"seat": 0, "action_index": choices(v["view"], 0)[0]})
+        assert r.status_code == 200, r.text
+        made += 1
+    assert v["status"]["reviewed"] == [0]
+    log = client.get(f"/api/logs/{v['status']['log_path']}").json()
+    assert log["review"]["by"] == AGENT
+    (p,) = log["review"]["players"]
+    assert p["seat"] == 0 and "Ana" in p["name"]
+    assert 0 <= p["agreed"] <= p["decisions"] <= made
+    rows = [(int(i), r) for i, per in log["annotations"].items() for r in per if r.get("review")]
+    assert len(rows) == made and all(r["seat"] == 0 for _, r in rows)
+    assert all(sum(m["chosen"] for m in r["moves"]) == 1 for _, r in rows)
+    gaps = [x["best"]["p"] - x["played"]["p"] for x in p["apart"]]
+    assert gaps == sorted(gaps, reverse=True) and all(g >= 0.1 for g in gaps)
+    listed = next(e for e in client.get("/api/logs").json() if e["path"] == log["path"])
+    assert listed["review"][0]["decisions"] == p["decisions"] and listed["closest"]["seat"] == 2
+
+
+def test_a_game_goes_on_without_a_reviewer(tmp_path, runs_dir):
+    """No trained agent, or one that fails: the game still plays and saves."""
+    from tabletop_rl.rl.agents import PolicyAgent
+    for runs, broken in ((tmp_path / "none", False), (runs_dir, True)):
+        app = create_app(tmp_path / f"logs{broken}", runs_dir=runs)
+        c = TestClient(app)
+        d = new_game(c, [{"kind": "human"}, {"kind": "bot", "bot": "greedy"}, {"kind": "bot", "bot": "greedy"}])
+        with mock.patch.object(PolicyAgent, "act_annotated", side_effect=RuntimeError) if broken else mock.MagicMock():
+            while not (v := c.get(f"/api/play/{d['id']}/view?seat=0", headers=tok(d)).json())["status"]["done"]:
+                assert c.post(f"/api/play/{d['id']}/act", headers=tok(d),
+                              json={"seat": 0, "action_index": choices(v["view"], 0)[0]}).status_code == 200
+        assert v["status"]["reviewed"] == []
+        assert c.get(f"/api/logs/{v['status']['log_path']}").json()["review"] is None
+
+
+def test_review_summary():
+    from tabletop_rl.ui.review import review_of
+    row = lambda seat, *ps: {"seat": seat, "moves": [{"label": f"m{i}", "p": p, "chosen": i == 0}  # noqa: E731
+                                                     for i, p in enumerate(ps)]}
+    rows = {0: [row(0, .2, .8), row(1, .9, .1)], 1: [row(0, .5, .5)], 2: [row(0, 1.0)], 3: [row(0, .05, .95)]}
+    r = review_of({"review": {"by": "x", "steps": {"0": [0, 1, 2, 3, 9]}}}, rows, ["Ana", "Bo"])
+    (p,) = r["players"]
+    assert (p["name"], p["decisions"], p["agreed"]) == ("Ana", 3, 1)      # forced moves don't count; a tie agrees
+    assert [d["step"] for d in p["apart"]] == [3, 0] and [d["step"] for d in p["close"]] == [1]
+    assert "review" not in rows[0][1]
+    assert review_of({}, rows, []) is None

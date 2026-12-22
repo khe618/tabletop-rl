@@ -14,7 +14,7 @@
 // Finished games' log paths go to localStorage "logs.mine", which the replay
 // list asks the server for (a public server lists nothing else but samples).
 
-import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, myLogs, rememberLog, showOverDialog, toast } from "./common.js";
+import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, myLogs, rememberLog, reviewLink, showOverDialog, toast } from "./common.js";
 import { createRoom, roomName } from "./room.js";
 
 export { myLogs };
@@ -365,10 +365,9 @@ function showPass(seat) {
 
 function thinkingNote() {
   if (st.status?.done && st.status.log_path) {
-    return `<p class="muted">The bots' move probabilities and value estimates are saved with this game.</p>
-      <a class="link-btn" href="#log=${encodeURIComponent(st.status.log_path)}&step=0">Review in replay ›</a>`;
+    return reviewLink(st.status, st.shown);
   }
-  return `<p class="muted">Hidden while you play: the bots' thinking would show their hands. It is saved with the game and shown in replay afterwards.</p>`;
+  return `<p class="muted">Hidden while you play: the bots' thinking would show their hands. When the game ends you can see it, along with what the bot would have done in your place.</p>`;
 }
 
 async function showSeat(seat) {
@@ -425,6 +424,6 @@ function showOver() {
   const id = st.id;
   afterMoment(st.renderer).then(() => {
     if (st.id !== id || st.overDismissed) return;
-    showOverDialog($("board"), st.status, { onClose: () => { st.overDismissed = true; } });
+    showOverDialog($("board"), st.status, { seat: st.shown, onClose: () => { st.overDismissed = true; } });
   });
 }

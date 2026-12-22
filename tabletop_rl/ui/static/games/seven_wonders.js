@@ -1295,8 +1295,10 @@ function drawPhone(view, ctx) {
 // demo (optional): the table as a showcase, without its controls, seen from
 // seat 0. `odds` is this view's annotation rows: each card in the hand shows
 // how likely the bot was to use it. `reveal` then marks the card it chose.
-export function render(container, view, ctx, { demo = null } = {}) {
+// seat (optional): sit at that player's place; without it the viewer stays put.
+export function render(container, view, ctx, { demo = null, seat = null } = {}) {
   ui.demo = demo;
+  if (seat != null) ui.viewAs = seat;
   if (demo) { ui.viewAs = 0; ui.showHands = false; }
   motion.deferId++;
   ui.mode = "replay";

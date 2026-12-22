@@ -22,12 +22,18 @@ kinds) is written under ``<logs>/play/`` so replay mode lists it.
 Hidden information is the plugin's job: ``play_view(env, seat, ...)`` must
 return only what ``seat`` may know. This module never sends a seat anything
 else (bot annotations stay server-side until the game is over and saved).
+
+Reviews. The game's default trained agent also looks at every decision a
+person makes, from that seat's view, and its move probabilities are saved with
+the log (``review.py``). Nobody sees them before the game is over: the status
+only says which seats have a review once it is.
 """
 
 from __future__ import annotations
 
 import io
 import json
+import logging
 import os
 import random
 import hmac
@@ -44,6 +50,8 @@ import numpy as np
 
 from tabletop_rl.rl.agents import PolicyAgent, arrays_to_params
 from tabletop_rl.rl.env import make_env
+
+log = logging.getLogger(__name__)
 
 AGENT_PREFIX = "agent:"
 MAX_SESSIONS = 64
@@ -201,6 +209,8 @@ class Session:
     step: int = 0                                   # decisions resolved
     chosen: dict[int, int] = field(default_factory=dict)   # this decision's picks so far
     annotations: dict[int, dict[int, dict]] = field(default_factory=dict)
+    reviewer: Any = None                            # Seat of the agent that reviews people's moves
+    reviewed: dict[int, list[int]] = field(default_factory=dict)   # seat -> steps
     prev: Any = None                                # plugin snapshot before the last step
     history: list[list[str]] = field(default_factory=list)  # per seat
     public_history: list[str] | None = None         # a spectator's (online rooms only)
@@ -292,6 +302,7 @@ class PlayManager:
         env.reset(seed)
         s = Session(id=uuid.uuid4().hex[:12], game=game, plugin=plugin, env=env, seats=made,
                     seed=seed, history=[[] for _ in range(n)])
+        s.reviewer = self._reviewer(game, env, seed)
         for p in range(n):
             s.history[p] = list(plugin.play_events(None, env, p))
         if not register:
@@ -306,6 +317,28 @@ class PlayManager:
                 self.sessions.pop(oldest.id, None)
             self.sessions[s.id] = s
         return s
+
+    def _reviewer(self, game: str, env, seed: int) -> Seat | None:
+        """The agent that reviews people's moves: the game's default one, if any."""
+        try:
+            agents = self.agents.listing(game)
+            return self._bot_seat(game, env, seed, 0, agents[0]["id"], "") if agents else None
+        except Exception:  # noqa: BLE001 - a game without a review is still a game
+            log.exception("no reviewer for %s", game)
+            return None
+
+    @staticmethod
+    def _review(s: Session, seat: int) -> None:
+        """Save what the reviewer would do at the decision ``seat`` just made."""
+        if s.reviewer is None:
+            return
+        try:
+            _, ann = s.reviewer.policy.act_annotated(s.env, seat, s.reviewer.rng)
+        except Exception:  # noqa: BLE001 - never cost anyone their move
+            log.exception("review failed for %s", s.game)
+            return
+        s.annotations.setdefault(s.step, {})[seat] = ann
+        s.reviewed.setdefault(seat, []).append(s.step)
 
     def get(self, sid: str) -> Session:
         s = self.sessions.get(sid)
@@ -336,6 +369,7 @@ class PlayManager:
             if not (0 <= index < len(mask)) or not mask[index]:
                 raise PlayError(f"action {index} is not legal for seat {seat}")
             s.chosen[seat] = int(index)
+            self._review(s, seat)
             self._advance(s)
 
     def set_seat_bot(self, s: Session, seat: int, bot: str) -> None:
@@ -396,6 +430,8 @@ class PlayManager:
         d = s.env.export_log(annotations=s.annotations, players=names)
         d["seats"] = [seat.public() for seat in s.seats]
         d["mode"] = "play"
+        if s.reviewed:
+            d["review"] = {"by": s.reviewer.bot, "steps": {str(p): v for p, v in sorted(s.reviewed.items())}}
         stamp = time.strftime("%Y%m%d-%H%M%S")
         slug = re.sub(r"[^A-Za-z0-9]+", "-", "-".join(names)).strip("-")[:60] or "game"
         out_dir = self.logs_dir / "play"
@@ -426,6 +462,7 @@ class PlayManager:
             "done": env.done,
             "log_path": s.log_path,
             "final": s.final,
+            "reviewed": sorted(s.reviewed) if s.log_path else [],
         }
 
     def context(self, s: Session) -> dict:

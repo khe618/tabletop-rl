@@ -24,7 +24,7 @@ async function main() {
   document.getElementById("credits").innerHTML = creditHtml(game);
 
   let logs = [];
-  try { logs = (await replays()).filter((l) => l.game === name); } catch { /* the list stays empty */ }
+  try { logs = (await replays()).filter((l) => l.game === name && !(l.dir === "samples" && l.review)); } catch { /* the list stays empty */ }
 
   hub.innerHTML = `
     <section class="head">

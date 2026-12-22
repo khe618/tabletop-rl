@@ -17,7 +17,8 @@ Endpoints
 ``GET /api/logs?mine=a,b``   the log list: every log under the logs directory
                              (recursive) plus the samples directory; with
                              ``public`` only the samples plus the ``mine`` paths
-``GET /api/logs/{path}``     one log: meta, views, final, annotations, context
+``GET /api/logs/{path}``     one log: meta, views, final, annotations, review
+                             (``review.py``; None unless a person played), context
                              (samples live under ``@samples/``)
 
 Play mode (see ``play.py``)
@@ -86,6 +87,7 @@ from starlette.requests import HTTPConnection
 
 from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
+from .review import review_of
 from .rooms import CLEANUP_EVERY, CLOSE_AUTH, PRESENCE_EVERY, Outbox, RoomManager, close_code
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -289,7 +291,12 @@ class LogStore:
             if raw.get("note"):
                 entry["note"] = str(raw["note"])
             if entry.get("annotated"):
-                entry["closest"] = self._closest(plugin.annotations(log))
+                rows = plugin.annotations(log)
+                review = review_of(raw, rows, entry.get("players") or [])   # also marks its rows
+                if review:
+                    entry["review"] = [{k: p[k] for k in ("seat", "name", "decisions", "agreed")}
+                                       for p in review["players"]]
+                entry["closest"] = self._closest(rows)
         except Exception as e:  # noqa: BLE001 - show unreadable logs, don't hide them
             entry["error"] = f"{type(e).__name__}: {e}"
         return entry
@@ -301,6 +308,8 @@ class LogStore:
         best = None
         for step, rows in annotations.items():
             for r in rows:
+                if r.get("review"):     # a person's decision
+                    continue
                 moves = sorted(r.get("moves", []), key=lambda m: -m["p"])[:3]
                 if len(moves) > 1 and (best is None or moves[0]["p"] < best["moves"][0]["p"]):
                     best = {"seat": r["seat"], "step": step, "moves": [
@@ -314,7 +323,7 @@ class LogStore:
             self._detail.move_to_end(key)
             return self._detail[key]
         try:
-            plugin, _ = self._read(path)
+            plugin, raw = self._read(path)
         except (OSError, ValueError) as e:
             raise HTTPException(422, f"cannot read {rel}: {e}") from None
         if plugin is None:
@@ -322,16 +331,18 @@ class LogStore:
         try:
             log = plugin.load_log(path)
             ctx = plugin.context(log) if hasattr(plugin, "context") else {}
+            meta, rows = plugin.meta(log), plugin.annotations(log)
             data = {
                 "path": rel,
                 "game": plugin.name,
                 "game_title": plugin.title,
                 "renderer": f"/static/{plugin.renderer}",
                 "stylesheet": f"/static/{plugin.stylesheet}" if plugin.stylesheet else None,
-                "meta": plugin.meta(log),
+                "meta": meta,
                 "views": plugin.views(log),
                 "final": plugin.final(log),
-                "annotations": {str(k): v for k, v in plugin.annotations(log).items()},
+                "review": review_of(raw, rows, meta.get("players") or []),   # marks its rows, so before them
+                "annotations": {str(k): v for k, v in rows.items()},
                 "context": ctx,
             }
         except Exception as e:  # noqa: BLE001

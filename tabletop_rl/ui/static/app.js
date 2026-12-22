@@ -12,11 +12,13 @@
 // Play mode (play.js) shares the bar, board and drawer: "#play" (or no
 // hash) is the new-game form, "#new=<game>" deals a game with the usual seats
 // at once, "#friends=<game>" the online-room form, "#play=<id>" a hot-seat game in progress, "#room=<id>" an
-// online room (room.js), "#log=<path>" a replay.
+// online room (room.js), "#log=<path>" a replay ("&review=<seat>": go over that
+// player's game with the bot, review.js).
 
 import { $, esc, finalTableHtml, loadGame, myLogs } from "./common.js";
 import { legendHtml, Outlook, outlookOf, seatName, signed, swings } from "./outlook.js";
 import { initPlay, isPlaying, leave as leavePlay, quickStart, resumeGame, showFriends, showSetup } from "./play.js";
+import { Review } from "./review.js";
 import { initRoom, inRoom, leaveRoom, openRoom } from "./room.js";
 
 const ui = {
@@ -29,6 +31,7 @@ const ui = {
   playGen: 0,
   showAllMoves: false,
   wasAtEnd: false,
+  review: null,      // the bot's review of a person's game, when the log has one
   outlook: null,     // graph of the bots' estimates, when the log has them
 };
 
@@ -95,7 +98,7 @@ function setRulesGame(game) {
 }
 
 // ------------------------------------------------------------------ one log
-async function openLog(path, step = 0) {
+async function openLog(path, step = 0, seat = null) {
   stopPlay();
   if (isPlaying()) leavePlay();
   if (inRoom()) leaveRoom();
@@ -126,9 +129,26 @@ async function openLog(path, step = 0) {
     .join("");
   renderFinal();
   drawOutlook();
+  drawReview(seat);
   renderList();
   setDrawer(drawerDefault(!!ui.outlook));
   go(Math.min(Math.max(step, 0), data.views.length - 1));
+}
+
+// Go over a person's game with the bot (the log says whose moves it looked at).
+function drawReview(seat) {
+  closeReview();
+  if (!ui.data.review) return;
+  ui.review = new Review({ section: $("review-section"), box: $("review"), strip: $("review-strip") }, ui.data, seat, {
+    onStep: (step) => { stopPlay(); if (phone()) setDrawer(false); go(step); },
+    onSeat: () => go(ui.step, ui.review.me.seat),
+  });
+  ui.sitAt = ui.review.me.seat;
+}
+function closeReview() {
+  ui.review?.close();
+  ui.review = null;
+  ui.sitAt = null;
 }
 
 // The bots' estimates over the whole game, and where they moved most.
@@ -153,13 +173,15 @@ $("swings").addEventListener("click", (e) => {
   if (b) { stopPlay(); go(Number(b.dataset.step)); }
 });
 
-function go(step) {
+// seat: also move to that player's place at the table
+function go(step, seat = ui.sitAt) {
   if (!ui.data) return;
   const n = ui.data.views.length;
   ui.step = Math.min(Math.max(step, 0), n - 1);
   const view = ui.data.views[ui.step];
   try {
-    ui.renderer.render($("board"), view, ui.data.context || {});
+    ui.renderer.render($("board"), view, ui.data.context || {}, seat == null ? {} : { seat });
+    ui.sitAt = null;       // after that the viewer may sit anywhere
   } catch (e) {
     console.error(e);
     $("board").innerHTML = `<div class="error-box">Renderer error: ${esc(e.message || e)}</div>`;
@@ -178,11 +200,12 @@ function go(step) {
     : `<li class="muted">Nothing yet.</li>`;
   renderAnnotations();
   ui.outlook?.go(ui.step);
+  ui.review?.go(ui.step);
   const atEnd = ui.step === n - 1;
   document.querySelector(".final-wrap")?.classList.toggle("at-end", atEnd);
   if (atEnd && !ui.wasAtEnd) $("final-section").open = true;
   ui.wasAtEnd = atEnd;
-  history.replaceState(null, "", `#log=${encodeURIComponent(ui.data.path)}&step=${ui.step}`);
+  history.replaceState(null, "", `#log=${encodeURIComponent(ui.data.path)}&step=${ui.step}${ui.review ? `&review=${ui.review.me.seat}` : ""}`);
 }
 
 function renderAnnotations() {
@@ -344,13 +367,14 @@ document.addEventListener("keydown", (e) => {
 function fromHash() {
   const h = new URLSearchParams(location.hash.slice(1));
   return { log: h.get("log"), step: Number(h.get("step") || 0), play: h.has("play"), game: h.get("play"), room: h.get("room"),
-    quick: h.get("new"), auto: h.has("auto"), friends: h.has("friends") ? h.get("friends") : null };
+    quick: h.get("new"), review: h.has("review") ? Number(h.get("review")) : null, auto: h.has("auto"), friends: h.has("friends") ? h.get("friends") : null };
 }
 
 // ------------------------------------------------------------------ play mode
 function enterPlay() {
   stopPlay();
   ui.data = null;
+  closeReview();
   $("controls").hidden = true;
   $("timeline").hidden = true;
   if (window.innerWidth < 1400) setSidebar(false);
@@ -375,7 +399,7 @@ function route(h) {
   if (h.friends !== null) return showFriends(h.friends);
   if (!h.log) return h.game ? resumeGame(h.game) : showSetup();
   if (ui.data && ui.data.path === h.log) return go(h.step);
-  return openLog(h.log, h.step).then(() => { if (h.auto) startPlay(); });
+  return openLog(h.log, h.step, h.review).then(() => { if (h.auto) startPlay(); });
 }
 
 // Follow hand-edited or pasted deep links. Our own replaceState calls don't fire hashchange.

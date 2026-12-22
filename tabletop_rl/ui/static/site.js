@@ -15,7 +15,9 @@ export const shortTitle = (g) => g.title.replace(/\s*\(.*\)$/, "");
 export const playHref = (g) => `/play#new=${encodeURIComponent(g.name)}`;          // deals a game at once
 export const friendsHref = (g) => `/play#friends=${encodeURIComponent(g.name)}`;   // online room form
 export const logHref = (path) => `/play#log=${encodeURIComponent(path)}&step=0&auto`;
-export const sampleLog = (g) => getJSON(`/api/logs/${g.about.sample.split("/").map(encodeURIComponent).join("/")}`);
+export const reviewHref = (path, seat, step = 0) => `/play#log=${encodeURIComponent(path)}&step=${step}&review=${seat}`;
+export const getLog = (path) => getJSON(`/api/logs/${path.split("/").map(encodeURIComponent).join("/")}`);
+export const sampleLog = (g) => getLog(g.about.sample);
 export const stepName = (view) => String(view.title || "").split(" · ").slice(0, 2).join(", ");
 export const percent = (p) => (p > 0.99 && p < 1 ? "over 99%" : p < 0.01 ? "under 1%" : `${Math.round(p * 100)}%`);
 export const LOAD_ERROR = "The server may be waking up; reload in a few seconds.";
@@ -43,9 +45,10 @@ export async function replays() {
 // A list of replays, each with its closest call: the decision a bot was least sure of.
 export function drawReplays(box, logs) {
   const plain = (s) => String(s ?? "").replace(/^P\d+\s*/, "");
-  box.innerHTML = `<ol class="reps">${logs.map((l) => `<li><a href="${esc(logHref(l.path))}">
+  box.innerHTML = `<ol class="reps">${logs.map((l) => `<li><a href="${esc(l.review ? reviewHref(l.path, l.review[0].seat) : logHref(l.path))}">
       <span class="r-text"><strong>${esc(l.note || l.title)}</strong>
-        <span>${l.winner ? `Won by ${esc(plain(l.winner))}` : ""}</span></span>
+        <span>${l.winner ? `Won by ${esc(plain(l.winner))}` : ""}</span>
+        ${(l.review || []).map((p) => `<span>${esc(plain(p.name).split(" · ")[0])} matched the bot ${p.agreed} of ${p.decisions} times</span>`).join("")}</span>
       ${l.closest ? `<div class="r-call"><span>The closest call, ${esc(plain(l.players?.[l.closest.seat]).split(" · ")[0])} at step ${l.closest.step}</span>${movesHtml(l.closest.moves, { count: 3 })}</div>` : ""}
     </a></li>`).join("")}</ol>`;
 }

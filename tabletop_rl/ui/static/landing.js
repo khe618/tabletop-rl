@@ -3,11 +3,11 @@
 // shows the choice. Under it, that bot's
 // likeliest moves. The featured game comes first; with several games that have a
 // sample replay, a row of names above the board switches between them, and the
-// play buttons and the figures below follow.
+// play buttons and the sections below follow.
 
 import { $, esc, loadGame } from "./common.js";
-import { movesHtml, strategyChart, trainingChart } from "./chart.js";
-import { friendsHref, getJSON, listedGames, playHref, sampleLog, shortTitle } from "./site.js";
+import { movesHtml, strategyChart } from "./chart.js";
+import { friendsHref, getJSON, getLog, listedGames, playHref, reviewHref, sampleLog, shortTitle, stepName } from "./site.js";
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const THINK_MS = 2800;         // the odds are up, the choice isn't
@@ -92,15 +92,21 @@ function offer(g) {
   $("go-friends").href = friendsHref(g);
 }
 
-// The figures: how training went, and how the bot plays.
-async function learned(g, turn) {
-  const load = (url) => (url ? getJSON(url).catch((e) => { console.error(e); return null; }) : null);
-  const [record, strategy] = await Promise.all([load(g.about.training), load(g.about.strategy)]);
+// Below the board: a reviewed game, and how the bot plays.
+async function more(g, turn) {
+  const load = (path, get) => (path ? get(path).catch((e) => { console.error(e); return null; }) : null);
+  const [log, strategy] = await Promise.all([load(g.about.review, getLog), load(g.about.strategy, getJSON)]);
   if (turn !== showing) return;
-  $("learned").hidden = !record && !strategy;
-  $("f-curve").hidden = !record;
-  $("f-strategy").hidden = !strategy;
-  if (record) trainingChart($("c-plot"), record, { table: false, drawIn: true });
+  const p = log?.review?.players[0];
+  $("review").hidden = !p;
+  if (p) {
+    $("rv-score").textContent = `The bot would have made the same choice ${p.agreed} of ${p.decisions} times`;
+    $("rv-open").href = reviewHref(log.path, p.seat);
+    $("rv-list").innerHTML = p.apart.slice(0, 3).map((d) => `<li><a href="${esc(reviewHref(log.path, p.seat, d.step))}">
+      <span>${esc(stepName(log.views[d.step]))}</span>
+      ${movesHtml([{ ...d.best, label: `Bot: ${d.best.label}`, chosen: true }, { ...d.played, label: `Played: ${d.played.label}` }], { count: 2, reveal: true })}</a></li>`).join("");
+  }
+  $("study").hidden = !strategy;
   if (strategy) {
     $("s-title").textContent = strategy.title;
     $("s-note").textContent = strategy.note;
@@ -111,7 +117,7 @@ async function learned(g, turn) {
 async function showGame(g) {
   const turn = ++showing;
   offer(g);
-  learned(g, turn);
+  more(g, turn);
   document.querySelectorAll("#game-names button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.game === g.name)));
   try {
     const log = await sampleLog(g);

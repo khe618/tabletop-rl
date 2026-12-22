@@ -7,8 +7,8 @@
     // Room links and replays used to live at "/#room=…" and "/#log=…": send them on to the app.
     if (/^#(log|play|room)(=|&|$)/.test(location.hash)) location.replace("/play" + location.hash);
   </script>
-  <title>tabletop-rl: teaching AI to play modern board games</title>
-  <meta name="description" content="Bots trained through self-play to play modern board games, starting from just the rules. Play against them in your browser and see how they think.">
+  <title>tabletop-rl: train against an AI that taught itself the game</title>
+  <meta name="description" content="Play modern board games against bots that learned through self-play, then go over your game with the bot, move by move. Open source, so you can add your own game.">
   <link rel="canonical" href="/">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -31,8 +31,8 @@
   <main class="page">
     <section class="hero">
       <div>
-        <h1>Teaching AI to play modern board games</h1>
-        <p class="lede">We train bots through self-play, starting from just the rules. Play against them and see how they think.</p>
+        <h1>Train against an AI that taught itself the game</h1>
+        <p class="lede">Play modern board games against bots that learned by playing themselves. Then go over your game with the bot, move by move.</p>
         <div class="h-play">
           <a class="s-act main big" id="go" href="/play#play">Play against the AI</a>
           <a class="s-act big" id="go-friends" href="/play#friends">Play with friends</a>
@@ -51,23 +51,53 @@
       </div>
     </section>
 
-    <section class="h-learn" id="learned" hidden>
-      <h2>What it learned by playing itself</h2>
-      <div class="h-figs">
-        <figure class="fig" id="f-curve">
-          <h3>Win rate against other versions of itself</h3>
-          <p class="note">Each point is a version saved during training, playing two others picked at random.</p>
-          <div id="c-plot"></div>
-        </figure>
-        <figure class="fig" id="f-strategy">
-          <h3 id="s-title"></h3>
-          <p class="note" id="s-note"></p>
-          <div id="strategy"></div>
-        </figure>
+    <section class="h-sec h-split" id="review" hidden>
+      <div>
+        <h2>Go over your game with the bot</h2>
+        <p class="lede">When a game ends, see each move you made next to the one the bot would have made, and how sure it was. It works for games against the AI and games with friends.</p>
+        <a class="s-act" id="rv-open" href="/watch">Open this review</a>
       </div>
-      <a class="s-link" href="/how-it-learns">How the bots learn</a>
+      <figure class="fig">
+        <h3 id="rv-score"></h3>
+        <p class="note">An example game, with a simple scripted player in the person's seat.</p>
+        <ol class="h-rev" id="rv-list"></ol>
+      </figure>
+    </section>
+
+    <section class="h-sec" id="study" hidden>
+      <h2>Study how it plays</h2>
+      <figure class="fig">
+        <h3 id="s-title"></h3>
+        <p class="note" id="s-note"></p>
+        <div id="strategy"></div>
+      </figure>
     </section>
   </main>
+
+  <section class="h-dev">
+    <div class="page h-split">
+      <div>
+        <h2>Bring your own board game</h2>
+        <p class="lede">You write the rules and draw the board. Self-play training, online rooms, replays and game reviews are already built. It's open source, and training runs on your own computer.</p>
+        <div class="s-acts">
+          <a class="s-act main" href="https://github.com/khe618/tabletop-rl/blob/main/docs/adding-a-game.md" rel="noopener">Add a game</a>
+          <a class="s-act" href="/developers">Developer docs</a>
+        </div>
+      </div>
+      <pre><code>class MyGame:
+    spec = EnvSpec("my_game", obs_dim, action_dim, n_players)
+
+    def reset(self, seed): ...      <span class="c"># deal a new game</span>
+    def to_act(self): ...           <span class="c"># who decides now</span>
+    def observe(self, seat): ...    <span class="c"># only what that seat may know</span>
+    def legal_mask(self, seat): ...
+    def step(self, actions): ...
+    def rewards(self): ...
+
+<span class="c"># then let it play itself</span>
+python -m tabletop_rl.rl.train --game my_game --run-dir runs/my_game</code></pre>
+    </div>
+  </section>
 
   <footer class="foot">
     <div class="page">

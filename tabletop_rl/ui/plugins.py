@@ -24,6 +24,9 @@ without controls. ``odds`` is the view's annotation rows, to draw on the
 game's own pieces; ``reveal`` is false while the bot is still choosing and
 true once its move should be marked. A renderer may ignore it.
 
+The replay viewer may pass ``{seat}`` to ``render`` instead: show the table
+from that player's place (a game review opens at the reviewed player's).
+
 Play contract (optional; a plugin with ``play_view`` can be played, see
 ``play.py``). The game's ``GameEnv`` (``tabletop_rl.rl.env.make_env(plugin.name)``)
 runs the game; the plugin only renders it:

@@ -85,7 +85,8 @@ export async function afterMoment(renderer) {
   }
 }
 
-export function showOverDialog(container, { final, log_path }, { newHref = "#play", newLabel = "New game", onClose } = {}) {
+// seat: the player looking at it, offered a review of their game if it has one.
+export function showOverDialog(container, { final, log_path, reviewed }, { seat = null, newHref = "#play", newLabel = "New game", onClose } = {}) {
   container.querySelector(":scope > .play-over")?.remove();
   const winner = final && final.placing?.length ? final.players[final.placing[0]] : null;
   const box = document.createElement("div");
@@ -95,9 +96,8 @@ export function showOverDialog(container, { final, log_path }, { newHref = "#pla
   box.innerHTML = `<div class="over-card">
     <h2>Game over${winner ? `: ${esc(winner.split(" · ")[0])} wins` : ""}</h2>
     ${final ? finalTableHtml(final) : `<p class="muted">No score table.</p>`}
-    <p class="muted small">Saved as ${esc(log_path || "?")}</p>
     <div class="over-actions">
-      ${log_path ? `<a class="btn primary" href="#log=${encodeURIComponent(log_path)}&step=0">Review in replay</a>` : ""}
+      ${log_path ? `<a class="btn primary" href="#log=${encodeURIComponent(log_path)}&step=0${reviewed?.includes(seat) ? `&review=${seat}">Review your game` : `">Watch the replay`}</a>` : ""}
       <a class="btn" href="${esc(newHref)}">${esc(newLabel)}</a>
       <button class="btn" data-over-close>Look at the table</button>
     </div></div>`;
@@ -105,4 +105,11 @@ export function showOverDialog(container, { final, log_path }, { newHref = "#pla
   box.querySelector("[data-over-close]").addEventListener("click", () => { box.remove(); onClose?.(); });
   box.querySelector(".btn")?.focus();
   return box;
+}
+
+// The drawer's way into a finished game's review (or its replay).
+export function reviewLink({ log_path, reviewed }, seat) {
+  const mine = reviewed?.includes(seat);
+  return `<p class="muted">${mine ? "See each of your moves next to the one the bot would have made." : "See what the bots were thinking at every move."}</p>
+    <a class="link-btn" href="#log=${encodeURIComponent(log_path)}&step=0${mine ? `&review=${seat}` : ""}">${mine ? "Review your game" : "Watch the replay"}</a>`;
 }

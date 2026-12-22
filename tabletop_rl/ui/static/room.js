@@ -18,7 +18,7 @@
 // socket is down the page polls every 3 s and reconnects with backoff
 // (1 s doubling to 15 s), showing a "Reconnecting…" pill.
 
-import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, rememberLog, showOverDialog, toast } from "./common.js";
+import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, rememberLog, reviewLink, showOverDialog, toast } from "./common.js";
 
 const KEY = (id) => `room.${id}`;
 const NAME_KEY = "room.name";
@@ -639,7 +639,7 @@ function paintGame() {
   else title = you == null ? `Watching · ${d.view.title || ""}` : "Waiting for the bots";
   $("step-title").textContent = title;
   document.title = mine ? `Your move · ${PAGE_TITLE}` : PAGE_TITLE;
-  setDrawer({ events: d.history, final: s.done ? s.final : null, done: s.done, logPath: s.log_path });
+  setDrawer({ events: d.history, final: s.done ? s.final : null, done: s.done, logPath: s.log_path, reviewed: s.reviewed, seat: you });
   if (s.done) {
     if (!R.remembered && s.log_path && you != null) {
       rememberLog(s.log_path);
@@ -655,7 +655,7 @@ function paintGame() {
         if (g !== gen) return;
         R.overWaiting = false;
         if (R.overDismissed || board.querySelector(":scope > .play-over")) return;
-        showOverDialog(board, s, { newHref: "#play", newLabel: "New game", onClose: () => { R.overDismissed = true; } });
+        showOverDialog(board, s, { seat: you, newHref: "#play", newLabel: "New game", onClose: () => { R.overDismissed = true; } });
       });
     }
   }
@@ -681,14 +681,13 @@ async function act(index) {
   if (g === gen) await sync();
 }
 
-function setDrawer({ events = null, final = null, done = false, logPath = null } = {}) {
+function setDrawer({ events = null, final = null, done = false, logPath = null, reviewed = [], seat = null } = {}) {
   $("events").innerHTML = events && events.length
     ? events.slice().reverse().map((e) => `<li>${esc(e)}</li>`).join("")
     : `<li class="muted">Nothing yet.</li>`;
   $("annotations").innerHTML = done && logPath
-    ? `<p class="muted">The bots' move probabilities and value estimates are saved with this game.</p>
-       <a class="link-btn" href="#log=${encodeURIComponent(logPath)}&step=0">Review in replay ›</a>`
-    : `<p class="muted">Hidden while you play: the bots' thinking would show their hands. It is saved with the game and shown in replay afterwards.</p>`;
+    ? reviewLink({ log_path: logPath, reviewed }, seat)
+    : `<p class="muted">Hidden while you play: the bots' thinking would show their hands. When the game ends you can see it, along with what the bot would have done in your place.</p>`;
   $("final").innerHTML = final ? finalTableHtml(final) : `<p class="muted">The score table appears when the game ends.</p>`;
   if (final) $("final-section").open = true;
 }

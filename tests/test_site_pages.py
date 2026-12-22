@@ -107,3 +107,10 @@ def test_landing_names_no_game_or_bot(client):
         low = text.lower()
         for word in ("wonders", "seven_wonders", "v1/latest", "million"):
             assert word not in low
+
+
+def test_home_example_review(client):
+    g = next(g for g in client.get("/api/games").json() if g.get("about", {}).get("review"))
+    log = client.get(f"/api/logs/{g['about']['review']}").json()
+    (p,) = log["review"]["players"]
+    assert len(p["apart"]) >= 3 and "Scripted" in p["name"]     # never passed off as a person

@@ -406,3 +406,27 @@ button.primary.big { font-size: 16px; padding: 10px 22px; }
   .over-actions .btn { flex: 1 1 auto; min-height: 44px; }
   .toast { left: 8px; right: 8px; transform: none; bottom: 12px; }
 }
+
+/* ---------------------------------------------------------------- game review */
+.rv-strip { display: flex; align-items: center; gap: 8px 24px; padding: 8px 18px; background: var(--panel-2); border-bottom: 1px solid var(--line); font-size: 14px; }
+.rv-strip[hidden] { display: none; }
+.rv-text { display: flex; flex-wrap: wrap; gap: 2px 28px; min-width: 0; margin-right: auto; }
+.rv-text b { font-weight: 600; color: var(--accent-2); }
+.rv-nav { display: flex; gap: 8px; flex: none; }
+.rv-nav button, .rv-who button { padding: 5px 12px; background: transparent; border: 1px solid var(--line); border-radius: var(--radius); font-size: 13px; cursor: pointer; }
+.rv-nav button:hover:enabled, .rv-who button:hover { border-color: var(--accent); }
+.rv-nav button:disabled { opacity: .45; cursor: default; }
+.rv-who { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.rv-who button[aria-pressed="true"] { background: var(--on); border-color: var(--accent); }
+.rv-sum { margin: 6px 0 0; font-size: 15px; line-height: 1.4; }
+#review h4 { margin: 14px 0 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.rv-list { list-style: none; margin: 0; padding: 0; }
+.rv-list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; width: 100%; padding: 7px 0; background: none; border: 0; border-top: 1px solid var(--line); text-align: left; font-size: 13px; cursor: pointer; }
+.rv-list button:hover span { color: var(--accent-2); }
+.rv-list .rv-when { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.rv-list b { font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
+@media (max-width: 720px) {
+  .rv-strip { flex-wrap: wrap; padding: 8px 12px; }
+  .rv-nav { width: 100%; }
+  .rv-nav button { flex: 1; }
+}

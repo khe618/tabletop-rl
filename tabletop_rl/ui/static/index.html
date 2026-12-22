@@ -48,6 +48,8 @@
     <div id="markers" class="markers"></div>
   </div>
 
+  <div id="review-strip" class="rv-strip" aria-live="polite" hidden></div>
+
   <div class="layout">
     <aside id="sidebar" class="sidebar">
       <div class="overlay-head"><b>Replays</b><button class="icon-btn overlay-close" data-close="sidebar" aria-label="Close the replays">✕</button></div>
@@ -64,15 +66,19 @@
         <summary>Players</summary>
         <div id="room-players"></div>
       </details>
+      <details id="review-section" class="dsec" open hidden>
+        <summary>Game review</summary>
+        <div id="review"></div>
+      </details>
       <details class="dsec" open>
-        <summary>What each bot is thinking <span class="hint">this decision</span></summary>
+        <summary>What the bot is thinking <span class="hint">this decision</span></summary>
         <div id="annotations" class="annotations"></div>
       </details>
       <details id="outlook-section" class="dsec" hidden>
-        <summary>How each bot rates its chances</summary>
+        <summary>The bot's estimate of each player's chances</summary>
         <div id="outlook-names"></div>
         <div id="outlook"></div>
-        <p class="hint">+1: it expects to finish first. −1: last. Click the graph to jump.</p>
+        <p class="hint">+1: expected to finish first. −1: last. Click the graph to jump.</p>
         <b class="hint">Biggest swings</b>
         <ol id="swings" class="swings"></ol>
       </details>
