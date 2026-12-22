@@ -27,7 +27,7 @@ from tabletop_rl.games.seven_wonders.engine.game import index_action, new_game_f
 from tabletop_rl.games.seven_wonders.engine.log import GameLog
 from tabletop_rl.rl.env import EnvSpec
 
-from .env import N_PLAYERS, OBS_DIM, SevenWondersEnv, log_annotations
+from .env import N_NAMES, N_PLAYERS, OBS_DIM, OBS_LAYOUT, SevenWondersEnv, log_annotations
 
 if _wc.OBS_DIM != OBS_DIM:   # stale build: the Rust encoder must match OBS_LAYOUT
     raise ImportError(f"wonders_core OBS_DIM {_wc.OBS_DIM} != {OBS_DIM}; rebuild wonders_core")
@@ -65,6 +65,25 @@ class SevenWondersVecEnv:
         if name not in self.scripted_names:
             raise ValueError(f"unknown scripted bot {name!r}; have {self.scripted_names}")
         return self._v.bot_act(env_ids, seats, name, int(seed) & (2 ** 64 - 1))
+
+    # for the training-only value network (rl/critic.py): the two neighbours' hands
+    priv_dim = 2 * N_NAMES
+    outcome_dim = N_PLAYERS * 8
+
+    def privileged(self, env_ids: np.ndarray, seats: np.ndarray) -> np.ndarray:
+        """What each seat can't see: the left, then the right neighbour's hand (uint8 counts)."""
+        k = len(env_ids)
+        buf = np.empty((k, OBS_DIM), np.float32)
+        out = np.empty((k, self.priv_dim), np.uint8)
+        for i in (0, 1):
+            self.observe_into(buf, env_ids, (seats + 1 + i) % N_PLAYERS)
+            out[:, i * N_NAMES:(i + 1) * N_NAMES] = buf[:, OBS_LAYOUT["hand"]]
+        return out
+
+    def outcome(self, env_id: int) -> np.ndarray:
+        """Final points by category and in total, scaled, one row per seat."""
+        return np.array([[v / (80 if k == "total" else 20) for k, v in d.items()]
+                         for d in self._v.scores(int(env_id))], np.float32)
 
     def score_breakdown(self, env_id: int) -> list[dict[str, int]]:
         return self._v.scores(int(env_id))

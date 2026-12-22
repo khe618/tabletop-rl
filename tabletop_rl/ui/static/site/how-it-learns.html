@@ -27,14 +27,14 @@
   <main class="page">
     <section class="head">
       <h1>How the bots learn</h1>
-      <p class="stand">Every bot is trained the same way, whatever the game: it plays, sees how the game ended, and adjusts. The figures here come from one real training run, on <span id="game-name">our main game</span>.</p>
+      <p class="stand">Every bot is trained the same way, whatever the game: it plays, sees how the game ended, and adjusts. The figures here come from one real bot, on <span id="game-name">our main game</span>.</p>
     </section>
 
     <section class="l-row">
       <div>
         <h2>One decision</h2>
         <p>A bot is a neural network. It reads what a player in its seat could see, never another player's hidden cards, and gives every legal move a probability. Illegal moves are ruled out before it chooses.</p>
-        <p>It doesn't search ahead. Each move is a single look at the table, closer to an experienced player's instinct than to a chess engine's calculation.</p>
+        <p>During training, each move is a single look at the table, like an experienced player's instinct. In a game on this site, the bot can also check its instinct: it plays its likeliest choices out to the end a few times, guessing the cards it can't see, and leans towards the ones that did better. Game reviews show the instinct alone.</p>
       </div>
       <figure class="fig">
         <h3 id="d-title">Loading a decision…</h3>
@@ -86,7 +86,7 @@
         <h3>Win rate against other versions of itself</h3>
         <p class="note">Each point is a version saved during training, playing two others picked at random.</p>
         <div id="c-plot"></div>
-        <figcaption>Later versions level off near 40% because most of the versions they meet are almost as good. At a table of three, 33% is an even share.</figcaption>
+        <figcaption>Later versions level off around 45% because most of the versions they meet are almost as good. At a table of three, 33% is an even share.</figcaption>
       </figure>
     </section>
 

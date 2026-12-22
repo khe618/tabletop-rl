@@ -184,6 +184,100 @@ impl Tracker {
         Tracker { n, know: vec![0; n * n], gone: vec![0; n], own: vec![0; n] }
     }
 
+    /// Redeal, uniformly among the deals `p` can't tell apart, everything
+    /// hidden from `p`: the other hands, the face-down cards of the other seats
+    /// (of any Age), the guilds left out and the decks to come. Used by search
+    /// (`VecEnv.fork`). The other seats' memories follow: a card that took
+    /// another's place takes its place in them too.
+    pub fn redeal(&mut self, g: &mut Game, p: usize, rng: &mut crate::rng::Rng) {
+        let (n, d) = (self.n, data());
+        let guild = |c: u8| d.cards[c as usize].color == crate::data::PURPLE;
+        // later decks: which guilds are in, then the order
+        for a in g.age as usize..3 {
+            if a == 2 {
+                let mut gs: Vec<u8> = g.decks[2].iter().copied().filter(|&c| guild(c)).collect();
+                let k = gs.len();
+                gs.extend_from_slice(&g.removed);
+                rng.shuffle(&mut gs);
+                let mut it = gs.iter();
+                for c in g.decks[2].iter_mut().filter(|c| guild(**c)) {
+                    *c = *it.next().unwrap();
+                }
+                g.removed = gs[k..].to_vec();
+            }
+            rng.shuffle(&mut g.decks[a]);
+        }
+        // swap cards between places p can't see, keeping what p knows. Which Age a
+        // face-down card is from is public: everyone saw when it was put there.
+        // (A player building from the discard pile is looking at all of it.)
+        let looking = g.pending == Decision::DiscardBuild && g.players.contains(&(p as u8));
+        let own = self.own[p] | if looking { bits_of(&g.discard) } else { 0 };
+        let seen: Cards = own | (0..n).filter(|&q| q != p).fold(self.gone[p], |a, q| a | self.know[p * n + q]);
+        let mut cards: Vec<u8> = Vec::new();
+        let mut may: Vec<Cards> = Vec::new();           // what each place can hold
+        let guilds: Cards = (0..d.cards.len() as u8).filter(|&c| guild(c)).fold(0, |a, c| a | bit(c));
+        let ages: Vec<Cards> = (1..=3).map(|a| (0..d.cards.len() as u8)
+            .filter(|&c| d.cards[c as usize].age == a).fold(0, |x, c| x | bit(c))).collect();
+        let same = |c: u8| ages[d.cards[c as usize].age as usize - 1];
+        for q in (0..n).filter(|&q| q != p) {
+            let k = self.know[p * n + q];
+            for &c in &g.hands[q] {
+                cards.push(c);
+                may.push(same(c) & if k != 0 { k } else { !seen });
+            }
+            for &c in &g.wonder_cards[q] {
+                cards.push(c);
+                may.push(same(c));
+            }
+        }
+        for &c in g.discard.iter().filter(|&&c| own & bit(c) == 0) {
+            cards.push(c);
+            may.push(same(c));
+        }
+        if g.age == 3 {
+            for &c in &g.removed {
+                cards.push(c);
+                may.push(guilds & !seen);
+            }
+        }
+        let before = cards.clone();
+        let m = cards.len();
+        if m > 1 {
+            for _ in 0..m * 75 {      // (two places of different Ages never swap)
+                let (i, j) = (rng.below(m), rng.below(m));
+                if may[i] & bit(cards[j]) != 0 && may[j] & bit(cards[i]) != 0 {
+                    cards.swap(i, j);
+                }
+            }
+        }
+        let swapped = |x: Cards| before.iter().zip(&cards).filter(|(&a, _)| x & bit(a) != 0)
+            .fold(before.iter().fold(x, |x, &a| x & !bit(a)), |y, (_, &b)| y | bit(b));
+        for q in (0..n).filter(|&q| q != p) {
+            self.own[q] = swapped(self.own[q]);
+            self.gone[q] = swapped(self.gone[q]);
+            for r in 0..n {
+                self.know[q * n + r] = swapped(self.know[q * n + r]);
+            }
+        }
+        let mut it = cards.iter().copied();
+        for q in (0..n).filter(|&q| q != p) {
+            for c in g.hands[q].iter_mut() {
+                *c = it.next().unwrap();
+            }
+            for c in g.wonder_cards[q].iter_mut() {
+                *c = it.next().unwrap();
+            }
+        }
+        for c in g.discard.iter_mut().filter(|c| own & bit(**c) == 0) {
+            *c = it.next().unwrap();
+        }
+        if g.age == 3 {
+            for c in g.removed.iter_mut() {
+                *c = it.next().unwrap();
+            }
+        }
+    }
+
     pub fn reset(&mut self) {
         self.know.iter_mut().for_each(|x| *x = 0);
         self.gone.iter_mut().for_each(|x| *x = 0);

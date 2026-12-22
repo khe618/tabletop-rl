@@ -63,6 +63,23 @@ def test_torch_and_numpy_forward_match():
     np.testing.assert_allclose(npolicy.probs(nl), torch.softmax(tl, -1).numpy(), atol=1e-5)
 
 
+def test_residual_network_matches_in_numpy_and_survives_saving(tmp_path):
+    from tabletop_rl.rl.agents import load_npz, save_npz
+    rng = np.random.default_rng(0)
+    net = PolicyNet(40, 9, (32, 24), blocks=2)
+    with torch.no_grad():
+        for p in net.parameters():
+            p += 0.1 * torch.randn_like(p)
+    obs, mask = rng.normal(size=(50, 40)).astype(np.float32), _random_masks(rng, 50, 9)
+    with torch.no_grad():
+        want = net(torch.from_numpy(obs), torch.from_numpy(mask))
+    save_npz(tmp_path / "n.npz", net.numpy_params())
+    for params in (net.numpy_params(), load_npz(tmp_path / "n.npz")[0]):
+        got = npolicy.forward(params, obs, mask)
+        for w, g in zip(want, got):
+            np.testing.assert_allclose(g, w.numpy(), atol=2e-5)
+
+
 def test_masked_sampling_never_picks_illegal_actions():
     rng = np.random.default_rng(1)
     n, a = 2000, 30
@@ -318,3 +335,122 @@ def test_cli_runs_in_chunks_with_workers(tmp_path):
     assert all("warning" not in m for m in lines)       # no torch in the workers
     assert len(lines[-1]["rss_workers_mb"]) == 2
     assert (run / "ckpt_0002.pt").exists() and (run / "config.json").exists()
+
+
+def test_resume_can_change_the_learning_rate(tmp_path):
+    a = Trainer(_toy_cfg(), tmp_path / "a")
+    a.run(iters=1, log=None)
+    b = Trainer(None, tmp_path / "a", resume=True, overrides={"lr": 1e-5})
+    assert [g["lr"] for g in b.opt.param_groups] == [1e-5]
+
+
+def test_extras_hold_the_hidden_hands_and_outcome():
+    pytest.importorskip("wonders_core")
+    from tabletop_rl.games.seven_wonders.env import N_NAMES, OBS_LAYOUT
+    from tabletop_rl.rl.vecenv import make_vec_env
+    v = make_vec_env("seven_wonders", 3, seed=5)
+    ids, seats = v.to_act()
+    priv = v.privileged(ids, seats)
+    buf = np.empty((len(ids), 1227), np.float32)
+    v.observe_into(buf, ids, seats)
+    hand = {(int(e), int(s)): buf[i, OBS_LAYOUT["hand"]] for i, (e, s) in enumerate(zip(ids, seats))}
+    for i, (e, s) in enumerate(zip(ids.tolist(), seats.tolist())):
+        np.testing.assert_array_equal(priv[i, :N_NAMES], hand[e, (s + 1) % 3])
+        np.testing.assert_array_equal(priv[i, N_NAMES:], hand[e, (s + 2) % 3])
+
+
+def test_training_with_the_critic_and_resuming(tmp_path):
+    pytest.importorskip("wonders_core")
+    cfg = TrainConfig(game="seven_wonders", hidden=(32,), games_per_iter=12, minibatch=128, epochs=1,
+                      eval_every=0, device="cpu", critic=True, critic_width=32, critic_blocks=1,
+                      critic_warmup=1)
+    a = Trainer(cfg, tmp_path / "a")
+    before = {k: t.clone() for k, t in a.model.state_dict().items()}
+    a.run(iters=1, log=str)                       # the value network alone
+    assert all(torch.equal(before[k], t) for k, t in a.model.state_dict().items())
+    m = a.run(iters=1, log=str)[-1]
+    assert not all(torch.equal(before[k], t) for k, t in a.model.state_dict().items())
+    assert m["mse_critic"] > 0 and m["outcome_loss"] > 0
+    b = Trainer(None, tmp_path / "a", resume=True)
+    assert b.critic_iters == 2
+    for k, t in a.critic.state_dict().items():
+        assert torch.equal(t, b.critic.state_dict()[k])
+    c = Trainer(TrainConfig(game="seven_wonders", hidden=(32,), device="cpu",
+                            init_from=str(tmp_path / "a" / "latest.pt")), tmp_path / "c")
+    for k, t in a.model.state_dict().items():
+        assert torch.equal(t, c.model.state_dict()[k])
+
+
+def test_extras_rows_line_up_with_outcomes():
+    pytest.importorskip("wonders_core")
+    from tabletop_rl.rl.rollout import gae_segments
+    net = PolicyNet(1227, 533, (16,)).numpy_params()
+    batches = []
+    for extras in (False, True):
+        pool = RolloutPool("seven_wonders", {}, 0, 8)
+        try:
+            pool.set_params(net, [])
+            batches.append(pool.collect(range(20), [3, 1], Mix(1.0, 0.0, 0.0), extras=extras)[0])
+        finally:
+            pool.close()
+    plain, b = batches
+    for k in ("act", "adv", "ret", "mask"):       # the games themselves don't change
+        np.testing.assert_array_equal(plain[k], b[k])
+    adv, _ = gae_segments(b["val"], b["tid"], b["final"], 1.0, 0.95)
+    np.testing.assert_allclose(adv, b["adv"], atol=1e-6)
+    pts = b["outcome"].reshape(len(b["final"]), 3, 8)
+    np.testing.assert_allclose(pts[:, :, :7].sum(2) * 20, pts[:, :, 7] * 80, atol=1e-3)
+    lead = pts[:, 0, 7] - pts[:, 1:, 7].max(1)
+    assert np.corrcoef(lead, b["final"])[0, 1] > 0.5
+
+
+def test_update_is_the_same_with_the_batch_already_on_the_device():
+    from tabletop_rl.rl.ppo import PPOConfig, ppo_update
+    rng = np.random.default_rng(0)
+    n = 64
+    batch = {"obs": rng.integers(0, 3, (n, 10)).astype(np.float16), "mask": np.ones((n, 5), bool),
+             "act": rng.integers(0, 5, n), "logp": np.full(n, -np.log(5), np.float32),
+             "val": np.zeros(n, np.float32), "adv": rng.normal(size=n).astype(np.float32),
+             "ret": rng.normal(size=n).astype(np.float32)}
+    out = []
+    for on_device in (False, True):
+        torch.manual_seed(1)
+        net = PolicyNet(10, 5, (16,))
+        opt = torch.optim.Adam(net.parameters(), 1e-3)
+        b = {**batch, **({k: torch.from_numpy(batch[k]) for k in ("obs", "mask")} if on_device else {})}
+        ppo_update(net, opt, b, PPOConfig(epochs=2, minibatch=16), 0.01,
+                   torch.Generator().manual_seed(2), torch.device("cpu"))
+        out.append(torch.cat([p.flatten() for p in net.parameters()]))
+    assert torch.equal(*out)
+
+
+def test_collecting_in_parts_plays_the_same_number_of_games(tmp_path):
+    tr = Trainer(_toy_cfg(collect_parts=3), tmp_path / "a")
+    m = tr.step()
+    tr.close()
+    assert m["games"] == tr.cfg.games_per_iter and m["decisions"] > 0 and m["games_per_s"] > 0
+
+
+def test_extras_with_fewer_games_than_workers():
+    pytest.importorskip("wonders_core")
+    pool = RolloutPool("seven_wonders", workers=3, envs_per_worker=2, vec_env="on")
+    try:
+        pool.set_params(PolicyNet(1227, 533, (8,)).numpy_params(), {})
+        batch, st = pool.collect([1, 2], [0], Mix(p_self=1.0, p_frozen=0.0, p_scripted=0.0), extras=True)
+    finally:
+        pool.close()
+    assert st["games"] == 2 and len(batch["final"]) == 6 and batch["tid"].max() == 5
+    assert len(batch["priv"]) == len(batch["obs"]) == len(batch["act"])
+
+
+def test_exported_weights_do_not_follow_the_live_network():
+    net = PolicyNet(10, 5, (16,), 2)
+    old = net.numpy_params()
+    with torch.no_grad():
+        for p in net.parameters():
+            p.add_(1)
+    new = net.numpy_params()
+    flat = lambda t: [t] if isinstance(t, np.ndarray) else [a for x in t for a in flat(x)]   # noqa: E731
+    for k in old:
+        for a, b in zip(flat(old[k]), flat(new[k])):
+            np.testing.assert_allclose(a + 1, b, atol=1e-6)

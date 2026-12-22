@@ -22,6 +22,12 @@ export PATH="$HOME/.cargo/bin:$PATH"          # if cargo is not on PATH
 This compiles the crate and installs it into `.venv`. On a memory-tight machine
 add `-j 4` via `CARGO_BUILD_JOBS=4`.
 
+## Linux wheel for the site
+
+The site installs `rust/wheels/*.whl`. After changing this crate or the card
+data, run the "Rust wheel" workflow on GitHub (it also runs on pull requests),
+download its `wheel` artifact and replace the file.
+
 ## Test and benchmark
 
 ```bash

@@ -49,7 +49,7 @@
 <pre><code>POST /api/play/new
 {"game": "seven_wonders",
  "seats": [{"kind": "human", "name": "my-agent"},
-           {"kind": "bot", "bot": "agent:v1/latest.npz"},
+           {"kind": "bot", "bot": "agent:v2/latest.npz"},
            {"kind": "bot", "bot": "greedy"}]}</code></pre>
           <p>Each seat is a person or program (<code>"human"</code>) or a bot. The reply carries the game's <code>id</code>, its static <code>context</code> (card data and so on), and a <code>token</code>. The token is shown only once: send it as the <code>X-Play-Token</code> header on every later call.</p>
         </div>
@@ -129,11 +129,11 @@ def play(http, base: str = SITE, name: str = "my-agent") -&gt; dict:
       <div class="grid"><h2>Train your own bot</h2><div></div></div>
       <div class="step grid">
         <div>
-          <p>The trainer is PPO with self-play against a pool of earlier versions of itself, written against a game-agnostic interface. The bundled 7&nbsp;Wonders bot is 1.6 million self-play games, about 70 minutes on a home PC with the Rust engine.</p>
+          <p>The trainer is PPO with self-play against a pool of earlier versions of itself, written against a game-agnostic interface. The bundled 7&nbsp;Wonders bot is 4.9 million self-play games, made on a home PC with the Rust engine. In a game it also thinks ahead: it plays its likeliest cards out a few times before choosing.</p>
 <pre><code>git clone https://github.com/khe618/tabletop-rl && cd tabletop-rl
 python -m venv .venv && .venv/Scripts/pip install -e ".[ui,rl,dev]"
 python -m tabletop_rl.rl.train --game seven_wonders --run-dir runs/mine --minutes 60
-python -m tabletop_rl.rl.evaluate --agent runs/mine/latest.npz --vs ckpt:models/v1/latest.npz
+python -m tabletop_rl.rl.evaluate --agent runs/mine/latest.npz --vs ckpt:models/v2/latest.npz
 python -m tabletop_rl.rl.curves runs/mine          <span class="c"># writes runs/mine/curves.html</span></code></pre>
           <p>The 7&nbsp;Wonders engine is fastest built from Rust (<code>maturin develop --release -m rust/wonders_core/Cargo.toml</code>); the trainer uses it when it's built (<code>--vec-env auto</code>). <code>evaluate --save-logs</code> writes annotated games the viewer can open.</p>
         </div>

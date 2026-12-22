@@ -49,6 +49,7 @@ from .vecenv import make_vec_env, resolve_vec
 THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 ALIVE_CHECK_S = 2.0
 FIELDS = ("obs", "mask", "act", "logp", "val", "adv", "ret")
+EXTRAS = ("tid", "priv")          # rows, with ``extras``; plus ``final`` / ``outcome`` by ``tid``
 TIMERS = ("t_env", "t_infer", "t_bot", "t_collect")
 
 
@@ -158,12 +159,14 @@ def game_stats(seating: list[tuple], r: np.ndarray, st: dict) -> None:
 class _Store:
     """Growable learner-row store for the batched path."""
 
-    def __init__(self, cap: int, obs_dim: int, action_dim: int):
+    def __init__(self, cap: int, obs_dim: int, action_dim: int, priv_dim: int = 0, half: bool = False):
         self.n = 0
-        self.a = {"obs": np.empty((cap, obs_dim), np.float32),
+        self.a = {"obs": np.empty((cap, obs_dim), np.float16 if half else np.float32),
                   "mask": np.empty((cap, action_dim), bool),
                   "act": np.empty(cap, np.int64), "logp": np.empty(cap, np.float32),
                   "val": np.empty(cap, np.float32), "tid": np.empty(cap, np.int64)}
+        if priv_dim:
+            self.a["priv"] = np.empty((cap, priv_dim), np.uint8)
 
     def reserve(self, k: int) -> slice:
         need = self.n + k
@@ -191,7 +194,9 @@ class Collector:
     """Plays games for one worker (or in-process when ``workers == 0``).
     ``vec``: use the game's batched env (``VecGameEnv``) with ``n_envs`` slots."""
 
-    def __init__(self, game: str, env_kwargs: dict | None, n_envs: int, vec: bool = False):
+    def __init__(self, game: str, env_kwargs: dict | None, n_envs: int, vec: bool = False,
+                 half: bool = False):
+        self.half = half      # hand observations back in half precision (batched path)
         n_envs = max(1, n_envs)
         self.vec = make_vec_env(game, n_envs, **(env_kwargs or {})) if vec else None
         self.envs = [] if vec else [make_env(game, **(env_kwargs or {})) for _ in range(n_envs)]
@@ -217,11 +222,13 @@ class Collector:
         return Runner(self.envs[0], nets, greedy, temperature)
 
     def collect(self, seeds: Sequence[int], rng_seed, mix: Mix,
-                gamma: float = 1.0, lam: float = 0.95) -> tuple[dict, dict]:
+                gamma: float = 1.0, lam: float = 0.95, extras: bool = False) -> tuple[dict, dict]:
         if self.params is None:
             raise RuntimeError("collect before set_params")
         if self.vec is not None:
-            return self._collect_vec(seeds, rng_seed, mix, gamma, lam)
+            return self._collect_vec(seeds, rng_seed, mix, gamma, lam, extras)
+        if extras:
+            raise RuntimeError("extras need the game's batched env")
         tc = time.perf_counter()
         rng = np.random.default_rng(rng_seed)
         prng = random.Random(int(rng.integers(2 ** 62)))
@@ -305,7 +312,7 @@ class Collector:
 
     # ------------------------------------------------------------ batched path
     def _collect_vec(self, seeds: Sequence[int], rng_seed, mix: Mix,
-                     gamma: float, lam: float) -> tuple[dict, dict]:
+                     gamma: float, lam: float, extras: bool = False) -> tuple[dict, dict]:
         tc = time.perf_counter()
         venv, n, E = self.vec, self.n_players, self.vec.n_envs
         rng = np.random.default_rng(rng_seed)
@@ -320,7 +327,10 @@ class Collector:
         active = np.zeros(E, bool)
         seating: list[list | None] = [None] * E
         n_games = 0
-        store = _Store(max(256, len(pending) * n * 8), self.spec.obs_dim, self.spec.action_dim)
+        store = _Store(max(256, len(pending) * n * 8), self.spec.obs_dim, self.spec.action_dim,
+                       venv.priv_dim if extras else 0, self.half)
+        cbuf = np.empty((E * n, self.spec.obs_dim), np.float32) if self.half else None
+        outcome: dict[int, np.ndarray] = {}
         if self._buf is None:
             self._buf = (np.empty((E * n, self.spec.obs_dim), np.float32),
                          np.empty((E * n, self.spec.action_dim), bool))
@@ -363,7 +373,12 @@ class Collector:
             if k_cur:
                 sl = store.reserve(k_cur)
                 a = store.a
-                venv.observe_into(a["obs"][sl], ids[cur], seats[cur])
+                cur_obs = a["obs"][sl] if cbuf is None else cbuf[:k_cur]
+                venv.observe_into(cur_obs, ids[cur], seats[cur])
+                if cbuf is not None:
+                    a["obs"][sl] = cur_obs
+                if extras:
+                    a["priv"][sl] = venv.privileged(ids[cur], seats[cur])
                 venv.masks_into(a["mask"][sl], ids[cur], seats[cur])
                 a["tid"][sl] = serial[ids[cur]] * n + seats[cur]
             k_oth = len(oth)
@@ -373,7 +388,7 @@ class Collector:
             t1 = time.perf_counter()
             if k_cur:
                 a = store.a
-                logits, value = forward(self.params, a["obs"][sl], a["mask"][sl])
+                logits, value = forward(self.params, cur_obs, a["mask"][sl])
                 act, logp = sample(logits, rng)
                 a["act"][sl], a["logp"][sl], a["val"][sl] = act, logp, value
                 acts[cur] = act
@@ -398,9 +413,12 @@ class Collector:
             for e in finished.tolist():
                 rew = np.asarray(venv.rewards(e), dtype=np.float32)
                 game_stats(seating[e], rew, st)
+                pts = venv.outcome(e) if extras else None
                 for p in range(n):
                     if role[e, p] == 0:
                         final[int(serial[e]) * n + p] = float(rew[p])
+                        if extras:
+                            outcome[int(serial[e]) * n + p] = np.roll(pts, -p, axis=0).ravel()
                 if pending:
                     start(e)
                 else:
@@ -419,6 +437,12 @@ class Collector:
             adv, ret = gae_segments(a["val"][:m], a["tid"][:m], final, gamma, lam)
             batch = {"obs": a["obs"][:m], "mask": a["mask"][:m], "act": a["act"][:m],
                      "logp": a["logp"][:m], "val": a["val"][:m], "adv": adv, "ret": ret}
+            if extras:
+                keys = np.array(sorted(final))
+                batch["priv"] = a["priv"][:m]
+                batch["tid"] = np.searchsorted(keys, a["tid"][:m])
+                batch["final"] = np.array([final[k] for k in keys.tolist()], np.float32)
+                batch["outcome"] = np.stack([outcome[k] for k in keys.tolist()])
         else:
             batch = self._empty_batch()
         st["decisions"] += m
@@ -452,10 +476,10 @@ class Collector:
 # Worker processes
 # --------------------------------------------------------------------------- #
 def _worker_main(conn, game: str, env_kwargs: dict | None, n_envs: int,
-                 vec: bool = False) -> None:
+                 vec: bool = False, half: bool = False) -> None:
     disable_power_throttling()
     try:
-        col = Collector(game, env_kwargs, n_envs, vec)
+        col = Collector(game, env_kwargs, n_envs, vec, half)
         parent = mp.parent_process()
         col.alive = (lambda: parent.is_alive()) if parent is not None else (lambda: True)
         while True:
@@ -476,6 +500,7 @@ def _worker_main(conn, game: str, env_kwargs: dict | None, n_envs: int,
                     batch, st = col.collect(*msg[1:])
                     st["torch_loaded"] = float("torch" in sys.modules)
                     conn.send(("ok", (batch, st)))
+                    del batch        # don't hold it while the trainer learns
                 elif cmd == "eval":
                     jobs, nets, greedy, temperature = msg[1:]
                     conn.send(("ok", col.eval_runner(nets, greedy, temperature).run(jobs)))
@@ -510,14 +535,15 @@ class RolloutPool:
     ``on`` (required) or ``off`` (per-env path); ``self.vec`` is the outcome."""
 
     def __init__(self, game: str, env_kwargs: dict | None = None, workers: int = 3,
-                 envs_per_worker: int = 32, threads: int = 1, vec_env: str = "auto"):
+                 envs_per_worker: int = 32, threads: int = 1, vec_env: str = "auto",
+                 half: bool = False):
         self.workers = int(workers)
         self.vec = resolve_vec(game, vec_env)
         self._local: Collector | None = None
         self._procs: list = []
         self._conns: list = []
         if self.workers <= 0:
-            self._local = Collector(game, env_kwargs, envs_per_worker, self.vec)
+            self._local = Collector(game, env_kwargs, envs_per_worker, self.vec, half)
             return
         ctx = mp.get_context("spawn")
         saved = {k: os.environ.get(k) for k in THREAD_VARS}
@@ -527,7 +553,7 @@ class RolloutPool:
             for _ in range(self.workers):
                 parent_conn, child_conn = ctx.Pipe()
                 p = ctx.Process(target=_worker_main, daemon=True,
-                                args=(child_conn, game, env_kwargs, envs_per_worker, self.vec))
+                                args=(child_conn, game, env_kwargs, envs_per_worker, self.vec, half))
                 p.start()
                 child_conn.close()
                 self._procs.append(p)
@@ -568,19 +594,30 @@ class RolloutPool:
         self._call_all([("params", params, pool)] * self.workers)
 
     def collect(self, seeds: Sequence[int], rng_seed: Sequence[int], mix: Mix,
-                gamma: float = 1.0, lam: float = 0.95) -> tuple[dict, dict]:
+                gamma: float = 1.0, lam: float = 0.95, extras: bool = False) -> tuple[dict, dict]:
         """Play one game per seed; returns the concatenated learner batch and
-        merged stats. ``rng_seed``: a list of ints; worker ``w`` uses
+        merged stats. ``extras``: also what the training-only value network
+        needs (``priv``, ``tid``, and by ``tid`` ``final`` and ``outcome``). ``rng_seed``: a list of ints; worker ``w`` uses
         ``[*rng_seed, w]``."""
         seeds = list(seeds)
         if self._local is not None:
-            batch, st = self._local.collect(seeds, [*rng_seed, 0], mix, gamma, lam)
+            batch, st = self._local.collect(seeds, [*rng_seed, 0], mix, gamma, lam, extras)
             return batch, merge_stats([st])
         chunks = [list(c) for c in np.array_split(np.asarray(seeds, dtype=np.int64), self.workers)]
-        res = self._call_all([("collect", [int(s) for s in ch], [*rng_seed, w], mix, gamma, lam)
+        res = self._call_all([("collect", [int(s) for s in ch], [*rng_seed, w], mix, gamma, lam, extras)
                               for w, ch in enumerate(chunks)])
-        batch = {k: np.concatenate([b[k] for b, _ in res]) for k in FIELDS}
-        return batch, merge_stats([s for _, s in res])
+        stats = merge_stats([s for _, s in res])
+        res = [r for r in res if len(r[0]["act"])] or res[:1]      # fewer games than workers
+        off = 0
+        if extras:
+            for b, _ in res:
+                b["tid"] += off
+                off += len(b["final"])
+        keys = FIELDS + (EXTRAS + ("final", "outcome") if extras else ())
+        batch = {}
+        for k in keys:            # one field at a time, freeing the parts: batches can be large
+            batch[k] = np.concatenate([b.pop(k) for b, _ in res])
+        return batch, stats
 
     def run_eval(self, jobs: list[dict], nets: dict[str, dict], greedy: bool = True,
                  temperature: float = 1.0) -> list[dict]:

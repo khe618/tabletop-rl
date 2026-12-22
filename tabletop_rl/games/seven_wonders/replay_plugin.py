@@ -260,8 +260,8 @@ class SevenWondersPlugin:
     stylesheet = "games/seven_wonders.css"
     rules_page = "games/seven_wonders_rules.html"
     # Public listing for the landing page and the game hub. The bot numbers are
-    # from `evaluate --agent models/v1/latest.npz --games 1000` on 2026-12-20
-    # (greedy play, 1002 games per table); refresh them when the model changes.
+    # from `evaluate --agent models/v2/latest.npz --games 6000` on 2026-12-22
+    # (without thinking ahead, 6000+ games per table); refresh them when the model changes.
     about = {
         "featured": True,   # the home page's main game
         "image": "/static/games/seven_wonders.jpg",
@@ -277,16 +277,16 @@ class SevenWondersPlugin:
                    "unofficial fan project; card names and rules belong to their owners."),
         "official_rules": "https://rprod.com/en/games/7-wonders",
         "bot": {
-            "name": "v1",
-            "trained_games": 1611264,
+            "name": "v2",
+            "trained_games": 4867584,
             "wins": [
-                {"vs": "greedy bots", "rate": 0.859},
-                {"vs": "military bots", "rate": 0.791},
-                {"vs": "science bots", "rate": 0.955},
-                {"vs": "a mixed table", "rate": 0.853},
+                {"vs": "greedy bots", "rate": 0.910},
+                {"vs": "military bots", "rate": 0.845},
+                {"vs": "science bots", "rate": 0.971},
+                {"vs": "a mixed table", "rate": 0.906},
             ],
-            "avg_score": 60.7,
-            "opp_avg_score": 46.0,
+            "avg_score": 61.9,
+            "opp_avg_score": 47.2,
         },
     }
 

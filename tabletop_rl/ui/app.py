@@ -529,6 +529,11 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         hops = [h for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
         return {"ip": ip, "source": source, "forwarded_hops": len(hops)}
 
+    @app.get("/api/thinking", include_in_schema=False)
+    def thinking() -> dict:
+        """How the bots' thinking ahead goes on this server: moves, time, fallbacks."""
+        return play.thinking()
+
     @app.get("/api/storage", include_in_schema=False)
     def storage() -> dict:
         """Where finished games are kept, and whether that works: a deploy check."""

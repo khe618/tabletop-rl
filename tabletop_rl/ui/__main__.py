@@ -34,6 +34,11 @@ def main(argv: Sequence[str] | None = None) -> None:
                     help="internet-facing: list only samples + the browser's own games")
     args = ap.parse_args(argv)
 
+    # before numpy loads: its many threads only slow down the bots' small networks,
+    # badly so on a server that may use a fraction of one core
+    for k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(k, "1")
+
     import uvicorn
 
     from .app import create_app

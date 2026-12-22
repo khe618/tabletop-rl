@@ -1,7 +1,7 @@
 """Write the bundled sample replay: the v1 agent in all three seats, played
 through play mode (``PlayManager``) so it carries the agent's annotations.
 
-    python scripts/make_play_sample.py [--seed 2026] [--runs models] [--agent v1/latest.npz]
+    python scripts/make_play_sample.py [--seed 2026] [--runs models] [--agent v2/latest.npz]
 
 Writes ``samples/seven_wonders/v1-agent-selfplay_seed<seed>.json`` (served by
 ``python -m tabletop_rl.ui --samples samples``).
@@ -27,7 +27,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--runs", default=str(ROOT / "models"))
-    ap.add_argument("--agent", default="v1/latest.npz")
+    ap.add_argument("--agent", default="v2/latest.npz")
     ap.add_argument("--out", default=str(ROOT / "samples" / "seven_wonders"))
     args = ap.parse_args(argv)
 
