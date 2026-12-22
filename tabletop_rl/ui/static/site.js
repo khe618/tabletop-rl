@@ -2,7 +2,7 @@
 // Everything about a game comes from /api/games, so a new game appears on
 // each page as soon as its plugin has an `about`.
 
-import { $, esc, myLogs } from "./common.js";
+import { $, esc, fetchLogs } from "./common.js";
 import { movesHtml } from "./chart.js";
 
 export async function getJSON(url) {
@@ -35,11 +35,9 @@ export function creditHtml({ about }) {
   return `<p>${esc(about.credit)}${about.official_rules ? ` <a href="${esc(about.official_rules)}" rel="noopener">Official rules</a>` : ""}</p>`;
 }
 
-// Replays this browser may see: the samples, then its own finished games.
+// Replays to list: the samples, the newest games, this browser's own.
 export async function replays() {
-  const mine = myLogs();
-  const logs = await getJSON(mine.length ? `/api/logs?mine=${encodeURIComponent(mine.join(","))}` : "/api/logs");
-  return logs.filter((l) => !l.error);
+  return (await fetchLogs()).filter((l) => !l.error);
 }
 
 // A list of replays, each with its closest call: the decision a bot was least sure of.

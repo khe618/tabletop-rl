@@ -52,7 +52,7 @@ import numpy as np
 from tabletop_rl.rl.agents import PolicyAgent, arrays_to_params
 from tabletop_rl.rl.env import make_env
 
-from .saved import SavedGames, key_of
+from .saved import SavedGames
 
 log = logging.getLogger(__name__)
 
@@ -195,7 +195,6 @@ class Seat:
     policy: Any = None         # PolicyAgent or scripted callable
     agent: bool = False
     rng: random.Random | None = None
-    key: str | None = None     # a person's: the hash of the secret their browser holds (saved.py)
 
     def public(self) -> dict:
         return {"kind": self.kind, "name": self.name, "bot": self.bot}
@@ -215,7 +214,6 @@ class Session:
     annotations: dict[int, dict[int, dict]] = field(default_factory=dict)
     reviewer: Any = None                            # Seat of the agent that reviews people's moves
     reviewed: dict[int, list[int]] = field(default_factory=dict)   # seat -> steps
-    movers: dict[tuple[int, str | None], None] = field(default_factory=dict)   # people who made a move: (seat, key)
     prev: Any = None                                # plugin snapshot before the last step
     history: list[list[str]] = field(default_factory=list)  # per seat
     public_history: list[str] | None = None         # a spectator's (online rooms only)
@@ -309,9 +307,6 @@ class PlayManager:
         s = Session(id=uuid.uuid4().hex[:12], game=game, plugin=plugin, env=env, seats=made,
                     seed=seed, history=[[] for _ in range(n)])
         s.reviewer = self._reviewer(game, env, seed)
-        if register:                   # one browser holds this game's token (rooms set a key per seat)
-            for seat in made:
-                seat.key = key_of(s.token) if seat.kind == "human" else None
         for p in range(n):
             s.history[p] = list(plugin.play_events(None, env, p))
         if not register:
@@ -378,7 +373,6 @@ class PlayManager:
             if not (0 <= index < len(mask)) or not mask[index]:
                 raise PlayError(f"action {index} is not legal for seat {seat}")
             s.chosen[seat] = int(index)
-            s.movers[seat, s.seats[seat].key] = None
             self._review(s, seat)
             self._advance(s)
 
@@ -394,13 +388,13 @@ class PlayManager:
             s.seats[seat] = self._bot_seat(s.game, s.env, s.seed, seat, str(bot or ""), old.name)
             self._advance(s)
 
-    def set_seat_human(self, s: Session, seat: int, name: str, key: str | None = None) -> None:
+    def set_seat_human(self, s: Session, seat: int, name: str) -> None:
         """Give seat ``seat`` (bot or human) to a human named ``name`` mid-game.
         A choice the seat already made for the current decision stands."""
         with s.lock:
             if not 0 <= seat < len(s.seats):
                 raise PlayError(f"no seat {seat}")
-            s.seats[seat] = Seat("human", name or f"Player {seat + 1}", key=key)
+            s.seats[seat] = Seat("human", name or f"Player {seat + 1}")
 
     def _advance(self, s: Session) -> None:
         """Let pending bots choose; resolve every decision whose seats have
@@ -442,14 +436,12 @@ class PlayManager:
         d["mode"] = "play"
         if s.reviewed:
             d["review"] = {"by": s.reviewer.bot, "steps": {str(p): v for p, v in sorted(s.reviewed.items())}}
-        if s.movers and all(key for _, key in s.movers):
-            d["share"] = {"people": [{"seat": p, "key": key, "yes": False} for p, key in s.movers]}
+        if any(seat.kind == "human" for seat in s.seats):
+            d["public"] = True         # listed on the Watch page (LogStore.latest)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         slug = re.sub(r"[^A-Za-z0-9]+", "-", "-".join(names)).strip("-")[:60] or "game"
         out_dir = self.logs_dir / "play"
         out_dir.mkdir(parents=True, exist_ok=True)
-        # the random suffix makes the path unguessable: on a public server the
-        # link to a finished game is what lets someone open its replay
         path = out_dir / f"{stamp}_{slug}_seed{s.seed}_{secrets.token_hex(4)}.json"
         while path.exists():
             path = out_dir / f"{stamp}_{slug}_seed{s.seed}_{secrets.token_hex(4)}.json"

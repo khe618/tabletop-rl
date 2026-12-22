@@ -8,7 +8,7 @@ http://localhost:8077/ in a browser.
 
 ``--samples DIR`` adds the logs under DIR to the list (as ``@samples/...``).
 ``--public`` is for a server on the internet: the log list then shows only the
-samples and the games the visiting browser played itself.
+samples, the newest games and the games the visiting browser played itself.
 
 With a Postgres URL in the ``DATABASE_URL`` environment variable, finished
 games are kept there too and outlive this machine's disk (``saved.py``).

@@ -397,7 +397,7 @@ async function showSeat(seat) {
       : `Waiting for ${others.join(", ") || "the others"}`;
   setDrawer({ events: data.history, thinking: thinkingNote(), final: s.done ? s.final : null });
   if (s.done) {
-    if (s.log_path) rememberLog(s.log_path, Object.fromEntries(s.seats.flatMap((x, i) => (x.kind === "human" && st.token ? [[i, st.token]] : []))));
+    if (s.log_path) rememberLog(s.log_path);
     shell.refreshLogs();
     if (!st.overDismissed) showOver();
   }

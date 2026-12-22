@@ -1,5 +1,5 @@
 """Finished games in Postgres (tabletop_rl/ui/saved.py): they survive losing the
-disk, a dead database never costs a game, and sharing needs everyone's yes."""
+disk, a dead database never costs a game, and the newest are listed for everyone."""
 
 import json
 import os
@@ -18,8 +18,7 @@ import psycopg  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from tabletop_rl.ui.app import create_app  # noqa: E402
-from tabletop_rl.ui.plugins import Registry, discover  # noqa: E402
-from tabletop_rl.ui.saved import PATH, SavedGames, Unavailable, anonymous, key_of, shared  # noqa: E402
+from tabletop_rl.ui.saved import PATH, SavedGames, Unavailable  # noqa: E402
 
 GAME = "seven_wonders"
 
@@ -96,7 +95,7 @@ def play_solo(c, name="Zed Example"):
 
 
 def play_room(c):
-    """A finished room game of two people: (log path, their tokens)."""
+    """A finished room game of two people: its log path."""
     d = c.post("/api/rooms", json={"game": GAME, "name": "Ana"}).json()
     rid, host = d["room"]["id"], {"X-Host-Token": d["host_token"]}
     toks = [d["seat_token"], c.post(f"/api/rooms/{rid}/join", json={"seat": 1, "name": "Ben"}).json()["seat_token"]]
@@ -106,13 +105,9 @@ def play_room(c):
         for seat, t in enumerate(toks):
             v = c.get(f"/api/rooms/{rid}/view", headers={"X-Seat-Token": t}).json()
             if v["status"]["done"]:
-                return v["status"]["log_path"], toks
+                return v["status"]["log_path"]
             if seat in v["status"]["waiting"]:
                 c.post(f"/api/rooms/{rid}/act", json={"action_index": first_move(v["view"], seat)}, headers={"X-Seat-Token": t})
-
-
-def say(c, path, seat, token, yes=True):
-    return c.post("/api/logs/share", json={"path": path, "seat": seat, "yes": yes}, headers={"X-Seat-Token": token})
 
 
 def test_a_game_survives_losing_the_disk(tmp_path, pg):
@@ -130,43 +125,47 @@ def test_a_game_survives_losing_the_disk(tmp_path, pg):
         assert [e["path"] for e in listed] == [path]
         assert c.get(f"/api/logs/{path}").json() == before
         assert c.get(f"/api/logs/{other}").status_code == 404
-        assert say(c, path, 0, token).json() == {"share": [{"seat": 0, "yes": True}]}     # still theirs to share
-        assert until(lambda: db.waiting == 0)
     with psycopg.connect(pg) as con:
         assert con.execute("SELECT shared FROM saved_games WHERE path = %s", (path,)).fetchone() == (True,)
 
 
-def test_everyone_who_played_must_agree(tmp_path, pg):
+def test_the_newest_games_are_listed_with_their_names(tmp_path, pg):
+    with psycopg.connect(pg) as con:
+        con.execute("DROP TABLE IF EXISTS saved_games")
     db = SavedGames(pg)
-    with site(tmp_path, "room", db) as c:
-        path, (ana, ben) = play_room(c)
-        f = tmp_path / "room" / path
-        state = lambda: shared(json.loads(f.read_text(encoding="utf-8")))  # noqa: E731
-        assert not state()
-        assert say(c, path, 0, ben).status_code == 403          # not Ben's seat
-        assert say(c, path, 2, ana).status_code == 403          # a bot's
-        assert say(c, path, 0, "x").status_code == 403
-        assert say(c, path, 0, ana).json()["share"] == [{"seat": 0, "yes": True}, {"seat": 1, "yes": False}]
-        assert not state()
-        assert say(c, path, 1, ben).status_code == 200 and state()
-        assert c.get(f"/api/logs/{path}").json()["share"][1] == {"seat": 1, "yes": True}
-        assert key_of(ana) not in c.get(f"/api/logs/{path}").text
-        raw = json.loads(f.read_text(encoding="utf-8"))
-        shown = anonymous(raw, Registry(discover()).for_raw(raw))
-        text = json.dumps(shown)
-        assert "Ana" not in text and "Ben" not in text and key_of(ana) not in text and "Player 2" in text
-        assert say(c, path, 1, ben, yes=False).status_code == 200 and not state()      # and take it back
+    old = "play/20260101-000000_Old_seed5_0123abcd.json"         # saved before games were public
+    listed = lambda c: [e["path"] for e in c.get("/api/logs").json() if e.get("latest")]  # noqa: E731
+    with site(tmp_path, "a", db) as c:
+        assert listed(c) == []
+        first, _ = play_solo(c, "Zed Example")
+        room = play_room(c)
+        assert listed(c) == sorted([first, room], reverse=True)          # at once, for everyone
+        raw = json.loads((tmp_path / "a" / first).read_text(encoding="utf-8"))
+        del raw["public"]
+        db.put(old, GAME, raw, json.dumps(raw))
+        assert until(lambda: db.waiting == 0)
+    db = SavedGames(pg)
+    with site(tmp_path, "b", db) as c:                                   # and after a redeploy
+        logs = c.get("/api/logs", params={"mine": f"{first},{old}"}).json()
+        assert [e["path"] for e in logs] == [*sorted([first, room], reverse=True), old]
+        assert next(e for e in logs if e["path"] == room)["title"].startswith("Ana vs Ben vs ")
+        assert not logs[-1].get("latest") and c.get(f"/api/logs/{old}").status_code == 200
+    with psycopg.connect(pg) as con:                                     # taking one off the list
+        con.execute("UPDATE saved_games SET shared = false WHERE path = %s", (first,))
+    with site(tmp_path, "c", SavedGames(pg)) as c:
+        assert c.get(f"/api/logs/{first}").status_code == 200            # its link still opens
+        assert listed(c) == [room]
 
 
-def test_bad_share_requests(tmp_path):
+def test_only_so_many_are_listed(tmp_path, monkeypatch):
+    monkeypatch.setattr("tabletop_rl.ui.app.LATEST", 2)
     with site(tmp_path, "x", None) as c:
+        path, _ = play_solo(c)
+        raw = (tmp_path / "x" / path).read_bytes()
+        for day in (1, 2, 3):
+            (tmp_path / "x" / f"play/2099010{day}-000000_A_seed5_0123abcd.json").write_bytes(raw)
+        assert [e["path"][5:13] for e in c.get("/api/logs").json()] == ["20990103", "20990102"]
         assert c.get("/api/storage").json() == {"kept_in": "files"}
-        path, token = play_solo(c)
-        assert say(c, path, 0, token).status_code == 200         # works on files alone
-        for body, code in (({}, 400), ({"path": path, "seat": True, "yes": True}, 400), ({"path": path, "seat": 0, "yes": 1}, 400),
-                           ({"path": "../secret.json", "seat": 0, "yes": True}, 404), ({"path": "@samples/a.json", "seat": 0, "yes": True}, 404)):
-            assert c.post("/api/logs/share", json=body, headers={"X-Seat-Token": token}).status_code == code
-        assert c.post("/api/logs/share", json={"path": path, "seat": 0, "yes": True}).status_code == 403
 
 
 def test_a_dead_database_costs_nobody_a_game(tmp_path, monkeypatch, caplog):

@@ -338,7 +338,7 @@ class RoomManager:
                 raise PlayError(f"seat {seat} is taken", 409)
             token = secrets.token_urlsafe(18)
             if room.state == "playing":
-                self.play.set_seat_human(room.session, seat, name, _digest(token).hex())
+                self.play.set_seat_human(room.session, seat, name)
             room.seats[seat] = RoomSeat("human", name, token_hash=_digest(token), away_since=self.clock())
             self._changed(room)
         return token
@@ -406,8 +406,6 @@ class RoomManager:
             for rs, ps in zip(room.seats, room.session.seats):
                 if rs.kind == "bot":
                     rs.name = ps.name
-                else:
-                    ps.key = rs.token_hash.hex() if rs.token_hash else None   # as saved.key_of(token)
             self._after_step(room)
 
     # ------------------------------------------------------------- playing

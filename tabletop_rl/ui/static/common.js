@@ -55,10 +55,10 @@ export function toast(msg, kind = "error") {
 }
 
 // Shown wherever someone types a name.
-export const SAVED_NOTE = "Finished games are saved with the names you enter, so you can come back to them. Only someone with a game's link can open it.";
+export const SAVED_NOTE = "Finished games are public: they're listed on the Watch page with the names you enter.";
 
 // Log paths of the finished games this browser played, newest first
-// (localStorage "logs.mine"; a public server lists only these and the samples).
+// (localStorage "logs.mine"; a public server lists these, the newest games and the samples).
 const MINE_KEY = "logs.mine";
 const MINE_MAX = 50;
 export function myLogs() {
@@ -67,26 +67,21 @@ export function myLogs() {
     return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
   } catch { return []; }
 }
-// keys ({seat: token}): what proves this browser played those seats, for saying
-// whether the site may show the game (review.js).
-export function rememberLog(path, keys = null) {
+export function rememberLog(path) {
   if (!path) return;
   const list = [path, ...myLogs().filter((p) => p !== path)].slice(0, MINE_MAX);
-  try {
-    localStorage.setItem(MINE_KEY, JSON.stringify(list));
-    const all = logKeys();
-    if (keys) all[path] = { ...all[path], ...keys };
-    localStorage.setItem(KEYS_KEY, JSON.stringify(Object.fromEntries(Object.entries(all).filter(([p]) => list.includes(p)))));
-  } catch { /* ignore */ }
+  try { localStorage.setItem(MINE_KEY, JSON.stringify(list)); } catch { /* ignore */ }
 }
-const KEYS_KEY = "logs.keys";
-function logKeys() {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEYS_KEY) || "{}");
-    return v && typeof v === "object" ? v : {};
-  } catch { return {}; }
+// The logs this browser may list. A game someone else played as "You" (the
+// name when none is typed) is a guest's.
+export async function fetchLogs() {
+  const mine = myLogs();
+  const res = await fetch(mine.length ? `/api/logs?mine=${encodeURIComponent(mine.join(","))}` : "/api/logs");
+  if (!res.ok) throw new Error(`/api/logs: ${res.status}`);
+  const guest = (s) => s && s.replace(/(^| vs |^P\d+ )You(?= vs | · |$)/g, "$1Guest");
+  return (await res.json()).map((l) => (l.latest && !mine.includes(l.path)
+    ? { ...l, title: guest(l.title), winner: guest(l.winner), players: l.players?.map(guest), review: l.review?.map((p) => ({ ...p, name: guest(p.name) })) } : l));
 }
-export const logKey = (path, seat) => logKeys()[path]?.[seat] || null;
 
 // The game-over dialog over the board. status: {final, log_path};
 // newHref/newLabel: the "play again" link; onClose: "look at the table".
