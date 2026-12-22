@@ -8,26 +8,22 @@ fetches it back under the same path, so links and replay lists keep working.
 A database that is down never holds up a game: writes happen on a background
 thread that retries, and reads fail with ``Unavailable``.
 
-Sharing. A log carries a ``share`` block naming everyone who made a move, by
-seat and the SHA-256 of the secret their browser holds for it (the seat's
-token). A person says yes or no with that secret; the game may be shown as an
-example only once all of them said yes (``shared``)::
-
-    "share": {"people": [{"seat": 0, "key": "<sha256 hex>", "yes": false}]}
+Finished games are public: the newest are listed on the Watch page (``latest``).
+The log says so (``"public": true``); games saved before that was the rule lack
+it and still open only from their link. To take a game off the list, set its
+``shared`` to false in the database, then restart the server.
 """
 
 from __future__ import annotations
 
 import gzip
-import hashlib
-import hmac
 import json
 import logging
 import re
 import threading
 import time
 from collections import OrderedDict
-from typing import Any, Iterable
+from typing import Iterable
 
 log = logging.getLogger(__name__)
 
@@ -40,10 +36,10 @@ MAX_WAITING = 2000             # games queued while the database is down (they s
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS saved_games (
-    path      text PRIMARY KEY,                    -- the unguessable part of the game's link
+    path      text PRIMARY KEY,                    -- as in the game's link; starts with the time it ended
     game      text NOT NULL,
     saved_at  timestamptz NOT NULL DEFAULT now(),
-    shared    boolean NOT NULL DEFAULT false,      -- everyone who played agreed to show it
+    shared    boolean NOT NULL DEFAULT false,      -- listed on the Watch page
     log       bytea NOT NULL                       -- the log's JSON, gzipped
 )
 """
@@ -79,7 +75,7 @@ class SavedGames:
         """Save (or replace) a game soon; returns at once."""
         with self._cv:
             self._waiting.pop(path, None)
-            self._waiting[path] = (game, shared(raw), gzip.compress(text.encode("utf-8")))
+            self._waiting[path] = (game, raw.get("public") is True, gzip.compress(text.encode("utf-8")))
             while len(self._waiting) > MAX_WAITING:
                 self._waiting.popitem(last=False)
             self._cv.notify_all()
@@ -128,72 +124,37 @@ class SavedGames:
         self._thread.join(timeout)
 
     # ------------------------------------------------------------- reading
+    def _read(self, sql: str, args: tuple) -> list[tuple]:
+        import psycopg
+        if time.monotonic() < self._down_until:
+            raise Unavailable
+        try:
+            with self._connect() as con:
+                return con.execute(sql, args).fetchall()
+        except psycopg.errors.UndefinedTable:      # a new database: nothing saved yet
+            return []
+        except Exception as e:  # noqa: BLE001
+            log.warning("saved games: read failed (%s)", type(e).__name__)
+            self._down_until = time.monotonic() + DOWN_FOR
+            raise Unavailable from None
+
+    def latest(self, n: int) -> list[str]:
+        """Paths of the ``n`` newest listed games, newest first."""
+        return [p for (p,) in self._read(
+            "SELECT path FROM saved_games WHERE shared ORDER BY path DESC LIMIT %s", (n,))]
+
     def fetch(self, paths: Iterable[str]) -> dict[str, str]:
         """``{path: log JSON}`` for those of ``paths`` that are saved."""
         paths = [p for p in paths if PATH.fullmatch(p)]
         if not paths:
             return {}
-        if time.monotonic() < self._down_until:
-            raise Unavailable
-        import psycopg
-        try:
-            with self._connect() as con:
-                rows = con.execute("SELECT path, log FROM saved_games WHERE path = ANY(%s)", (paths,)).fetchall()
-        except psycopg.errors.UndefinedTable:      # a new database: nothing saved yet
-            return {}
-        except Exception as e:  # noqa: BLE001
-            log.warning("saved games: read failed (%s)", type(e).__name__)
-            self._down_until = time.monotonic() + DOWN_FOR
-            raise Unavailable from None
-        return {p: gzip.decompress(bytes(b)).decode("utf-8") for p, b in rows}
-
-
-# --------------------------------------------------------------------------- #
-# Sharing
-# --------------------------------------------------------------------------- #
-def key_of(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
-def _people(raw: Any) -> list[dict]:
-    block = raw.get("share") if isinstance(raw, dict) else None
-    return block["people"] if isinstance(block, dict) and isinstance(block.get("people"), list) else []
-
-
-def shared(raw: Any) -> bool:
-    people = _people(raw)
-    return bool(people) and all(p.get("yes") is True for p in people)
-
-
-def share_state(raw: Any) -> list[dict]:
-    """``[{seat, yes}]`` for everyone who played; empty: this game can't be shared."""
-    return [{"seat": p["seat"], "yes": p.get("yes") is True} for p in _people(raw)]
-
-
-def answer(raw: dict, seat: int, token: str, yes: bool) -> bool:
-    """Record the answer of the person who holds ``token`` for ``seat``; False
-    if nobody who played does."""
-    key, found = key_of(token), False
-    for p in _people(raw):
-        if p["seat"] == seat and hmac.compare_digest(str(p.get("key")), key):
-            p["yes"], found = yes, True
-    return found
-
-
-def anonymous(raw: dict, plugin: Any) -> dict:
-    """A copy without names or keys, to publish as an example. ``plugin.rename``
-    replaces the players' names wherever the game's log keeps them."""
-    d = json.loads(json.dumps(raw))
-    played = {p["seat"] for p in _people(d)}
-    d.pop("share", None)
-    names, people, bots = [], 0, 0
-    for i, s in enumerate(d["seats"]):
-        if i in played or s["kind"] == "human":     # a seat a bot took over keeps the person's name
-            people += 1
-            names.append("Player" if len(played) < 2 else f"Player {people}")
-        else:
-            names.append(f"Bot {chr(65 + bots)}")
-            bots += 1
-        s["name"] = names[-1]
-    plugin.rename(d, names)
-    return d
+        rows = self._read("SELECT path, shared, log FROM saved_games WHERE path = ANY(%s)", (paths,))
+        out = {}
+        for path, listed, blob in rows:
+            text = gzip.decompress(bytes(blob)).decode("utf-8")
+            if not listed:                      # perhaps taken off the list since it was saved
+                raw = json.loads(text)
+                if raw.pop("public", None) is not None:
+                    text = json.dumps(raw, separators=(",", ":"))
+            out[path] = text
+        return out

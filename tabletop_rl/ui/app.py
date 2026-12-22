@@ -76,7 +76,6 @@ import asyncio
 import json
 import os
 import secrets
-import threading
 import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
@@ -93,7 +92,7 @@ from .plugins import GamePlugin, Registry, discover
 from .review import review_of
 from .rooms import CLEANUP_EVERY, CLOSE_AUTH, PRESENCE_EVERY, Outbox, RoomManager, close_code
 from .saved import PATH as SAVED_PATH
-from .saved import SavedGames, Unavailable, answer, share_state
+from .saved import SavedGames, Unavailable
 
 STATIC_DIR = Path(__file__).parent / "static"
 MAX_BODY = 64 * 1024           # bytes per request body
@@ -199,6 +198,7 @@ SAMPLES_PREFIX = "@samples/"   # URL prefix of the samples directory's logs
 MAX_MINE = 50                  # ``mine`` paths honoured per listing request
 UNKNOWN_FOR = 600.0            # seconds to remember that the database lacks a path
 MAX_UNKNOWN = 5000
+LATEST = 12                    # newest games listed on a public server
 
 
 class LogStore:
@@ -214,7 +214,8 @@ class LogStore:
                  samples: Path | None = None, saved: SavedGames | None = None):
         self.saved = saved
         self._unknown: OrderedDict[str, float] = OrderedDict()   # paths the database doesn't have
-        self._answering = threading.Lock()
+        self._newest: list[str] = []      # the database's newest games, asked for now and then
+        self._ask_again = 0.0
         self.root = Path(root).resolve()
         self.samples = Path(samples).resolve() if samples is not None else None
         self.registry = registry
@@ -249,23 +250,26 @@ class LogStore:
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
 
-    def share(self, rel: str, seat: int, token: str, yes: bool) -> list[dict]:
-        """Record whether the person holding ``token`` lets the site show their
-        game; returns everyone's answers."""
-        if not SAVED_PATH.fullmatch(rel):
-            raise HTTPException(404, f"no saved game {rel!r}")
-        with self._answering:
-            path = self.resolve(rel)
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            if not answer(raw, seat, token, yes):
-                raise HTTPException(403, "only someone who played this game can answer")
-            text = json.dumps(raw, separators=(",", ":"))
-            self._write(path, text)
-            if self.saved is not None:
-                self.saved.put(rel, str(raw.get("game") or ""), raw, text)
-            for key in [k for k in list(self._detail) if k[0] == rel]:
-                self._detail.pop(key, None)
-        return share_state(raw)
+    def latest(self) -> list[str]:
+        """Paths of the newest games people finished here, newest first (a
+        path starts with the time the game ended)."""
+        now = time.monotonic()
+        if self.saved is not None and now >= self._ask_again:
+            # games finished since are on the disk, so asking rarely is enough
+            with suppress(Unavailable):
+                self._newest = self.saved.latest(LATEST)
+                self._ask_again = now + UNKNOWN_FOR
+        with suppress(Unavailable):
+            self._restore(self._newest)
+        here = [f"play/{p.name}" for p in (self.root / "play").glob("*.json")]
+        out: list[str] = []
+        for rel in sorted((r for r in here if SAVED_PATH.fullmatch(r)), reverse=True):
+            entry = self._listed(self.root / rel, rel)
+            if entry is not None and entry.get("public") and "error" not in entry:
+                out.append(rel)
+                if len(out) == LATEST:
+                    break
+        return out
 
     @staticmethod
     def _inside(root: Path, rel: str) -> Path | None:
@@ -305,8 +309,10 @@ class LogStore:
 
     def listing(self, public: bool = False, mine: list[str] | None = None) -> list[dict]:
         """Samples first, then the logs directory: all of it, or with
-        ``public`` only the ``mine`` paths that name logs inside it."""
+        ``public`` only the newest games people finished (``latest``: true)
+        and the ``mine`` paths that name logs inside it."""
         found: list[tuple[Path, str]] = []
+        latest: list[str] = []
         if self.samples is not None and self.samples.is_dir():
             found += [(p, SAMPLES_PREFIX + p.relative_to(self.samples).as_posix())
                       for p in sorted(self.samples.rglob("*.json"))]
@@ -316,7 +322,9 @@ class LogStore:
                           for p in sorted(self.root.rglob("*.json"))
                           if not p.relative_to(self.root).as_posix().startswith("@samples")]
         else:
-            seen = set()
+            latest = self.latest()
+            found += [(self.root / rel, rel) for rel in latest]
+            seen = {p for p, _ in found}
             with suppress(Unavailable):      # list what is here
                 self._restore((mine or [])[:MAX_MINE])
             for rel in (mine or [])[:MAX_MINE]:
@@ -329,14 +337,18 @@ class LogStore:
                 found.append((p, p.relative_to(self.root).as_posix()))
         out = []
         for path, rel in found:
-            mtime = path.stat().st_mtime
-            hit = self._meta.get(rel)
-            if hit is None or hit[0] != mtime:
-                hit = (mtime, self._entry(path, rel))
-                self._meta[rel] = hit
-            if hit[1] is not None:
-                out.append(hit[1])
+            entry = self._listed(path, rel)
+            if entry is not None:
+                out.append({**entry, "latest": True} if rel in latest else entry)
         return out
+
+    def _listed(self, path: Path, rel: str) -> dict | None:
+        mtime = path.stat().st_mtime
+        hit = self._meta.get(rel)
+        if hit is None or hit[0] != mtime:
+            hit = (mtime, self._entry(path, rel))
+            self._meta[rel] = hit
+        return hit[1]
 
     def _entry(self, path: Path, rel: str) -> dict | None:
         try:
@@ -351,6 +363,8 @@ class LogStore:
         try:
             log = plugin.load_log(path)
             entry.update(plugin.meta(log))
+            if raw.get("public") is True:
+                entry["public"] = True
             if raw.get("note"):
                 entry["note"] = str(raw["note"])
             if entry.get("annotated"):
@@ -407,7 +421,6 @@ class LogStore:
                 "review": review_of(raw, rows, meta.get("players") or []),   # marks its rows, so before them
                 "annotations": {str(k): v for k, v in rows.items()},
                 "context": ctx,
-                "share": share_state(raw),
             }
         except Exception as e:  # noqa: BLE001
             raise HTTPException(422, f"{plugin.name} could not replay {rel}: "
@@ -422,7 +435,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
                runs_dir: str | Path = "runs", public: bool = False,
                samples_dir: str | Path | None = None, saved: SavedGames | None = None) -> FastAPI:
     """``public``: the server faces the internet, so the log list shows only
-    the samples and the logs a browser names as its own (``?mine=``). ``saved``: also keep
+    the samples, the newest games and the logs a browser names as its own (``?mine=``). ``saved``: also keep
     finished games there; the app closes it when it stops."""
     registry = Registry(discover() if plugins is None else plugins)
     store = LogStore(Path(logs_dir), registry,
@@ -744,19 +757,6 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     def list_logs(mine: str = "") -> list[dict]:
         paths = [m.strip() for m in mine.split(",") if m.strip()] if public else []
         return store.listing(public=public, mine=paths)
-
-    @app.post("/api/logs/share")
-    def share_log(body: dict = Body(...), x_seat_token: str | None = Header(None)) -> dict:
-        """Let the site show a finished game as an example, without names, or
-        take that back (``{path, seat, yes}``). ``X-Seat-Token``: your seat's
-        token in a room, or the game's token otherwise. Everyone who played
-        has to agree."""
-        path, seat, yes = body.get("path"), body.get("seat"), body.get("yes")
-        if not isinstance(path, str) or not _int(seat) or not isinstance(yes, bool):
-            raise HTTPException(400, "path, seat and yes are required")
-        if not x_seat_token:
-            raise HTTPException(403, "only someone who played this game can answer")
-        return {"share": store.share(path, seat, x_seat_token, yes)}
 
     @app.get("/api/logs/{rel:path}")
     def get_log(rel: str) -> dict:

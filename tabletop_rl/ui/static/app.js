@@ -15,7 +15,7 @@
 // online room (room.js), "#log=<path>" a replay ("&review=<seat>": go over that
 // player's game with the bot, review.js).
 
-import { $, esc, finalTableHtml, loadGame, myLogs } from "./common.js";
+import { $, esc, finalTableHtml, loadGame, fetchLogs } from "./common.js";
 import { legendHtml, Outlook, outlookOf, seatName, signed, swings } from "./outlook.js";
 import { initPlay, isPlaying, leave as leavePlay, quickStart, resumeGame, showFriends, showSetup } from "./play.js";
 import { Review } from "./review.js";
@@ -38,10 +38,7 @@ const ui = {
 // ------------------------------------------------------------------ logs list
 async function loadList() {
   try {
-    // a public server lists only its samples plus the games this browser played
-    const mine = myLogs();
-    const res = await fetch(mine.length ? `/api/logs?mine=${encodeURIComponent(mine.join(","))}` : "/api/logs");
-    ui.logs = await res.json();
+    ui.logs = await fetchLogs();
   } catch (e) {
     $("log-list").innerHTML = `<p class="error-box">Could not load logs: ${esc(e)}</p>`;
     return;

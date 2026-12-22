@@ -26,8 +26,8 @@
 .r-text > span, .r-call > span { color: var(--ink-3); font-size: 15px; }
 .r-text > span { display: block; }
 .r-call > span { display: block; margin-bottom: 8px; }
-.w-mine { margin: 40px 0 64px; }
-.w-mine h2, .w-bots { margin-bottom: 24px; }
+.w-list { margin: 40px 0 64px; }
+.w-list h2 { margin-bottom: 24px; }
 
 /* ---------------------------------------------------------------- games list */
 .g-item { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px 64px; align-items: center; padding: 48px 0; border-top: 1px solid var(--rule); }

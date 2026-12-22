@@ -2,7 +2,7 @@
 // viewer's drawer and the strip above the board. Works on the `review` block
 // of a log (tabletop_rl/ui/review.py); knows nothing about any game.
 
-import { esc, logKey, toast } from "./common.js";
+import { esc } from "./common.js";
 import { seatName } from "./outlook.js";
 
 const SHOWN = 5;
@@ -48,30 +48,7 @@ export class Review {
       <p class="rv-sum">The bot would have made the same choice <b>${m.agreed} of ${m.decisions}</b> times.</p>
       ${m.apart.length ? `<h4>Where the bot was surest of another move</h4><ol class="rv-list">${m.apart.slice(0, SHOWN).map((d) => this.item(d)).join("")}</ol>` : ""}
       ${m.close.length ? `<h4>Hard choices, even for the bot</h4><ol class="rv-list">${m.close.map((d) => this.item(d)).join("")}</ol>` : ""}
-      <p class="hint">The percentage is how likely the bot was to make that move. It can be wrong: a difference is worth a look, not always a mistake.</p>
-      <div class="rv-share"></div>`;
-    this.share();
-  }
-
-  // Whoever played this seat in this browser may let the site show the game.
-  share() {
-    const box = this.els.box.querySelector(".rv-share"), key = logKey(this.data.path, this.me.seat);
-    const all = this.data.share || [], mine = all.filter((p) => p.seat === this.me.seat);
-    if (!key || !mine.length) return;
-    box.innerHTML = `<label><input type="checkbox"${mine.some((p) => p.yes) ? " checked" : ""}> <span>Let the site show this game as an example, without my name</span></label>
-      ${all.length > 1 ? `<p class="hint">Only if everyone who played agrees: ${all.filter((p) => p.yes).length} of ${all.length} so far.</p>` : ""}`;
-    box.querySelector("input").onchange = async (e) => {
-      const yes = e.target.checked, seat = this.me.seat;
-      e.target.disabled = true;
-      try {
-        const res = await fetch("/api/logs/share", { method: "POST", headers: { "Content-Type": "application/json", "X-Seat-Token": key },
-          body: JSON.stringify({ path: this.data.path, seat, yes }) });
-        const d = await res.json();
-        if (!res.ok) throw new Error(d.detail || res.statusText);
-        this.data.share = d.share;
-      } catch (err) { toast(`Your answer wasn't saved: ${err.message}`); }
-      if (this.me.seat === seat) this.share();
-    };
+      <p class="hint">The percentage is how likely the bot was to make that move. It can be wrong: a difference is worth a look, not always a mistake.</p>`;
   }
 
   go(step) {

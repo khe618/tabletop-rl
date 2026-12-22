@@ -28,7 +28,7 @@ The Rust engine is built with `maturin develop --release -m rust/wonders_core/Ca
 
 ## Hosted play site
 
-`render.yaml` deploys the play site to Render's free tier (https://tabletop-rl.onrender.com). It runs only numpy, FastAPI and uvicorn, plus the bundled agent in `models/v1/latest.npz`. Finished games are kept in Postgres (Neon) when `DATABASE_URL` is set, and only on the server's disk, which Render wipes on every deploy, when it isn't; `GET /api/storage` says which and whether it works. `scripts/shared_games.py` lists the games whose players agreed to have them shown as an example. The site is public and indexable, as the owner decided on 2026-12-20. Card and wonder names and the rules belong to the 7 Wonders publisher, so if they object, the fallback is to reskin the game with original names.
+`render.yaml` deploys the play site to Render's free tier (https://tabletop-rl.onrender.com). It runs only numpy, FastAPI and uvicorn, plus the bundled agent in `models/v1/latest.npz`. Finished games are kept in Postgres (Neon) when `DATABASE_URL` is set, and only on the server's disk, which Render wipes on every deploy, when it isn't; `GET /api/storage` says which and whether it works. The newest finished games are listed on the Watch page with their players' names; to take one off, set its `shared` to false in the `saved_games` table and restart the server. The site is public and indexable, as the owner decided on 2026-12-20. Card and wonder names and the rules belong to the 7 Wonders publisher, so if they object, the fallback is to reskin the game with original names.
 
 ## Licence
 

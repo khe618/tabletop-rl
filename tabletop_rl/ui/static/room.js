@@ -643,7 +643,7 @@ function paintGame() {
   setDrawer({ events: d.history, final: s.done ? s.final : null, done: s.done, logPath: s.log_path, reviewed: s.reviewed, seat: you });
   if (s.done) {
     if (!R.remembered && s.log_path && you != null) {
-      rememberLog(s.log_path, { [you]: R.creds.seat_token });
+      rememberLog(s.log_path);
       R.remembered = true;
       shell.refreshLogs();
     }
