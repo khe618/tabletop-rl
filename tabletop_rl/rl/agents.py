@@ -84,7 +84,7 @@ def state_dict_to_params(sd: dict) -> dict:
         v = v.detach().float().cpu().numpy() if hasattr(v, "detach") else np.asarray(v)
         return np.asarray(v, dtype=np.float32)
     n = sum(1 for k in sd if k.startswith("trunk.") and k.endswith(".weight"))
-    wb = lambda pre: (np.ascontiguousarray(arr(f"{pre}.weight").T), arr(f"{pre}.bias").copy())  # noqa: E731
+    wb = lambda pre: (np.array(arr(f"{pre}.weight").T, order="C"), arr(f"{pre}.bias").copy())  # noqa: E731
     out = {"trunk": [wb(f"trunk.{i}") for i in range(n)], "pi": wb("pi"), "v": wb("v")}
     nb = sum(1 for k in sd if k.startswith("blocks.") and k.endswith(".a.weight"))
     if nb:       # (a layer norm's weight is a vector, which .T leaves as it is)

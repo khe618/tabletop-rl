@@ -441,3 +441,16 @@ def test_extras_with_fewer_games_than_workers():
         pool.close()
     assert st["games"] == 2 and len(batch["final"]) == 6 and batch["tid"].max() == 5
     assert len(batch["priv"]) == len(batch["obs"]) == len(batch["act"])
+
+
+def test_exported_weights_do_not_follow_the_live_network():
+    net = PolicyNet(10, 5, (16,), 2)
+    old = net.numpy_params()
+    with torch.no_grad():
+        for p in net.parameters():
+            p.add_(1)
+    new = net.numpy_params()
+    flat = lambda t: [t] if isinstance(t, np.ndarray) else [a for x in t for a in flat(x)]   # noqa: E731
+    for k in old:
+        for a, b in zip(flat(old[k]), flat(new[k])):
+            np.testing.assert_allclose(a + 1, b, atol=1e-6)

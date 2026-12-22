@@ -131,3 +131,24 @@ def test_opponents_remember_cards_where_the_new_deal_put_them():
         if not _step(v, "random", t):
             break
     assert checked > 2000
+
+
+def test_face_down_cards_of_earlier_ages_are_redealt_too():
+    from tabletop_rl.games.seven_wonders.engine.state import CARDS
+    v, f = w.VecEnv(20, seed=5), w.VecEnv(16, seed=0)
+    ids, moved = np.arange(16), 0
+    while v.game(0).to_state_dict()["age"] < 3:
+        assert _step(v, "random", 1 + moved)
+    for env in range(20):
+        st, me = v.game(env).to_state_dict(), v.observe(env, 0)
+        known = set(np.flatnonzero(me[OBS_LAYOUT["own_discards"]]).tolist())
+        f.fork(v, env, 0, ids, ids)
+        for i in range(16):
+            g = f.game(i).to_state_dict()
+            for a, b in [(st["discard"], g["discard"]), *zip(st["wonder_cards"], g["wonder_cards"])]:
+                assert [CARDS[c].age for c in a] == [CARDS[c].age for c in b]       # public
+            assert g["wonder_cards"][0] == st["wonder_cards"][0]
+            assert known <= {CARD_INDEX[c] for c in g["discard"]}
+            moved += sorted(c for c in g["discard"] if CARDS[c].age < 3) != sorted(
+                c for c in st["discard"] if CARDS[c].age < 3)
+    assert moved > 100
