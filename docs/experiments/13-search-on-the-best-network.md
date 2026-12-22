@@ -23,3 +23,9 @@ Time is the mean on one core of this PC, over about 30 moves from 4 games; the s
 ## Limits
 Not timed on the site's server, and not tested against people. The search assumes the others play like this
 network, which is less true of people.
+
+## Correction
+Code review found that these copies of the game kept earlier Ages' face-down cards where they really were, a
+small leak that could matter only when someone builds from the discard pile. After fixing it, and what the
+simulated opponents remember, 8 samples won 51.6% +/- 1.5 against v1 (4,500 games), so the leak had not mattered measurably. The other rows, and
+experiments 4, 5, 12 and 14, used the old copies.
