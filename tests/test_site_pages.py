@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 import inspect
+import re
 import sys
 from pathlib import Path
 
@@ -54,7 +55,7 @@ def test_developers_llms_and_sitemap(client):
     assert "[7 Wonders (2nd ed.)](https://testserver/games/seven_wonders)" in llms.text
     assert "{base}" not in llms.text and "{games}" not in llms.text
     site = client.get("/sitemap.xml").text
-    for path in ("/", "/developers", "/games/seven_wonders", "/rules/seven_wonders"):
+    for path in ("/", "/games", "/watch", "/how-it-learns", "/developers", "/games/seven_wonders", "/rules/seven_wonders"):
         assert f"<loc>http://testserver{path}</loc>" in site
     assert "Sitemap: http://testserver/sitemap.xml" in client.get("/robots.txt").text
 
@@ -77,3 +78,39 @@ def test_documented_example_plays_a_full_game(client):
     shown = html.unescape(client.get("/developers").text).replace("\r\n", "\n")
     assert inspect.getsource(play_vs_bot.play).strip() in shown
     assert inspect.getsource(play_vs_bot.choose).strip() in shown
+
+
+def test_pages_link_to_each_other_not_to_sections(client):
+    """The header leads to real pages, the same ones everywhere, and to play."""
+    for page in ("/", "/games", "/watch", "/how-it-learns", "/developers", "/games/seven_wonders"):
+        r = client.get(page)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+        header = r.text.split("<header", 1)[1].split("</header>", 1)[0]
+        assert re.findall(r'href="([^"]+)"', header) == ["/", "/games", "/watch", "/how-it-learns", "/developers", "/play#play"]
+
+
+def test_game_page_assets_exist(client):
+    about = next(g for g in client.get("/api/games").json() if g["name"] == "seven_wonders")["about"]
+    assert client.get(about["image"]).headers["content-type"] == "image/jpeg"
+    t = client.get(about["training"]).json()
+    assert len(t["games"]) >= 20 and t["games"][-1] == about["bot"]["trained_games"]
+    assert all(len(s["rate"]) == len(t["games"]) and 0 <= min(s["rate"]) and max(s["rate"]) <= 1 for s in t["series"])
+    s = client.get(about["strategy"]).json()
+    assert len(s["rows"]) == 14 and len(s["average"]) == len(s["parts"])     # 7 wonders, 2 sides
+    assert all(len(r["parts"]) == len(s["parts"]) and 0 < r["won"] < 1 and r["more"] for r in s["rows"])
+
+
+def test_landing_names_no_game_or_bot(client):
+    """The page's own copy is about the project: games come from /api/games."""
+    static = ROOT / "tabletop_rl" / "ui" / "static"
+    for text in (client.get("/").text, (static / "landing.js").read_text(encoding="utf-8")):
+        low = text.lower()
+        for word in ("wonders", "seven_wonders", "v1/latest", "million"):
+            assert word not in low
+
+
+def test_home_example_review(client):
+    g = next(g for g in client.get("/api/games").json() if g.get("about", {}).get("review"))
+    log = client.get(f"/api/logs/{g['about']['review']}").json()
+    (p,) = log["review"]["players"]
+    assert len(p["apart"]) >= 3 and "Scripted" in p["name"]     # never passed off as a person

@@ -69,6 +69,7 @@ const ROMAN = ["I", "II", "III", "IV", "V"];
 const STAGE_W = 1280;
 const STAGE_H = 760;
 const STAGE_H_MAX = 900;
+const DEMO_PHONE_W = 560;
 const PHONE_W = 720;   // below this container width: the vertical phone layout
 const COLOR_NAMES = {
   brown: "raw material", grey: "manufactured good", blue: "civilian", yellow: "commercial",
@@ -82,6 +83,7 @@ const RES_NAME = { wood: "Wood", stone: "Stone", clay: "Clay", ore: "Ore", glass
 
 // ---------------------------------------------------------------- module state
 const ui = {
+  demo: null,         // replay on a page of its own: {odds, reveal}, see render()
   viewAs: 0,          // perspective seat
   locked: false,      // play: the seat has nothing to do (shown, not interactive)
   showHands: false,   // replay: opponents' hands face up
@@ -277,7 +279,7 @@ const noTitles = (html) => html.replace(/ title="[^"]*"/g, "");
 
 export function renderCard(id, ctx, opts = {}) { return noTitles(cardFace(id, ctx, opts)); }
 
-function cardFace(id, ctx, { size = "city", cls = "", tag = "", interactive = false, attrs = "" } = {}) {
+function cardFace(id, ctx, { size = "city", cls = "", tag = "", odds = null, interactive = false, attrs = "" } = {}) {
   const c = cardInfo(ctx, id);
   const chainIn = (c.chain_in || []).map((s) => chainTok(s, "in")).join("");
   const chainOut = (c.chain_out || []).map((s) => chainTok(s, "out")).join("");
@@ -292,7 +294,7 @@ function cardFace(id, ctx, { size = "city", cls = "", tag = "", interactive = fa
       <div class="c-label">${esc(c.label)}</div>
     </div>
     ${chainIn || chainOut ? `<div class="c-foot"><span class="c-in">${chainIn}</span><span class="c-out">${chainOut}</span></div>` : ""}
-    ${tag ? `<span class="c-tag">${esc(tag)}</span>` : ""}
+    ${tag ? `<span class="c-tag">${esc(tag)}</span>` : ""}${odds ? oddsTag(odds) : ""}
   </div>`;
 }
 
@@ -806,7 +808,8 @@ export function renderHand(p, view, ctx, { interactive = false } = {}) {
   const pl = view.players[p];
   if (ui.spectator) return `<div class="hand spect" data-hand="${p}">${handStrip(p, pl, view, ctx)}</div>`;
   const k = pl.hand.length;
-  const mark = pl.pending === "discard_build" ? null : (pl.held_card || pl.next);
+  const row = ui.demo?.odds?.find((r) => r.seat === p && r.moves.some((m) => m.card));
+  const mark = pl.pending === "discard_build" || (row && !ui.demo.reveal) ? null : (pl.held_card || pl.next);
   let marked = false;
   const cards = pl.hand.map((id, i) => {
     const hit = mark && !marked && mark.card === id;
@@ -818,11 +821,26 @@ export function renderHand(p, view, ctx, { interactive = false } = {}) {
     return renderCard(id, ctx, {
       size: "hand", interactive: interactive || ui.mode !== "play",
       cls: `${hit ? "chosen" : ""}${sel ? " selected" : ""}${mark && !hit ? " dim" : ""}${cant}`,
-      tag: hit ? KIND_TAG[mark.card_kind] : "",
+      tag: hit && !row ? KIND_TAG[mark.card_kind] : "",
+      odds: row && cardOdds(row, id),
       attrs: `style="${style}"`,
     });
   }).join("");
   return `<div class="hand${interactive ? "" : " replay"}" data-hand="${p}" aria-label="Your hand">${cards || `<span class="hand-empty">No cards in hand</span>`}</div>`;
+}
+
+// Demo: the odds of the likeliest use of this card, named when it isn't
+// building it.
+function cardOdds(row, id) {
+  const uses = row.moves.filter((m) => m.card === id);
+  if (!uses.length) return null;
+  const top = uses.reduce((a, b) => (b.p > a.p ? b : a));
+  return { p: top.p, use: { wonder: "for a wonder stage", discard: "to discard" }[top.kind] || "" };
+}
+
+function oddsTag({ p, use }) {
+  const txt = p > 0.99 ? ">99%" : p < 0.01 ? "<1%" : `${Math.round(p * 100)}%`;
+  return `<span class="c-odds${p < 0.01 ? " nil" : ""}" style="--p:${p.toFixed(3)}"><b>${esc(txt)}</b>${use && p >= 0.01 ? `<small>${use}</small>` : ""}</span>`;
 }
 
 function neighbourNames(p, view, ctx) {
@@ -896,7 +914,7 @@ function playChooser(p, view, ctx) {
 export function renderChooser(p, view, ctx, { interactive = false } = {}) {
   const pl = view.players[p];
   const kind = view.decision.kind;
-  if (kind === "done") return "";
+  if (kind === "done" || ui.demo) return "";
   if (ui.mode === "play") return playChooser(p, view, ctx);
   const acting = pl.pending && view.decision.players.includes(p);
   if (!acting) return `<div class="chooser idle"><span class="ch-h">Waiting for the others</span></div>`;
@@ -1011,7 +1029,7 @@ export function renderTable(view, ctx, { interactive = false } = {}) {
     ${renderChooser(r.me, view, ctx, { interactive })}
     ${discardPopover(view, ctx)}`;
   }
-  return `<div class="tablebar">
+  return `<div class="tablebar"${ui.demo ? " hidden" : ""}>
       <span class="tb-l">View as</span><span class="segs" role="group" aria-label="View as">${seatBtns}</span>
       <label class="tb-hands"><input type="checkbox" data-showhands ${ui.showHands ? "checked" : ""}> Show all hands</label>
     </div>
@@ -1133,7 +1151,7 @@ function phoneBar(view, ctx) {
         aria-label="Discard pile: ${n} card${n === 1 ? "" : "s"}${faces ? "" : ", face down"}">
         ${renderBack(view.discard_ages?.[n - 1] || view.age, { cls: "mini" })}<b>${n}</b> discarded</button>
     </div>
-    <div class="ph-bar-row second">${row2}</div>
+    ${ui.demo ? "" : `<div class="ph-bar-row second">${row2}</div>`}
   </div>`;
 }
 
@@ -1209,7 +1227,7 @@ function fit(initial = false) {
   const w = c.clientWidth;
   const h = c.clientHeight;
   // phone layout below PHONE_W (a hidden container, width 0, keeps its mode)
-  const phone = w > 0 ? w < PHONE_W : ui.phone;
+  const phone = w > 0 ? w < (ui.demo ? DEMO_PHONE_W : PHONE_W) : ui.phone;
   if (phone !== ui.phone || initial) {
     const changed = phone !== ui.phone;
     ui.phone = phone;
@@ -1219,7 +1237,8 @@ function fit(initial = false) {
   if (phone) return;
   let z = Math.min(w / STAGE_W, h / STAGE_H);
   // too small to read: keep a floor and let the viewport scroll
-  z = Math.max(z, Math.min(0.62, w / STAGE_W * 1.6));
+  // (a demo is a picture of the table: always all of it)
+  if (!ui.demo) z = Math.max(z, Math.min(0.62, w / STAGE_W * 1.6));
   ui.zoom = z;
   stage.style.zoom = z;
   // spare height goes to the table (cities grow apart), up to a limit
@@ -1263,7 +1282,7 @@ function drawPhone(view, ctx) {
   const row = ph.querySelector(".ph-handrow");
   if (row) {
     row.scrollLeft = left;
-    const sel = ui.selected && row.querySelector(`.card.selected`);
+    const sel = ui.demo ? row.querySelector(".card.chosen") : ui.selected && row.querySelector(`.card.selected`);
     if (sel) {
       const a = sel.offsetLeft - 8;
       const b = sel.offsetLeft + sel.offsetWidth + 8 - row.clientWidth;
@@ -1273,7 +1292,14 @@ function drawPhone(view, ctx) {
   }
 }
 
-export function render(container, view, ctx) {
+// demo (optional): the table as a showcase, without its controls, seen from
+// seat 0. `odds` is this view's annotation rows: each card in the hand shows
+// how likely the bot was to use it. `reveal` then marks the card it chose.
+// seat (optional): sit at that player's place; without it the viewer stays put.
+export function render(container, view, ctx, { demo = null, seat = null } = {}) {
+  ui.demo = demo;
+  if (seat != null) ui.viewAs = seat;
+  if (demo) { ui.viewAs = 0; ui.showHands = false; }
   motion.deferId++;
   ui.mode = "replay";
   ui.onAction = null;
@@ -1309,6 +1335,7 @@ export function renderPlay(container, view, ctx, opts = {}) {
 }
 
 function playNow(container, view, ctx, { seat = null, onAct, locked = false, waiting = null } = {}) {
+  ui.demo = null;
   const spectator = seat === null || seat === undefined;
   const pl = spectator ? null : view.players[seat];
   const sameDecision = ui.mode === "play" && ui.ctx === ctx && ui.view && ui.view.step === view.step

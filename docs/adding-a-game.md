@@ -49,12 +49,14 @@ Add tests next to the others in `tests/`: `test_rl.py` shows how the toy game is
 
 ## 2. The UI plugin
 
+Game reviews need no work of their own. Once a game has play mode, `annotations(log)` and a trained agent, every person's finished game can be gone over with the bot (`tabletop_rl/ui/review.py`). A renderer that accepts `{seat}` opens the review from that player's place.
+
 To show the game in the viewer, export `PLUGIN` from the game package: an object implementing `GamePlugin` in `tabletop_rl/ui/plugins.py`. The module docstring there defines each contract precisely. In short:
 
 - **Replays:** `matches(raw)`, `load_log(path)`, `meta(log)`, `views(log)` (one JSON view per decision), `final(log)` (the score table), `annotations(log)` (the bot's odds per move) and `context(log)` (static data for the renderer).
 - **Renderer:** `renderer`, the path under `tabletop_rl/ui/static/` of an ES module exporting `render(container, view, context)`. It may also give a `stylesheet`.
 - **Play mode** (optional): `play_snapshot`, `play_context`, `play_view` and `play_events`, plus `renderPlay(container, view, context, {seat, onAct, locked})` in the renderer. A seat's view must contain only what that seat may know.
 - **Rules page** (optional): `rules_page`, a standalone HTML file under `ui/static/`, served at `/rules/<name>`.
-- **Listing on the site** (optional): an `about` dict with at least a `tagline`. The game then appears on the landing page and gets a page at `/games/<name>`. See the 7 Wonders plugin for the other fields (`players`, `length`, `sample`, `bot`, `credit`, `official_rules`).
+- **Listing on the site** (optional): an `about` dict with at least a `tagline`. The game then appears on the home page and in `/games`, and gets a page at `/games/<name>`. See the 7 Wonders plugin for the other fields (`players`, `length`, `sample`, `bot`, `credit`, `official_rules`, `image`: a board picture for `/games`, `training` and `strategy`: JSON files for the training curve and the strategy figure, which `scripts/site_stats.py` writes for 7 Wonders). `sample` is the replay the home page plays and `/how-it-learns` takes its examples from; the game marked `featured` comes first. `review` is a finished game with a review, for the home page's example (`scripts/make_review_sample.py` makes one). Every log in `samples/<name>/` is listed on `/watch`, titled by its optional `note` key. Links can start a game at once with `/play#new=<name>` or open the online-room form with `/play#friends=<name>`. To show the bot's odds on your game's own pieces there, support the renderer's demo mode (see `tabletop_rl/ui/plugins.py`).
 
 The web app itself never imports a game. Everything game-specific goes through the plugin, and `tests/test_ui.py` checks that.

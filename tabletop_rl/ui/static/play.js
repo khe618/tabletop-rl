@@ -14,7 +14,7 @@
 // Finished games' log paths go to localStorage "logs.mine", which the replay
 // list asks the server for (a public server lists nothing else but samples).
 
-import { $, afterMoment, esc, finalTableHtml, loadGame, myLogs, rememberLog, showOverDialog, toast } from "./common.js";
+import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, myLogs, rememberLog, reviewLink, showOverDialog, toast } from "./common.js";
 import { createRoom, roomName } from "./room.js";
 
 export { myLogs };
@@ -41,7 +41,7 @@ export function leave() {
   st.id = null;
   st.token = null;
   st.shown = null;
-  document.body.classList.remove("mode-play");
+  document.body.classList.remove("mode-play", "mode-setup");
 }
 
 function enter() {
@@ -83,29 +83,76 @@ function setDrawer({ events = null, thinking = "", final = null } = {}) {
 // ------------------------------------------------------------------ setup
 const SETUP_KEY = "play.setup";
 
-export async function showSetup(message = "") {
+const short = (title) => title.replace(/\s*\(.*\)$/, "");
+
+function savedSetup() {
+  try { return JSON.parse(localStorage.getItem(SETUP_KEY) || "{}"); } catch { return {}; }
+}
+
+// The usual table: you in the first seat, the newest trained bot in the rest.
+function usualSeats(n, bots) {
+  const bot = (bots.find((b) => b.kind === "agent") || bots[0] || {}).id;
+  return Array.from({ length: n }, (_, i) => (i ? { kind: "bot", bot, name: "" } : { kind: "human", bot, name: "You" }));
+}
+
+const loadBots = (game) => api(`/api/play/bots?game=${encodeURIComponent(game.name)}`);
+
+// Unnamed trained bots are called by their run; the server's own default is a file name.
+async function deal(game, seats, bots) {
+  const body = seats.map((s) => {
+    if (s.kind !== "bot") return { kind: s.kind, name: s.name };
+    const b = bots.find((x) => x.id === s.bot);
+    return { kind: "bot", bot: s.bot, name: s.name || (b?.kind === "agent" ? `Bot ${b.run}` : "") };
+  });
+  const data = await api("/api/play/new", { game: game.name, seats: body });
+  saveToken(data.id, data.token);
+  await startWith(data);
+}
+
+function openForm(title) {
   enter();
   leaveGameOnly();
-  $("step-title").textContent = "New game";
-  $("log-meta").textContent = "Play against the bots, or hot-seat with friends.";
+  document.body.classList.add("mode-setup");
+  $("step-title").textContent = title;
+  $("log-meta").textContent = "";
   setDrawer({ thinking: `<p class="muted">Bot thinking is shown in replay after a game.</p>` });
-  const board = $("board");
-  board.innerHTML = `<p class="muted">Loading…</p>`;
-  let games;
+  $("board").innerHTML = `<p class="muted">Loading…</p>`;
+}
+
+// The playable games, or null once the board says why there are none.
+async function playable() {
   try {
-    games = await api("/api/play/games");
+    const games = await api("/api/play/games");
+    if (games.length) return games;
+    $("board").innerHTML = `<div class="error-box">No game here supports play mode.</div>`;
   } catch (e) {
-    board.innerHTML = `<div class="error-box">Could not load games: ${esc(e.message)}</div>`;
-    return;
+    $("board").innerHTML = `<div class="error-box">Could not load games: ${esc(e.message)}. The server may be waking up; reload in a few seconds.</div>`;
   }
-  if (!games.length) {
-    board.innerHTML = `<div class="error-box">No game here supports play mode.</div>`;
-    return;
+  return null;
+}
+
+// "#new=<game>": straight to the table with the usual seats.
+export async function quickStart(name) {
+  openForm("New game");
+  $("board").innerHTML = `<p class="muted">Dealing…</p>`;
+  const games = await playable();
+  if (!games) return;
+  const game = games.find((g) => g.name === name);
+  if (!game) { showSetup(`There's no game called ${name} here.`); return; }
+  try {
+    const bots = await loadBots(game);
+    await deal(game, usualSeats(game.n_players, bots), bots);
+  } catch (e) {
+    showSetup(`Could not start: ${e.message}`);
   }
-  let saved = {};
-  try { saved = JSON.parse(localStorage.getItem(SETUP_KEY) || "{}"); } catch { /* ignore */ }
-  const game = games.find((g) => g.name === saved.game) || games[0];
-  await drawSetup(games, game, saved, message);
+}
+
+export async function showSetup(message = "") {
+  openForm("New game");
+  const games = await playable();
+  if (!games) return;
+  const saved = savedSetup();
+  await drawSetup(games, games.find((g) => g.name === saved.game) || games[0], saved, message);
 }
 
 function leaveGameOnly() {
@@ -114,114 +161,136 @@ function leaveGameOnly() {
   st.status = null;
 }
 
+const gamePicker = (games, game) => (games.length < 2 ? "" : `<label class="setup-row">Game <select name="game">${games.map((g) =>
+  `<option value="${esc(g.name)}"${g.name === game.name ? " selected" : ""}>${esc(short(g.title))}</option>`).join("")}</select></label>`);
+
+// "You against 2 self-taught bots": the table in one line.
+function tableLine(seats, bots) {
+  const people = seats.filter((s) => s.kind === "human").length;
+  const isAgent = (s) => bots.find((b) => b.id === s.bot)?.kind === "agent";
+  const machines = seats.filter((s) => s.kind === "bot"), taught = machines.filter(isAgent).length, scripted = machines.length - taught;
+  const count = (n, what) => (n ? `${n} ${what} bot${n > 1 ? "s" : ""}` : "");
+  const others = [count(taught, "self-taught"), count(scripted, "scripted")].filter(Boolean).join(" and ");
+  const who = people === 1 ? "You" : people ? `${people} people sharing this screen` : "";
+  if (!who) return `${others}, with nobody to play against them. Give a person a seat.`;
+  return others ? `${who} against ${others}.` : `${who}.`;
+}
+
 async function drawSetup(games, game, saved, message) {
   const board = $("board");
   let bots;
   try {
-    bots = await api(`/api/play/bots?game=${encodeURIComponent(game.name)}`);
+    bots = await loadBots(game);
   } catch (e) {
     board.innerHTML = `<div class="error-box">Could not load bots: ${esc(e.message)}</div>`;
     return;
   }
   const n = game.n_players;
-  const agents = bots.filter((b) => b.kind === "agent");
-  const defBot = (agents[0] || bots[0] || {}).id;
+  const usual = usualSeats(n, bots);
   const prev = saved.game === game.name && Array.isArray(saved.seats) && saved.seats.length === n ? saved.seats : null;
-  const seats = Array.from({ length: n }, (_, i) => {
+  const seats = usual.map((u, i) => {
     const s = prev?.[i];
-    const bot = s?.bot && bots.some((b) => b.id === s.bot) ? s.bot : defBot;
-    return { kind: s?.kind || (i === 0 ? "human" : "bot"), bot, name: s?.name ?? (i === 0 ? "You" : "") };
+    return s ? { kind: s.kind || u.kind, bot: bots.some((b) => b.id === s.bot) ? s.bot : u.bot, name: s.name ?? u.name } : u;
   });
-  const groups = [["Trained agents", agents], ["Scripted bots", bots.filter((b) => b.kind !== "agent")]];
-  const botOptions = (sel) => groups.filter(([, list]) => list.length).map(([label, list]) =>
-    `<optgroup label="${esc(label)}">${list.map((b) => `<option value="${esc(b.id)}"${b.id === sel ? " selected" : ""}>${esc(b.label)}</option>`).join("")}</optgroup>`).join("");
-  board.innerHTML = `<div class="play-setup">
-    <form id="play-form" class="setup-card" autocomplete="off">
-      <h2>New game</h2>
+  const changed = seats.some((s, i) => s.kind !== usual[i].kind || (s.kind === "bot" && s.bot !== usual[i].bot));
+  board.innerHTML = `<div class="play-setup"><div class="setup-page">
+    <form id="play-form" autocomplete="off">
       ${message ? `<div class="error-box">${esc(message)}</div>` : ""}
-      ${games.length > 1 ? `<label class="setup-row">Game <select name="game">${games.map((g) =>
-        `<option value="${esc(g.name)}"${g.name === game.name ? " selected" : ""}>${esc(g.title)}</option>`).join("")}</select></label>`
-        : `<p class="setup-game">${esc(game.title)} · ${n} players</p>`}
-      <div class="seats">
-        ${seats.map((s, i) => `<fieldset class="seat-row" data-seat="${i}">
-          <legend>Seat P${i + 1}</legend>
-          <span class="kind-seg" role="radiogroup" aria-label="Seat P${i + 1} is">
-            <label><input type="radio" name="kind${i}" value="human"${s.kind === "human" ? " checked" : ""}><span>Human</span></label>
-            <label><input type="radio" name="kind${i}" value="bot"${s.kind === "bot" ? " checked" : ""}><span>Bot</span></label>
-          </span>
-          <select name="bot${i}" aria-label="Bot for seat P${i + 1}"${s.kind === "bot" ? "" : " disabled"}>${botOptions(s.bot)}</select>
-          <input name="name${i}" type="text" maxlength="40" placeholder="${s.kind === "human" ? `Player ${i + 1}` : "bot name (optional)"}"
-            value="${esc(s.name)}" aria-label="Name for seat P${i + 1}">
-        </fieldset>`).join("")}
-      </div>
-      <p class="hint">With two or more humans, a "pass the device" screen hides each hand from the others.</p>
-      <div class="setup-actions"><button type="submit" class="primary">Start game</button></div>
+      <h1>Play ${esc(short(game.title))}</h1>
+      ${gamePicker(games, game)}
+      <p class="setup-line" id="table-line"></p>
+      <button type="submit" class="primary setup-go">Start playing</button>
+      <details class="setup-more"${changed ? " open" : ""}>
+        <summary>Change players</summary>
+        <div class="seats">
+          ${seats.map((s, i) => `<fieldset class="seat-row" data-seat="${i}">
+            <legend>Seat ${i + 1}</legend>
+            <span class="kind-seg" role="radiogroup" aria-label="Seat ${i + 1} is">
+              <label><input type="radio" name="kind${i}" value="human"${s.kind === "human" ? " checked" : ""}><span>Person</span></label>
+              <label><input type="radio" name="kind${i}" value="bot"${s.kind === "bot" ? " checked" : ""}><span>Bot</span></label>
+            </span>
+            <select name="bot${i}" aria-label="Bot for seat ${i + 1}"${s.kind === "bot" ? "" : " hidden"}>${botOptionsHtml(bots, s.bot)}</select>
+            <input name="name${i}" type="text" maxlength="40" placeholder="Name" value="${esc(s.kind === "human" ? s.name : "")}"
+              aria-label="Name for seat ${i + 1}"${s.kind === "human" ? "" : " hidden"}>
+          </fieldset>`).join("")}
+        </div>
+        <p class="hint">When several people share this screen, a "pass the device" step hides each hand from the others.</p>
+      </details>
     </form>
-    <form id="room-form" class="setup-card friends-card" autocomplete="off">
-      <h2>Play with friends online</h2>
-      <p class="hint">Each player on their own phone or computer: create a room for ${esc(game.title)}, send your friends its link, and let bots fill any empty seats.</p>
-      <div class="friends-row">
-        <input name="name" type="text" maxlength="24" placeholder="Your name" aria-label="Your name" value="${esc(roomName())}" required>
-        <button type="submit" class="primary">Create room</button>
-      </div>
-    </form>
-  </div>`;
+    <p class="setup-alt">Friends on their own phones or computers? <a href="#friends=${encodeURIComponent(game.name)}">Play with friends online</a></p>
+  </div></div>`;
   const form = $("play-form");
+  const read = () => seats.map((_, i) => {
+    const kind = form.elements[`kind${i}`].value;
+    return { kind, bot: form.elements[`bot${i}`].value, name: kind === "human" ? form.elements[`name${i}`].value.trim() : "" };
+  });
+  const describe = () => { $("table-line").textContent = tableLine(read(), bots); };
+  describe();
   form.addEventListener("change", (e) => {
+    if (e.target.name === "game") {
+      drawSetup(games, games.find((x) => x.name === e.target.value), {}, "");
+      return;
+    }
     const m = /^kind(\d+)$/.exec(e.target.name || "");
     if (m) {
-      const i = Number(m[1]);
-      const isBot = e.target.value === "bot";
-      form.elements[`bot${i}`].disabled = !isBot;
-      const name = form.elements[`name${i}`];
-      name.placeholder = isBot ? "bot name (optional)" : `Player ${i + 1}`;
+      form.elements[`bot${m[1]}`].hidden = e.target.value !== "bot";
+      form.elements[`name${m[1]}`].hidden = e.target.value === "bot";
     }
-    if (e.target.name === "game") {
-      const g = games.find((x) => x.name === e.target.value);
-      drawSetup(games, g, {}, "");
-    }
+    describe();
   });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const body = { game: game.name, seats: [] };
-    for (let i = 0; i < n; i++) {
-      const kind = form.elements[`kind${i}`].value;
-      const seat = { kind, name: form.elements[`name${i}`].value.trim() };
-      if (kind === "bot") seat.bot = form.elements[`bot${i}`].value;
-      body.seats.push(seat);
-    }
-    try { localStorage.setItem(SETUP_KEY, JSON.stringify({ game: game.name, seats: body.seats })); } catch { /* ignore */ }
+    const chosen = read();
+    try { localStorage.setItem(SETUP_KEY, JSON.stringify({ game: game.name, seats: chosen })); } catch { /* ignore */ }
     const btn = form.querySelector("button[type=submit]");
     btn.disabled = true;
     btn.textContent = "Dealing…";
     try {
-      const data = await api("/api/play/new", body);
-      saveToken(data.id, data.token);
-      await startWith(data);
+      await deal(game, chosen, bots);
     } catch (err) {
       btn.disabled = false;
-      btn.textContent = "Start game";
+      btn.textContent = "Start playing";
       toast(`Could not start: ${err.message}`);
     }
   });
-  const roomForm = $("room-form");
-  roomForm.addEventListener("submit", async (e) => {
+
+}
+
+// "#friends=<game>": open an online room.
+export async function showFriends(name) {
+  openForm("Play with friends");
+  const games = await playable();
+  if (!games) return;
+  const game = games.find((g) => g.name === name) || games[0];
+  $("board").innerHTML = `<div class="play-setup"><div class="setup-page">
+    <form id="room-form" autocomplete="off">
+      <h1>Play ${esc(short(game.title))} with friends</h1>
+      ${gamePicker(games, game)}
+      <p class="setup-line">Create a room and send your friends its link. Everyone plays on their own phone or computer, and bots can fill the empty seats.</p>
+      <label class="setup-name">Your name <input name="name" type="text" maxlength="24" value="${esc(roomName())}" required></label>
+      <button type="submit" class="primary setup-go">Create a room</button>
+    </form>
+    <p class="setup-alt">Just you? <a href="#play">Play against the bots</a></p>
+  </div></div>`;
+  const form = $("room-form");
+  form.addEventListener("change", (e) => { if (e.target.name === "game") showFriends(e.target.value); });
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const name = roomForm.elements.name.value.trim();
-    if (!name) { roomForm.elements.name.focus(); return; }
-    const btn = roomForm.querySelector("button[type=submit]");
+    const who = form.elements.name.value.trim();
+    if (!who) { form.elements.name.focus(); return; }
+    const btn = form.querySelector("button[type=submit]");
     btn.disabled = true;
     btn.textContent = "Creating…";
     try {
-      const id = await createRoom(game.name, name);
+      const id = await createRoom(game.name, who);
       location.hash = `room=${encodeURIComponent(id)}`;
     } catch (err) {
       btn.disabled = false;
-      btn.textContent = "Create room";
+      btn.textContent = "Create a room";
       toast(`Could not create a room: ${err.message}`);
     }
   });
-  form.querySelector("input[type=radio]:checked")?.focus();
+  form.elements.name.focus();
 }
 
 // ------------------------------------------------------------------ game
@@ -251,6 +320,7 @@ async function startWith(data, resumed = false) {
   st.shown = null;
   st.overDismissed = false;
   st.renderer = await loadGame(data);
+  document.body.classList.remove("mode-setup");
   history.replaceState(null, "", `#play=${encodeURIComponent(data.id)}`);
   const names = data.seats.map((s, i) => `P${i + 1} ${s.name}`).join(" · ");
   $("log-meta").innerHTML = `<b>${esc(data.game_title)}</b>${data.seed != null ? ` · seed ${esc(data.seed)}` : ""} · ${esc(names)}`;
@@ -295,10 +365,9 @@ function showPass(seat) {
 
 function thinkingNote() {
   if (st.status?.done && st.status.log_path) {
-    return `<p class="muted">The bots' move probabilities and value estimates are saved with this game.</p>
-      <a class="link-btn" href="#log=${encodeURIComponent(st.status.log_path)}&step=0">Review in replay ›</a>`;
+    return reviewLink(st.status, st.shown);
   }
-  return `<p class="muted">Hidden while you play: the bots' thinking would show their hands. It is saved with the game and shown in replay afterwards.</p>`;
+  return `<p class="muted">Hidden while you play: the bots' thinking would show their hands. When the game ends you can see it, along with what the bot would have done in your place.</p>`;
 }
 
 async function showSeat(seat) {
@@ -355,6 +424,6 @@ function showOver() {
   const id = st.id;
   afterMoment(st.renderer).then(() => {
     if (st.id !== id || st.overDismissed) return;
-    showOverDialog($("board"), st.status, { onClose: () => { st.overDismissed = true; } });
+    showOverDialog($("board"), st.status, { seat: st.shown, onClose: () => { st.overDismissed = true; } });
   });
 }

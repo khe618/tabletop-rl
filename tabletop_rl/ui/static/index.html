@@ -3,19 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Replay viewer · Play</title>
+  <title>Play · tabletop-rl</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&family=Host+Grotesk:wght@400..600&display=swap">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
   <header class="bar">
-    <button id="toggle-sidebar" class="icon-btn" aria-expanded="true" aria-controls="sidebar" aria-label="Game logs" title="Show / hide the game logs (L)">
-      <span aria-hidden="true">☰</span><span class="btn-txt"> Logs</span>
+    <a class="home" href="/">tabletop-rl</a>
+    <nav class="site-nav" aria-label="Site"><a href="/games">Games</a><a href="/watch">Watch</a><a href="/how-it-learns">How it learns</a><a href="/developers">Developers</a></nav>
+    <button id="toggle-sidebar" class="icon-btn" aria-expanded="true" aria-controls="sidebar" aria-label="Replays" title="Show or hide the replays (L)">
+      <span aria-hidden="true">☰</span><span class="btn-txt"> Replays</span>
     </button>
-    <button id="btn-mode-play" class="icon-btn play-btn" aria-label="Play" title="Start a game against the bots or other people">
-      <span aria-hidden="true">♟</span><span class="btn-txt"> Play</span>
+    <button id="btn-mode-play" class="icon-btn play-btn" aria-label="New game" title="Start a game against the bots or other people">
+      <span aria-hidden="true">♟</span><span class="btn-txt"> New game</span>
     </button>
     <a id="rules-link" class="icon-btn rules-btn" aria-label="Rules" href="#" target="_blank" rel="noopener" hidden title="How to play: rules summary and card reference (opens in a new tab)">
       <span aria-hidden="true">§</span><span class="rules-txt"> Rules</span>
@@ -27,15 +29,15 @@
       <button id="btn-next" title="Next step (→)" aria-label="Next step">▶|</button>
       <button id="btn-last" title="Last step (End)" aria-label="Last step">⏭</button>
       <select id="speed" title="Playback speed" aria-label="Playback speed">
-        <option value="2000">0.5×</option>
-        <option value="1000" selected>1×</option>
-        <option value="500">2×</option>
-        <option value="250">4×</option>
+        <option value="4000">0.5×</option>
+        <option value="2200" selected>1×</option>
+        <option value="1100">2×</option>
+        <option value="500">4×</option>
       </select>
       <span id="step-counter" class="step-counter"></span>
     </div>
     <div id="step-title" class="step-title"></div>
-    <div id="log-meta" class="log-meta">Pick a game log to watch, or press Play.</div>
+    <div id="log-meta" class="log-meta"></div>
     <button id="toggle-drawer" class="icon-btn" aria-expanded="false" aria-controls="drawer" aria-label="Details" title="What happened, bot thinking and the final score (D)">
       <span class="btn-ico" aria-hidden="true">ⓘ</span><span class="btn-txt">Details </span><span aria-hidden="true" class="drawer-arrow">▸</span>
     </button>
@@ -46,10 +48,12 @@
     <div id="markers" class="markers"></div>
   </div>
 
+  <div id="review-strip" class="rv-strip" aria-live="polite" hidden></div>
+
   <div class="layout">
     <aside id="sidebar" class="sidebar">
-      <div class="overlay-head"><b>Game logs</b><button class="icon-btn overlay-close" data-close="sidebar" aria-label="Close the game logs">✕</button></div>
-      <input id="log-filter" type="search" placeholder="Filter logs…" autocomplete="off">
+      <div class="overlay-head"><b>Replays</b><button class="icon-btn overlay-close" data-close="sidebar" aria-label="Close the replays">✕</button></div>
+      <input id="log-filter" type="search" placeholder="Filter replays…" autocomplete="off">
       <div id="log-list" class="log-list"><p class="muted">Loading…</p></div>
     </aside>
 
@@ -62,13 +66,25 @@
         <summary>Players</summary>
         <div id="room-players"></div>
       </details>
+      <details id="review-section" class="dsec" open hidden>
+        <summary>Game review</summary>
+        <div id="review"></div>
+      </details>
+      <details class="dsec" open>
+        <summary>What the bot is thinking <span class="hint">this decision</span></summary>
+        <div id="annotations" class="annotations"></div>
+      </details>
+      <details id="outlook-section" class="dsec" hidden>
+        <summary>The bot's estimate of each player's chances</summary>
+        <div id="outlook-names"></div>
+        <div id="outlook"></div>
+        <p class="hint">+1: expected to finish first. −1: last. Click the graph to jump.</p>
+        <b class="hint">Biggest swings</b>
+        <ol id="swings" class="swings"></ol>
+      </details>
       <details class="dsec" open>
         <summary>What happened</summary>
         <ul id="events" class="events"></ul>
-      </details>
-      <details class="dsec" open>
-        <summary>Bot thinking <span class="hint">this decision</span></summary>
-        <div id="annotations" class="annotations"></div>
       </details>
       <details id="final-section" class="dsec">
         <summary>Final score</summary>

@@ -17,7 +17,8 @@ Endpoints
 ``GET /api/logs?mine=a,b``   the log list: every log under the logs directory
                              (recursive) plus the samples directory; with
                              ``public`` only the samples plus the ``mine`` paths
-``GET /api/logs/{path}``     one log: meta, views, final, annotations, context
+``GET /api/logs/{path}``     one log: meta, views, final, annotations, review
+                             (``review.py``; None unless a person played), context
                              (samples live under ``@samples/``)
 
 Play mode (see ``play.py``)
@@ -86,6 +87,7 @@ from starlette.requests import HTTPConnection
 
 from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
+from .review import review_of
 from .rooms import CLEANUP_EVERY, CLOSE_AUTH, PRESENCE_EVERY, Outbox, RoomManager, close_code
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -275,7 +277,7 @@ class LogStore:
 
     def _entry(self, path: Path, rel: str) -> dict | None:
         try:
-            plugin, _ = self._read(path)
+            plugin, raw = self._read(path)
         except (OSError, ValueError):
             return None
         if plugin is None:
@@ -284,10 +286,35 @@ class LogStore:
         entry: dict[str, Any] = {"path": rel, "dir": group,
                                  "game": plugin.name, "game_title": plugin.title}
         try:
-            entry.update(plugin.meta(plugin.load_log(path)))
+            log = plugin.load_log(path)
+            entry.update(plugin.meta(log))
+            if raw.get("note"):
+                entry["note"] = str(raw["note"])
+            if entry.get("annotated"):
+                rows = plugin.annotations(log)
+                review = review_of(raw, rows, entry.get("players") or [])   # also marks its rows
+                if review:
+                    entry["review"] = [{k: p[k] for k in ("seat", "name", "decisions", "agreed")}
+                                       for p in review["players"]]
+                entry["closest"] = self._closest(rows)
         except Exception as e:  # noqa: BLE001 - show unreadable logs, don't hide them
             entry["error"] = f"{type(e).__name__}: {e}"
         return entry
+
+    @staticmethod
+    def _closest(annotations: dict[int, list[dict]]) -> dict | None:
+        """The decision a bot was least sure of (its likeliest move has the
+        lowest probability), shown beside a listed replay."""
+        best = None
+        for step, rows in annotations.items():
+            for r in rows:
+                if r.get("review"):     # a person's decision
+                    continue
+                moves = sorted(r.get("moves", []), key=lambda m: -m["p"])[:3]
+                if len(moves) > 1 and (best is None or moves[0]["p"] < best["moves"][0]["p"]):
+                    best = {"seat": r["seat"], "step": step, "moves": [
+                        {"label": m["label"], "p": round(m["p"], 4), "chosen": m["chosen"]} for m in moves]}
+        return best
 
     def detail(self, rel: str) -> dict:
         path = self.resolve(rel)
@@ -296,7 +323,7 @@ class LogStore:
             self._detail.move_to_end(key)
             return self._detail[key]
         try:
-            plugin, _ = self._read(path)
+            plugin, raw = self._read(path)
         except (OSError, ValueError) as e:
             raise HTTPException(422, f"cannot read {rel}: {e}") from None
         if plugin is None:
@@ -304,16 +331,18 @@ class LogStore:
         try:
             log = plugin.load_log(path)
             ctx = plugin.context(log) if hasattr(plugin, "context") else {}
+            meta, rows = plugin.meta(log), plugin.annotations(log)
             data = {
                 "path": rel,
                 "game": plugin.name,
                 "game_title": plugin.title,
                 "renderer": f"/static/{plugin.renderer}",
                 "stylesheet": f"/static/{plugin.stylesheet}" if plugin.stylesheet else None,
-                "meta": plugin.meta(log),
+                "meta": meta,
                 "views": plugin.views(log),
                 "final": plugin.final(log),
-                "annotations": {str(k): v for k, v in plugin.annotations(log).items()},
+                "review": review_of(raw, rows, meta.get("players") or []),   # marks its rows, so before them
+                "annotations": {str(k): v for k, v in rows.items()},
                 "context": ctx,
             }
         except Exception as e:  # noqa: BLE001
@@ -659,6 +688,18 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     def viewer() -> FileResponse:
         return _page("index.html")
 
+    @app.get("/games", include_in_schema=False)
+    def games_page() -> FileResponse:
+        return _page("site/games.html")
+
+    @app.get("/watch", include_in_schema=False)
+    def watch_page() -> FileResponse:
+        return _page("site/watch.html")
+
+    @app.get("/how-it-learns", include_in_schema=False)
+    def how_it_learns() -> FileResponse:
+        return _page("site/how-it-learns.html")
+
     @app.get("/games/{name}", include_in_schema=False)
     def hub(name: str) -> FileResponse:
         p = registry.by_name.get(name)
@@ -683,7 +724,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     @app.get("/sitemap.xml", include_in_schema=False)
     def sitemap(request: Request) -> PlainTextResponse:
         base = _origin(request)
-        paths = ["/", "/developers"]
+        paths = ["/", "/games", "/watch", "/how-it-learns", "/developers"]
         for p in registry.plugins:
             if _listed(p):
                 paths.append(f"/games/{p.name}")

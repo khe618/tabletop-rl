@@ -15,7 +15,17 @@ else in a view is for the game's own renderer):
 Annotation contract (``annotations(log)``): ``{view_index: [row, ...]}`` with
 ``row = {"player": str, "moves": [{"label": str, "p": float, "chosen": bool}],
 "value": float (optional)}`` -- one row per player that annotated the
-decision taken at that view.
+decision taken at that view. Rows also carry ``seat`` (index), and a move may
+carry extra fields for the game's own renderer.
+
+Demo mode (optional): the landing page calls the renderer's
+``render(container, view, context, {demo: {odds, reveal}})`` to show a replay
+without controls. ``odds`` is the view's annotation rows, to draw on the
+game's own pieces; ``reveal`` is false while the bot is still choosing and
+true once its move should be marked. A renderer may ignore it.
+
+The replay viewer may pass ``{seat}`` to ``render`` instead: show the table
+from that player's place (a game review opens at the reviewed player's).
 
 Play contract (optional; a plugin with ``play_view`` can be played, see
 ``play.py``). The game's ``GameEnv`` (``tabletop_rl.rl.env.make_env(plugin.name)``)

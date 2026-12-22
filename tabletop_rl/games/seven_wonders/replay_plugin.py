@@ -30,7 +30,7 @@ from tabletop_rl.games.seven_wonders.card_text import (
 )
 from tabletop_rl.games.seven_wonders.engine.cards import COLORS, Cost, Effect, load_cards, load_wonders
 from tabletop_rl.games.seven_wonders.engine.game import (
-    TURNS_PER_AGE, action_index, index_action, payment_choices, priced_actions, production,
+    TURNS_PER_AGE, action_index, index_action, legal_actions, payment_choices, priced_actions, production,
     science_counts,
 )
 from tabletop_rl.games.seven_wonders.engine.log import GameLog, load, replay
@@ -263,10 +263,16 @@ class SevenWondersPlugin:
     # from `evaluate --agent models/v1/latest.npz --games 1000` on 2026-12-20
     # (greedy play, 1002 games per table); refresh them when the model changes.
     about = {
+        "featured": True,   # the home page's main game
+        "image": "/static/games/seven_wonders.jpg",
+        # both from scripts/site_stats.py
+        "training": "/static/games/seven_wonders_training.json",
+        "strategy": "/static/games/seven_wonders_strategy.json",
         "tagline": "Draft cards over three ages to build a city and one of the seven wonders.",
         "players": "3 players",
         "length": "18 picks over three ages",
         "sample": "@samples/seven_wonders/v1-agent-selfplay_seed2026.json",
+        "review": "@samples/seven_wonders/review-example_seed8.json",   # scripts/make_review_sample.py
         "credit": ("7 Wonders is a game by Antoine Bauza, published by Repos Production. This is an "
                    "unofficial fan project; card names and rules belong to their owners."),
         "official_rules": "https://rprod.com/en/games/7-wonders",
@@ -619,18 +625,26 @@ class SevenWondersPlugin:
     # ------------------------------------------------------------- annotations
     def annotations(self, log: GameLog) -> dict[int, list[dict[str, Any]]]:
         out: dict[int, list[dict[str, Any]]] = {}
+        states = replay(log, check=False) if log.annotations else []
         for i, per in sorted(log.annotations.items()):
             chosen_acts = log.actions[i] if i < len(log.actions) else {}
             rows = []
             for p, ann in sorted(per.items()):
                 chosen = action_index(chosen_acts[p]) if p in chosen_acts else None
+                # an index names a card, not which copy: Glassworks is another
+                # card id in Age II, so look the move up among the legal ones
+                legal = {action_index(a): a for a in legal_actions(states[i], p)} if i < len(states) else {}
                 moves = []
                 for k, prob in ann.get("probs", {}).items():
+                    move = {"label": f"action {k}", "p": float(prob), "chosen": int(k) == chosen}
                     try:
-                        label = action_label(index_action(int(k)))
+                        act = legal.get(int(k)) or index_action(int(k))
+                        move["label"] = action_label(act)
+                        if act.kind != PAY:   # lets the renderer put the odds on the card
+                            move.update(card=act.card_id, kind=act.kind)
                     except (ValueError, KeyError):
-                        label = f"action {k}"
-                    moves.append({"label": label, "p": float(prob), "chosen": int(k) == chosen})
+                        pass
+                    moves.append(move)
                 moves.sort(key=lambda m: -m["p"])
                 row: dict[str, Any] = {"player": seat_label(p), "seat": p, "moves": moves}
                 if ann.get("value") is not None:
