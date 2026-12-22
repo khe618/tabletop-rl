@@ -294,6 +294,8 @@ button.primary.big { font-size: 16px; padding: 10px 22px; }
 .room-link.small input { padding: 4px 8px; font-size: 12px; }
 .room-link.small .btn { padding: 4px 10px; }
 .lobby-card .hint { margin: 6px 0 12px; }
+.lobby-card .room-link { margin-bottom: 18px; }
+.lobby-card .room-link[hidden], .lobby-actions:empty { display: none; }
 .lobby-join { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; color: var(--muted); }
 .lobby-join[hidden] { display: none; }
 .lobby-seats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -355,7 +357,7 @@ button.primary.big { font-size: 16px; padding: 10px 22px; }
   body.mode-setup { --bar-h: 100px; }
   body.mode-setup .bar { flex-wrap: wrap; align-content: center; padding: 0 20px; gap: 2px 6px; }
   body.mode-setup .home { margin: 0 auto 0 0; font-size: 20px; }
-  body.mode-setup .site-nav { order: 9; width: 100%; margin: 0; gap: 18px; }
+  body.mode-setup .site-nav { order: 9; width: 100%; margin: 0; flex-wrap: wrap; gap: 4px 18px; white-space: nowrap; }
   .play-setup:has(.setup-page) { padding: 24px 20px; }
   .bar .btn-txt, .bar .drawer-arrow { display: none; }
   .bar .btn-ico { display: inline; }

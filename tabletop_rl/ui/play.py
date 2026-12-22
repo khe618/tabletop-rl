@@ -52,6 +52,7 @@ import numpy as np
 from tabletop_rl.rl.agents import PolicyAgent, arrays_to_params
 from tabletop_rl.rl.env import make_env
 
+from .review import review_of
 from .saved import SavedGames
 
 log = logging.getLogger(__name__)
@@ -63,6 +64,7 @@ MAX_SESSIONS = 64
 # setup), revealing everyone's cards. 53 bits keeps that out of reach and is
 # still exact in a browser's JSON numbers (the seed is shown in replays).
 SEED_BITS = 53
+GONE_NAME = "Guest"   # what the games of a deleted account show (accounts.py)
 HISTORY = 40   # events kept per seat for the "what happened" list
 
 
@@ -195,6 +197,8 @@ class Seat:
     policy: Any = None         # PolicyAgent or scripted callable
     agent: bool = False
     rng: random.Random | None = None
+    user: int | None = None    # the account whose name it shows (accounts.py); a bot that took over keeps it
+    late: bool = False         # taken over during the game: not in the account's numbers
 
     def public(self) -> dict:
         return {"kind": self.kind, "name": self.name, "bot": self.bot}
@@ -231,6 +235,15 @@ class PlayManager:
         self.agents = AgentCatalog(Path(runs_dir))
         self.sessions: dict[str, Session] = {}
         self._lock = threading.Lock()
+        self._gone: set[int] = set()       # deleted accounts
+        self._save_lock = threading.Lock()
+
+    def gone(self, user: int, really: bool = True) -> None:
+        """Account ``user`` is being deleted (or, not ``really``, wasn't after
+        all): games that end from now on don't show its name. On return, one
+        that just ended has been handed to ``saved``."""
+        with self._save_lock:
+            (self._gone.add if really else self._gone.discard)(user)
 
     # ------------------------------------------------------------- catalog
     def playable(self) -> list[dict]:
@@ -277,9 +290,10 @@ class PlayManager:
         raise PlayError(f"seat {i}: unknown bot {bot!r}")
 
     def new(self, game: str, seats: list[dict], seed: int | None = None,
-            options: dict | None = None, register: bool = True) -> Session:
-        """Start a game (``seed`` None: a random one; only server code and
-        tests pass one, never a client). ``register`` False: the session is not kept in
+            options: dict | None = None, register: bool = True, user: int | None = None) -> Session:
+        """Start a game for account ``user``, who takes the first person's seat
+        (``seed`` None: a random one; only server code and tests pass one,
+        never a client). ``register`` False: the session is not kept in
         ``sessions`` (so the hot-seat endpoints cannot reach it; online rooms
         own theirs) and it also keeps a spectator's history."""
         plugin = self._plugin(game)
@@ -303,6 +317,9 @@ class PlayManager:
             if kind != "bot":
                 raise PlayError(f"seat {i}: kind must be 'human' or 'bot'")
             made.append(self._bot_seat(game, env, seed, i, str(sd.get("bot") or ""), name))
+        first = next((x for x in made if x.kind == "human"), None)
+        if first is not None:
+            first.user = user
         env.reset(seed)
         s = Session(id=uuid.uuid4().hex[:12], game=game, plugin=plugin, env=env, seats=made,
                     seed=seed, history=[[] for _ in range(n)])
@@ -386,15 +403,16 @@ class PlayManager:
                 raise PlayError(f"no seat {seat}")
             old = s.seats[seat]
             s.seats[seat] = self._bot_seat(s.game, s.env, s.seed, seat, str(bot or ""), old.name)
+            s.seats[seat].user = old.user
             self._advance(s)
 
-    def set_seat_human(self, s: Session, seat: int, name: str) -> None:
+    def set_seat_human(self, s: Session, seat: int, name: str, user: int | None = None) -> None:
         """Give seat ``seat`` (bot or human) to a human named ``name`` mid-game.
         A choice the seat already made for the current decision stands."""
         with s.lock:
             if not 0 <= seat < len(s.seats):
                 raise PlayError(f"no seat {seat}")
-            s.seats[seat] = Seat("human", name or f"Player {seat + 1}")
+            s.seats[seat] = Seat("human", name or f"Player {seat + 1}", user=user, late=True)
 
     def _advance(self, s: Session) -> None:
         """Let pending bots choose; resolve every decision whose seats have
@@ -430,6 +448,13 @@ class PlayManager:
             self._save(s)
 
     def _save(self, s: Session) -> None:
+        with self._save_lock:
+            for seat in s.seats:
+                if seat.user in self._gone:
+                    seat.name = GONE_NAME
+            self._write_log(s)
+
+    def _write_log(self, s: Session) -> None:
         names = [seat.name for seat in s.seats]
         d = s.env.export_log(annotations=s.annotations, players=names)
         d["seats"] = [seat.public() for seat in s.seats]
@@ -439,7 +464,8 @@ class PlayManager:
         if any(seat.kind == "human" for seat in s.seats):
             d["public"] = True         # listed on the Watch page (LogStore.latest)
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        slug = re.sub(r"[^A-Za-z0-9]+", "-", "-".join(names)).strip("-")[:60] or "game"
+        # no players' names: a name in a link could never be removed
+        slug = re.sub(r"[^A-Za-z0-9]+", "-", s.game).strip("-")[:60] or "game"
         out_dir = self.logs_dir / "play"
         out_dir.mkdir(parents=True, exist_ok=True)
         path = out_dir / f"{stamp}_{slug}_seed{s.seed}_{secrets.token_hex(4)}.json"
@@ -448,12 +474,43 @@ class PlayManager:
         text = json.dumps(d, separators=(",", ":"))
         path.write_text(text, encoding="utf-8")
         s.log_path = path.relative_to(self.logs_dir).as_posix()
-        if self.saved is not None:
-            self.saved.put(s.log_path, s.game, d, text)
         try:
             s.final = s.plugin.final(s.plugin.load_log(path))
         except Exception:  # noqa: BLE001 - the log is saved; the table is a nicety
             s.final = None
+        if self.saved is not None:
+            self.saved.put(s.log_path, s.game, d, text, self._links(s, d, names, path))
+
+    @staticmethod
+    def _links(s: Session, raw: dict, names: list[str], path: Path) -> list[dict]:
+        """The accounts whose names are in the game: the seat they played,
+        their place and how often they chose the bot's move (None where the
+        game doesn't say), and every seat ``named`` after them."""
+        links: dict[int, dict] = {}
+        for p, seat in enumerate(s.seats):
+            if seat.user is None:
+                continue
+            k = links.setdefault(seat.user, {"user": seat.user, "seat": None, "place": None, "agreed": None,
+                                             "decisions": None, "named": []})
+            k["named"].append(p)
+            if seat.kind == "human" and k["seat"] is None:
+                k["seat"] = p
+        if not links:
+            return []
+        try:
+            placing = list((s.final or {}).get("placing") or [])
+            review = review_of(raw, s.plugin.annotations(s.plugin.load_log(path)), names)
+            by_seat = {r["seat"]: r for r in (review or {}).get("players", [])}
+            for k in links.values():
+                if k["seat"] not in placing or s.seats[k["seat"]].late:
+                    continue
+                k["place"] = placing.index(k["seat"]) + 1
+                r = by_seat.get(k["seat"])
+                if r:
+                    k["agreed"], k["decisions"] = r["agreed"], r["decisions"]
+        except Exception:  # noqa: BLE001 - the game still counts as theirs
+            log.exception("no numbers for %s", s.game)
+        return list(links.values())
 
     # ------------------------------------------------------------- reading
     def status(self, s: Session) -> dict:

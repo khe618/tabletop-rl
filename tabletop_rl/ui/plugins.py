@@ -48,6 +48,10 @@ runs the game; the plugin only renders it:
 The renderer module exports ``renderPlay(container, view, context, {seat,
 onAct, locked})``; ``onAct(action_index)`` sends a move.
 
+``rename(raw, names)`` replaces the players' names in a saved log: deleting an
+account takes its name out of the games it played (``accounts.py``). A game
+that can be played needs it.
+
 Rules (optional): ``rules_page``, a path under ``ui/static`` to a standalone
 HTML page the shell links as "Rules" (served at ``/rules/<name>``), and
 ``reference()``, static JSON the page may fetch from

@@ -19,6 +19,12 @@ services:
       # hand in the dashboard; without it they are lost on every redeploy
       - key: DATABASE_URL
         sync: false
+      # Google sign-in (accounts.py), set by hand in the dashboard; without
+      # them the site has no accounts
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
       # absolute links in sitemap.xml and llms.txt
       - key: SITE_URL
         value: https://tabletop-rl.onrender.com

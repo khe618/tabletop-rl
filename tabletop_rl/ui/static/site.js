@@ -42,8 +42,9 @@ export async function replays() {
 
 // A list of replays, each with its closest call: the decision a bot was least sure of.
 export function drawReplays(box, logs) {
+  const seat = (l) => (l.review.find((p) => p.seat === l.seat) || l.review[0]).seat;      // l.seat: the account's
   const plain = (s) => String(s ?? "").replace(/^P\d+\s*/, "");
-  box.innerHTML = `<ol class="reps">${logs.map((l) => `<li><a href="${esc(l.review ? reviewHref(l.path, l.review[0].seat) : logHref(l.path))}">
+  box.innerHTML = `<ol class="reps">${logs.map((l) => `<li><a href="${esc(l.review ? reviewHref(l.path, seat(l)) : logHref(l.path))}">
       <span class="r-text"><strong>${esc(l.note || l.title)}</strong>
         <span>${l.winner ? `Won by ${esc(plain(l.winner))}` : ""}</span>
         ${(l.review || []).map((p) => `<span>${esc(plain(p.name).split(" · ")[0])} matched the bot ${p.agreed} of ${p.decisions} times</span>`).join("")}</span>
