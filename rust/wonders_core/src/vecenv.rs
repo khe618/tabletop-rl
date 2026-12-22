@@ -180,6 +180,25 @@ impl VecEnv {
         Ok(())
     }
 
+    /// Copy game `src_env` of `src` into each slot of `env_ids`, redealing what
+    /// `seat` can't see (`Tracker::redeal`). Slot `env_ids[i]` uses the deal of
+    /// `seeds[i]`, so equal seeds give equal deals.
+    fn fork(&mut self, src: PyRef<'_, VecEnv>, src_env: i64, seat: usize, env_ids: &Bound<'_, PyAny>,
+            seeds: &Bound<'_, PyAny>) -> PyResult<()> {
+        let (ids, seeds) = (idx_vec(env_ids)?, idx_vec(seeds)?);
+        if ids.len() != seeds.len() || seat >= self.n {
+            return Err(verr("env_ids and seeds differ in length, or the seat is out of range"));
+        }
+        let from = src.slot(src_env)?;
+        for (&e, &sd) in ids.iter().zip(&seeds) {
+            self.slot(e)?;
+            let (mut g, mut trk) = (from.g.clone(), from.trk.clone());
+            trk.redeal(&mut g, seat, &mut Rng::new(sd as u64));
+            self.slots[e as usize] = Slot { g, trk, seed: 0, staged: vec![None; self.n], history: Vec::new() };
+        }
+        Ok(())
+    }
+
     /// (env_ids, seats): int64 arrays of every seat that must act now and has
     /// no staged action, env by env, seats in decision order.
     fn to_act<'py>(&self, py: Python<'py>) -> (Bound<'py, PyArray1<i64>>, Bound<'py, PyArray1<i64>>) {

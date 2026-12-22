@@ -14,7 +14,10 @@ game is created); seat views and moves require it, so a game id alone does
 not reveal anyone's hand. Bots act server-side as soon as they are
 pending: trained agents (``agent:<run>/<file>.npz`` under the runs directory,
 ``tabletop_rl.rl.agents.PolicyAgent``, greedy) or the game's scripted bots
-(``env.scripted(name)``). A simultaneous decision resolves once every pending
+(``env.scripted(name)``). Agents think ahead where the game offers it
+(``LOOKAHEAD_FACTORY`` in its package: ``factory(params, samples, seconds)`` with
+``think`` and ``stats``) and its native module is installed; ``LOOKAHEAD_SAMPLES``
+(0: off) and ``LOOKAHEAD_SECONDS`` (per move) set how much. A simultaneous decision resolves once every pending
 seat has chosen. When the game ends the log (the env's ``export_log``, with
 the agents' move probabilities and values as annotations, plus seat names and
 kinds) is written under ``<logs>/play/`` so replay mode lists it, and to the
@@ -25,13 +28,14 @@ return only what ``seat`` may know. This module never sends a seat anything
 else (bot annotations stay server-side until the game is over and saved).
 
 Reviews. The game's default trained agent also looks at every decision a
-person makes, from that seat's view, and its move probabilities are saved with
+person makes, from that seat's view (without thinking ahead), and its move probabilities are saved with
 the log (``review.py``). Nobody sees them before the game is over: the status
 only says which seats have a review once it is.
 """
 
 from __future__ import annotations
 
+import importlib
 import io
 import json
 import logging
@@ -50,7 +54,7 @@ from typing import Any
 import numpy as np
 
 from tabletop_rl.rl.agents import PolicyAgent, arrays_to_params
-from tabletop_rl.rl.env import make_env
+from tabletop_rl.rl.env import GAMES_PACKAGE, make_env
 
 from .review import review_of
 from .saved import SavedGames
@@ -236,6 +240,9 @@ class PlayManager:
         self.sessions: dict[str, Session] = {}
         self._lock = threading.Lock()
         self._gone: set[int] = set()       # deleted accounts
+        self.samples = int(os.environ.get("LOOKAHEAD_SAMPLES") or 8)
+        self.seconds = float(os.environ.get("LOOKAHEAD_SECONDS") or 1.5)
+        self._thinking: dict[str, tuple[PolicyAgent, PolicyAgent, Any]] = {}
         self._save_lock = threading.Lock()
 
     def gone(self, user: int, really: bool = True) -> None:
@@ -270,8 +277,32 @@ class PlayManager:
         out += [{"id": n, "kind": "scripted", "label": f"{n} (scripted)"} for n in env.scripted_names]
         return out
 
+    # ------------------------------------------------------------- thinking ahead
+    def _thinker(self, game: str, rel: str, agent: PolicyAgent) -> PolicyAgent:
+        """``agent``, thinking ahead if the game can and this server allows it."""
+        if self.samples <= 0:
+            return agent
+        hit = self._thinking.get(rel)
+        if hit is None or hit[0] is not agent:
+            look = None
+            try:
+                path = getattr(importlib.import_module(f"{GAMES_PACKAGE}.{game}"), "LOOKAHEAD_FACTORY", None)
+                if path:
+                    mod, _, attr = path.partition(":")
+                    look = getattr(importlib.import_module(mod), attr)(agent.params, self.samples, self.seconds)
+            except ImportError as e:
+                log.warning("%s bots don't think ahead here (%s)", game, e)
+            deep = PolicyAgent(agent.params, greedy=True, name=rel, think=look.think) if look else agent
+            hit = self._thinking[rel] = (agent, deep, look)
+        return hit[1]
+
+    def thinking(self) -> dict:
+        """By agent used so far: how its thinking ahead is going (None: it doesn't)."""
+        return {rel: look.stats() if look else None for rel, (_, _, look) in list(self._thinking.items())}
+
     # ------------------------------------------------------------- new game
-    def _bot_seat(self, game: str, env, seed: int, i: int, bot: str, name: str) -> Seat:
+    def _bot_seat(self, game: str, env, seed: int, i: int, bot: str, name: str,
+                  think: bool = True) -> Seat:
         """A bot ``Seat`` for seat ``i`` (``bot``: ``agent:<rel>`` or a scripted name)."""
         rng = random.Random(seed * 1_000_003 + 7919 * i + 1)
         if bot.startswith(AGENT_PREFIX):
@@ -282,6 +313,8 @@ class PlayManager:
             if net.get("obs_dim") not in (None, env.spec.obs_dim) or \
                     net.get("action_dim") not in (None, env.spec.action_dim):
                 raise PlayError(f"{bot} does not fit this game's observation/action sizes")
+            if think:
+                agent = self._thinker(game, bot[len(AGENT_PREFIX):], agent)
             it = meta.get("iteration")
             label = bot[len(AGENT_PREFIX):].removesuffix(".npz") + (f" it{it}" if it is not None else "")
             return Seat("bot", name or label, bot, agent, True, rng)
@@ -343,7 +376,7 @@ class PlayManager:
         """The agent that reviews people's moves: the game's default one, if any."""
         try:
             agents = self.agents.listing(game)
-            return self._bot_seat(game, env, seed, 0, agents[0]["id"], "") if agents else None
+            return self._bot_seat(game, env, seed, 0, agents[0]["id"], "", think=False) if agents else None
         except Exception:  # noqa: BLE001 - a game without a review is still a game
             log.exception("no reviewer for %s", game)
             return None

@@ -52,7 +52,7 @@ async function main() {
 
     <section class="sec">
       <h2>How the bot learned</h2>
-      <p>It began knowing only the rules, and learned by playing, mostly against itself. It never searches ahead: every move is one look at the table.</p>
+      <p>It began knowing only the rules, and learned by playing, mostly against itself. Before it picks a card, it plays its likeliest choices out to the end a few times, guessing the cards it can’t see.</p>
       <p><a class="s-link" href="/how-it-learns">How the bots learn</a></p>
     </section>`;
   if (a.strategy) {

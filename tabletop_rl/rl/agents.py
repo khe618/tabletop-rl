@@ -7,7 +7,8 @@ uses the sibling ``.npz`` when there is one and otherwise falls back to torch
 (main process only -- it also writes the ``.npz`` so the next load is cheap).
 
 ``.npz`` layout: ``trunk_W{i}``, ``trunk_b{i}``, ``pi_W``, ``pi_b``, ``v_W``,
-``v_b`` (float32, ``npolicy`` format) and ``meta`` (a JSON string: ``net``,
+``v_b`` (float32, ``npolicy`` format; residual networks also ``block{i}_*`` and
+``norm_*``) and ``meta`` (a JSON string: ``net``,
 ``game``, ``env_kwargs``, ``iteration``, ``total_games``).
 
 ``PolicyAgent`` plays from numpy params: ``act(env, p, rng)`` (the scripted-bot
@@ -38,14 +39,25 @@ def params_to_arrays(params: dict) -> dict[str, np.ndarray]:
         out[f"trunk_W{i}"], out[f"trunk_b{i}"] = W, b
     out["pi_W"], out["pi_b"] = params["pi"]
     out["v_W"], out["v_b"] = params["v"]
+    for i, (gb, a, b) in enumerate(params.get("blocks") or ()):
+        for name, (W, c) in zip(("norm", "a", "b"), (gb, a, b)):
+            out[f"block{i}_{name}_W"], out[f"block{i}_{name}_b"] = W, c
+    if params.get("blocks"):
+        out["norm_W"], out["norm_b"] = params["norm"]
     return {k: np.ascontiguousarray(v, dtype=np.float32) for k, v in out.items()}
 
 
 def arrays_to_params(z) -> dict:
     n = sum(1 for k in z.keys() if k.startswith("trunk_W"))
     f = lambda k: np.ascontiguousarray(z[k], dtype=np.float32)  # noqa: E731
-    return {"trunk": [(f(f"trunk_W{i}"), f(f"trunk_b{i}")) for i in range(n)],
-            "pi": (f("pi_W"), f("pi_b")), "v": (f("v_W"), f("v_b"))}
+    out = {"trunk": [(f(f"trunk_W{i}"), f(f"trunk_b{i}")) for i in range(n)],
+           "pi": (f("pi_W"), f("pi_b")), "v": (f("v_W"), f("v_b"))}
+    nb = sum(1 for k in z.keys() if k.startswith("block") and k.endswith("_a_W"))
+    if nb:
+        out["blocks"] = [tuple((f(f"block{i}_{m}_W"), f(f"block{i}_{m}_b")) for m in ("norm", "a", "b"))
+                         for i in range(nb)]
+        out["norm"] = (f("norm_W"), f("norm_b"))
+    return out
 
 
 def save_npz(path: str | Path, params: dict, meta: dict | None = None) -> Path:
@@ -73,7 +85,12 @@ def state_dict_to_params(sd: dict) -> dict:
         return np.asarray(v, dtype=np.float32)
     n = sum(1 for k in sd if k.startswith("trunk.") and k.endswith(".weight"))
     wb = lambda pre: (np.ascontiguousarray(arr(f"{pre}.weight").T), arr(f"{pre}.bias").copy())  # noqa: E731
-    return {"trunk": [wb(f"trunk.{i}") for i in range(n)], "pi": wb("pi"), "v": wb("v")}
+    out = {"trunk": [wb(f"trunk.{i}") for i in range(n)], "pi": wb("pi"), "v": wb("v")}
+    nb = sum(1 for k in sd if k.startswith("blocks.") and k.endswith(".a.weight"))
+    if nb:       # (a layer norm's weight is a vector, which .T leaves as it is)
+        out["blocks"] = [tuple(wb(f"blocks.{i}.{m}") for m in ("norm", "a", "b")) for i in range(nb)]
+        out["norm"] = wb("norm")
+    return out
 
 
 def ckpt_meta(ck: dict) -> dict:
@@ -126,16 +143,21 @@ class PolicyAgent:
     ``.random()``: ``random.Random`` or a numpy ``Generator``) drives sampling."""
 
     def __init__(self, params: dict, greedy: bool = True, temperature: float = 1.0,
-                 name: str = "policy"):
+                 name: str = "policy", think=None):
+        self.think = think      # ``(env, p, logits, rng)`` -> better logits, or None (look-ahead)
         self.params, self.greedy, self.temperature, self.name = params, greedy, float(temperature), name
 
-    def _eval(self, env, p: int):
+    def _eval(self, env, p: int, rng: Any):
         mask = env.legal_mask(p)
         logits, value = forward(self.params, env.observe(p)[None], mask[None])
         legal = np.flatnonzero(mask)
         if len(legal) == 0:
             raise RuntimeError(f"player {p} must act but has no legal action")
-        return logits[0], float(value[0]), legal
+        logits = logits[0]
+        if self.think is not None and len(legal) > 1:
+            better = self.think(env, p, logits, rng)
+            logits = logits if better is None else better
+        return logits, float(value[0]), legal
 
     def _choose(self, logits, legal, probs, rng) -> int:
         if self.greedy or len(legal) == 1:
@@ -145,14 +167,14 @@ class PolicyAgent:
         return int(legal[min(i, len(legal) - 1)])
 
     def act(self, env, p: int, rng: Any) -> int:
-        logits, _, legal = self._eval(env, p)
+        logits, _, legal = self._eval(env, p, rng)
         probs = None if self.greedy else _softmax_legal(logits, legal, self.temperature)
         return self._choose(logits, legal, probs, rng)
 
     def act_annotated(self, env, p: int, rng: Any) -> tuple[int, dict]:
         """``(action, {"probs": {action: p} over legal actions, "value": v})``.
         Probabilities are the policy's distribution (at ``temperature``)."""
-        logits, value, legal = self._eval(env, p)
+        logits, value, legal = self._eval(env, p, rng)
         probs = _softmax_legal(logits, legal, self.temperature)
         a = self._choose(logits, legal, probs, rng)
         return a, {"probs": {int(k): float(q) for k, q in zip(legal, probs)}, "value": value}

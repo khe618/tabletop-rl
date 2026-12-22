@@ -1,6 +1,6 @@
 """Numbers behind the site's figures, from real games of a trained run.
 
-    python scripts/site_stats.py --run runs/v1 --agent models/v1/latest.npz
+    python scripts/site_stats.py --run runs/v1 --agent models/v2/latest.npz
 
 writes ``seven_wonders_training.json`` and ``seven_wonders_strategy.json`` next to
 the game's renderer (``--out DIR`` for elsewhere); about three minutes.
@@ -122,7 +122,7 @@ def strategy_file(b: dict) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run", type=Path, default=Path("runs/v1"))
-    ap.add_argument("--agent", default="models/v1/latest.npz")
+    ap.add_argument("--agent", default="models/v2/latest.npz")
     ap.add_argument("--until", type=int, default=1700, help="last iteration to include (the shipped bot's)")
     ap.add_argument("--deals", type=int, default=500, help="deals per checkpoint (three games each)")
     ap.add_argument("--games", type=int, default=6000, help="self-play games for the board breakdown")

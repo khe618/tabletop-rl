@@ -16,7 +16,7 @@ import sys
 import time
 
 SITE = "https://tabletop-rl.onrender.com"
-BOT = {"kind": "bot", "bot": "agent:v1/latest.npz"}
+BOT = {"kind": "bot", "bot": "agent:v2/latest.npz"}
 
 
 def choose(legal: list[dict]) -> dict:

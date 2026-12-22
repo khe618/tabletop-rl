@@ -34,7 +34,7 @@
       <div>
         <h2>One decision</h2>
         <p>A bot is a neural network. It reads what a player in its seat could see, never another player's hidden cards, and gives every legal move a probability. Illegal moves are ruled out before it chooses.</p>
-        <p>It doesn't search ahead. Each move is a single look at the table, closer to an experienced player's instinct than to a chess engine's calculation.</p>
+        <p>During training, each move is a single look at the table, like an experienced player's instinct. In a game on this site, the bot can also check its instinct: it plays its likeliest choices out to the end a few times, guessing the cards it can't see, and leans towards the ones that did better. Game reviews show the instinct alone.</p>
       </div>
       <figure class="fig">
         <h3 id="d-title">Loading a decision…</h3>

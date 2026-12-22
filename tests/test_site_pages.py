@@ -105,7 +105,7 @@ def test_landing_names_no_game_or_bot(client):
     static = ROOT / "tabletop_rl" / "ui" / "static"
     for text in (client.get("/").text, (static / "landing.js").read_text(encoding="utf-8")):
         low = text.lower()
-        for word in ("wonders", "seven_wonders", "v1/latest", "million"):
+        for word in ("wonders", "seven_wonders", "v2/latest", "million"):
             assert word not in low
 
 

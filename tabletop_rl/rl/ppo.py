@@ -2,6 +2,7 @@
 
 The batch stays in host memory as numpy arrays; each minibatch is sliced,
 copied to the device, used, and dropped, so device and host use stay modest.
+Observations and masks may already be tensors on the device (``collect_parts``).
 """
 
 from __future__ import annotations
@@ -27,7 +28,11 @@ class PPOConfig:
 
 
 def ppo_update(model: PolicyNet, opt: torch.optim.Optimizer, batch: dict, cfg: PPOConfig,
-               ent_coef: float, gen: torch.Generator, device: torch.device) -> dict:
+               ent_coef: float, gen: torch.Generator, device: torch.device,
+               critic=None, critic_opt=None, actor: bool = True, aux_coef: float = 0.1) -> dict:
+    """``critic``: the training-only value network (``critic.py``), trained on the
+    same minibatches; ``batch`` then has ``priv`` and its ``adv`` / ``ret``.
+    ``actor`` False: train only that network."""
     n = len(batch["act"])
     if n == 0:
         return {}
@@ -42,6 +47,11 @@ def ppo_update(model: PolicyNet, opt: torch.optim.Optimizer, batch: dict, cfg: P
     def t(a, dtype=None):
         return torch.from_numpy(np.ascontiguousarray(a)).to(device, dtype=dtype, non_blocking=True)
 
+    def rows(a, idx, dtype=None):
+        if torch.is_tensor(a):
+            return a[torch.from_numpy(idx).to(a.device)].to(device, dtype=dtype)
+        return t(a[idx], dtype)
+
     model.train()
     for _epoch in range(cfg.epochs):
         perm = torch.randperm(n, generator=gen).numpy()
@@ -49,10 +59,23 @@ def ppo_update(model: PolicyNet, opt: torch.optim.Optimizer, batch: dict, cfg: P
             idx = np.sort(perm[s:s + mb])
             if len(idx) < max(2, mb // 4) and s > 0:   # skip a tiny trailing minibatch
                 continue
-            o, m = t(obs[idx]), t(mask[idx])
+            o, m = rows(obs, idx, torch.float32), rows(mask, idx)
             a = t(act[idx], torch.long)
             lp_old, v_old = t(logp_old[idx]), t(val_old[idx])
             A, R = t(adv[idx]), t(ret[idx])
+            if critic is not None:
+                cv, pts = critic(torch.cat([o, t(batch["priv"][idx], torch.float32)], 1))
+                target = t(batch["outcome"][batch["tid"][idx]])
+                cl, al = 0.5 * ((cv - R) ** 2).mean(), ((pts - target) ** 2).mean()
+                critic_opt.zero_grad(set_to_none=True)
+                (cl + aux_coef * al).backward()
+                torch.nn.utils.clip_grad_norm_(critic.parameters(), 1.0)
+                critic_opt.step()
+                sums["critic_loss"] = sums.get("critic_loss", 0.0) + cl.item()
+                sums["outcome_loss"] = sums.get("outcome_loss", 0.0) + al.item()
+                if not actor:
+                    count += 1
+                    continue
             if cfg.norm_adv and len(idx) > 1:
                 A = (A - A.mean()) / (A.std() + 1e-8)
             logits, v = model(o, m)

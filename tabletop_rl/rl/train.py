@@ -60,6 +60,7 @@ class TrainConfig:
     pool_every: int = 10
     # network / optimiser
     hidden: list = field(default_factory=lambda: [512, 512])
+    blocks: int = 0               # residual blocks after them (policy.py)
     lr: float = 3e-4
     device: str = "auto"
     # PPO
@@ -73,6 +74,15 @@ class TrainConfig:
     ent_coef: float = 0.01
     ent_coef_final: float | None = None   # anneal linearly to this over ent_anneal_iters
     ent_anneal_iters: int = 0
+    half_obs: bool = True         # keep a batch's observations in half precision (memory)
+    collect_parts: int = 1        # collect a batch in this many parts, moving each to the device (memory)
+    # a value network, used only in training, that also sees the other hands (critic.py)
+    critic: bool = False
+    critic_width: int = 768
+    critic_blocks: int = 2
+    critic_lr: float = 3e-4
+    critic_warmup: int = 0        # first train it alone for this many iterations
+    init_from: str | None = None  # a new run: start from this checkpoint's policy
     # bookkeeping
     ckpt_every: int = 50
     # quick evaluation during training (0 = off): every eval_every iterations,
@@ -179,8 +189,24 @@ class Trainer:
         else:
             self.device = torch.device(cfg.device)
         torch.manual_seed(cfg.seed)
-        self.model = PolicyNet(self.spec.obs_dim, self.spec.action_dim, cfg.hidden).to(self.device)
+        self.model = PolicyNet(self.spec.obs_dim, self.spec.action_dim, cfg.hidden, cfg.blocks).to(self.device)
         self.opt = torch.optim.Adam(self.model.parameters(), lr=cfg.lr, eps=1e-5)
+        self.critic = self.critic_opt = None
+        self.critic_iters = 0
+        if cfg.critic:
+            from .critic import Critic
+            from .vecenv import make_vec_env
+            if not self.vec:
+                raise ValueError("critic needs the game's batched env")
+            v = make_vec_env(cfg.game, 1, **cfg.env_kwargs)
+            self.critic = Critic(self.spec.obs_dim + v.priv_dim, v.outcome_dim,
+                                 cfg.critic_width, cfg.critic_blocks).to(self.device)
+            self.critic_opt = torch.optim.Adam(self.critic.parameters(), lr=cfg.critic_lr, eps=1e-5)
+        if ck is None and cfg.init_from:
+            src = torch.load(cfg.init_from, map_location="cpu", weights_only=False)
+            self.model.load_state_dict(src["model"])
+            if self.critic is not None and src.get("critic"):
+                self.critic.load_state_dict(src["critic"])
         self.gen = torch.Generator().manual_seed(cfg.seed + 1)
         self.ppo_cfg = PPOConfig(clip=cfg.clip, epochs=cfg.epochs, minibatch=cfg.minibatch,
                                  vf_coef=cfg.vf_coef, vf_clip=cfg.vf_clip,
@@ -193,6 +219,8 @@ class Trainer:
         if ck is not None:
             self.model.load_state_dict(ck["model"])
             self.opt.load_state_dict(ck["optimizer"])
+            for g in self.opt.param_groups:      # the saved state holds the old rate
+                g["lr"] = cfg.lr
             self.gen.set_state(ck["rng"]["gen"])
             torch.set_rng_state(ck["rng"]["torch"])
             if torch.cuda.is_available() and ck["rng"].get("cuda") is not None:
@@ -202,13 +230,19 @@ class Trainer:
             self.total_games = ck.get("total_games", 0)
             self.total_decisions = ck.get("total_decisions", 0)
             self.elapsed = ck.get("elapsed", 0.0)
+            if self.critic is not None and ck.get("critic"):
+                self.critic.load_state_dict(ck["critic"])
+                self.critic_opt.load_state_dict(ck["critic_opt"])
+                self.critic_iters = ck["critic_iters"]
+                for g in self.critic_opt.param_groups:
+                    g["lr"] = cfg.critic_lr
         self.rollout = None
         self._sent_pool = -1
 
     # ------------------------------------------------------------ checkpoint
     def _net_info(self) -> dict:
         return {"obs_dim": self.spec.obs_dim, "action_dim": self.spec.action_dim,
-                "hidden": list(self.cfg.hidden)}
+                "hidden": list(self.cfg.hidden), "blocks": self.cfg.blocks}
 
     def save(self) -> None:
         torch = self.torch
@@ -220,6 +254,9 @@ class Trainer:
             "rng": {"gen": self.gen.get_state(), "torch": torch.get_rng_state(),
                     "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None},
         }
+        if self.critic is not None:
+            ck.update(critic=self.critic.state_dict(), critic_opt=self.critic_opt.state_dict(),
+                      critic_iters=self.critic_iters)
         tmp = self.run_dir / "latest.pt.tmp"
         torch.save(ck, tmp)
         os.replace(tmp, self.run_dir / "latest.pt")
@@ -260,7 +297,7 @@ class Trainer:
         from .rollout import RolloutPool
         c = self.cfg
         self.rollout = RolloutPool(c.game, c.env_kwargs, c.workers, c.envs_per_worker,
-                                   c.worker_threads, "on" if self.vec else "off")
+                                   c.worker_threads, "on" if self.vec else "off", c.half_obs)
         self._sent_pool = -1
 
     def close(self) -> None:
@@ -281,10 +318,28 @@ class Trainer:
         self.rollout.set_params(params, pool)
         self._sent_pool = self.pool.version
         seeds = np.random.default_rng([c.seed, it, 1]).integers(0, 2 ** 31 - 1, c.games_per_iter)
-        batch, st = self.rollout.collect(seeds, [c.seed, it], self.mix, c.gamma, c.lam)
+        if c.collect_parts > 1:
+            batch, st = self._collect_parts(seeds, it)
+        else:
+            batch, st = self.rollout.collect(seeds, [c.seed, it], self.mix, c.gamma, c.lam,
+                                             self.critic is not None)
+        actor = True
+        if self.critic is not None:
+            from .rollout import gae_segments
+            v = self.critic.values(batch["obs"], batch["priv"], self.device)
+            batch["adv"], batch["ret"] = gae_segments(v, batch["tid"], batch["final"], c.gamma, c.lam)
+            z = batch["final"][batch["tid"]]
+            own = float(np.mean((batch["val"] - z) ** 2))
+            seen = float(np.mean((v - z) ** 2))
+            batch["val"] = v
+            actor = self.critic_iters >= c.critic_warmup
+            self.critic_iters += 1
         t1 = time.perf_counter()
         ent_coef = c.ent_at(it)
-        ps = ppo_update(self.model, self.opt, batch, self.ppo_cfg, ent_coef, self.gen, self.device)
+        ps = ppo_update(self.model, self.opt, batch, self.ppo_cfg, ent_coef, self.gen, self.device,
+                        self.critic, self.critic_opt, actor)
+        if self.critic is not None:       # error in predicting the final reward, without and with the hands
+            ps["mse_policy_value"], ps["mse_critic"] = own, seen
         t2 = time.perf_counter()
         self.iteration += 1
         self.pool.maybe_add(self.iteration, self.model.numpy_params())
@@ -312,6 +367,26 @@ class Trainer:
         if c.eval_every > 0 and self.iteration % c.eval_every == 0:
             m.update(self.quick_eval())
         return m
+
+    def _collect_parts(self, seeds, it: int) -> tuple[dict, dict]:
+        """Like one ``collect``, but the workers and the host only ever hold one
+        part of the batch: observations and masks go straight to the device."""
+        torch, c = self.torch, self.cfg
+        if self.critic is not None:
+            raise ValueError("collect_parts does not support the critic")
+        parts, st = [], {}
+        for i, sub in enumerate(np.array_split(seeds, c.collect_parts)):
+            b, s = self.rollout.collect(sub, [c.seed, it, i], self.mix, c.gamma, c.lam)
+            for k in ("obs", "mask"):
+                b[k] = torch.from_numpy(b[k]).to(self.device)
+            parts.append(b)
+            for k, v in s.items():
+                st[k] = max(st.get(k, 0.0), v) if k == "torch_loaded" else st.get(k, 0.0) + v
+        batch = {}
+        for k in list(parts[0]):
+            xs = [b.pop(k) for b in parts]
+            batch[k] = torch.cat(xs) if torch.is_tensor(xs[0]) else np.concatenate(xs)
+        return batch, st
 
     def run(self, minutes: float | None = None, iters: int | None = None,
             log=print) -> list[dict]:
@@ -362,6 +437,8 @@ def format_line(m: dict) -> str:
         parts.append(f"1st mixed {m['win_learner_mixed']:.2f}/{m['win_opp_mixed']:.2f}")
     parts.append(f"ent {_f(m.get('entropy'), '.3f')} kl {_f(m.get('approx_kl'), '.4f')} "
                  f"vl {_f(m.get('value_loss'), '.3f')}")
+    if "mse_critic" in m:
+        parts.append(f"outcome error {m['mse_policy_value']:.3f}, seeing hands {m['mse_critic']:.3f}")
     vs = m.get("vs_scripted") or {}
     if vs:
         parts.append("vs " + " ".join(f"{b}:{_f(v['win'], '.2f')}" for b, v in vs.items()))
