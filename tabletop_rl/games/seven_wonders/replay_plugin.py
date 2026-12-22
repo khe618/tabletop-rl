@@ -30,7 +30,7 @@ from tabletop_rl.games.seven_wonders.card_text import (
 )
 from tabletop_rl.games.seven_wonders.engine.cards import COLORS, Cost, Effect, load_cards, load_wonders
 from tabletop_rl.games.seven_wonders.engine.game import (
-    TURNS_PER_AGE, action_index, index_action, payment_choices, priced_actions, production,
+    TURNS_PER_AGE, action_index, index_action, legal_actions, payment_choices, priced_actions, production,
     science_counts,
 )
 from tabletop_rl.games.seven_wonders.engine.log import GameLog, load, replay
@@ -625,16 +625,20 @@ class SevenWondersPlugin:
     # ------------------------------------------------------------- annotations
     def annotations(self, log: GameLog) -> dict[int, list[dict[str, Any]]]:
         out: dict[int, list[dict[str, Any]]] = {}
+        states = replay(log, check=False) if log.annotations else []
         for i, per in sorted(log.annotations.items()):
             chosen_acts = log.actions[i] if i < len(log.actions) else {}
             rows = []
             for p, ann in sorted(per.items()):
                 chosen = action_index(chosen_acts[p]) if p in chosen_acts else None
+                # an index names a card, not which copy: Glassworks is another
+                # card id in Age II, so look the move up among the legal ones
+                legal = {action_index(a): a for a in legal_actions(states[i], p)} if i < len(states) else {}
                 moves = []
                 for k, prob in ann.get("probs", {}).items():
                     move = {"label": f"action {k}", "p": float(prob), "chosen": int(k) == chosen}
                     try:
-                        act = index_action(int(k))
+                        act = legal.get(int(k)) or index_action(int(k))
                         move["label"] = action_label(act)
                         if act.kind != PAY:   # lets the renderer put the odds on the card
                             move.update(card=act.card_id, kind=act.kind)

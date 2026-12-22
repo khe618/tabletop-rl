@@ -90,6 +90,11 @@ def test_annotations_pass_through(client):
             assert all(m["label"] for m in row["moves"])
             # the renderer's demo mode puts each move's odds on its card
             assert all(m.get("card") and m.get("kind") for m in row["moves"] if not m["label"].startswith("pay "))
+            # ... which needs the id of the copy in hand (Age II Glassworks, not Age I's)
+            view = d["views"][i]
+            if view["decision"]["kind"] == "pick":
+                hand = {c if isinstance(c, str) else c["id"] for c in view["players"][p]["hand"]}
+                assert {m["card"] for m in row["moves"]} <= hand
 
 
 def test_bad_paths(client):
