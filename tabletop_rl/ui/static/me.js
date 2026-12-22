@@ -24,12 +24,12 @@ function signedOut({ available, down }) {
     <p class="stand">${available ? "Sign in to keep your games together on every device." : "This site doesn't have accounts."}</p>
     ${why ? `<p class="me-problem" role="status">${esc(why)}</p>` : ""}
     ${available ? `<div class="s-acts"><a class="s-act main big" href="${esc(signInHref(next || "/me"))}">Sign in with Google</a>${next ? `<a class="s-act big" href="${esc(next)}">Go back</a>` : ""}</div>
-    <p class="note">We don't get your email address or your name. <a href="/privacy">Privacy</a></p>` : ""}</section>`;
+    <p class="note">We use your Google first name to suggest a name, which you can change. We don't get your email address. <a href="/privacy">Privacy</a></p>` : ""}</section>`;
 }
 
-function askName(name) {
+function askName(name, suggested = "") {
   return `<form class="me-name" id="name-form"><label>${name ? "Your name" : "Choose the name other players will see"}
-      <input name="name" maxlength="24" value="${esc(name)}" required autocomplete="nickname"></label>
+      <input name="name" maxlength="24" value="${esc(name || suggested)}" required autocomplete="nickname"></label>
     <button class="s-act main">Save</button></form>`;
 }
 
@@ -43,7 +43,7 @@ const say = (err) => { $("me-says").textContent = err.message; };
 
 function page(user) {
   if (!user.name) {
-    box.innerHTML = `<section class="head"><h1>Welcome</h1>${askName("")}<p class="me-problem" id="me-says" role="status"></p></section>`;
+    box.innerHTML = `<section class="head"><h1>Welcome</h1>${askName("", user.suggested)}<p class="me-problem" id="me-says" role="status"></p></section>`;
     onName((name) => { if (next) { location.replace(next); return; } user.name = name; page(user); });
     return;
   }

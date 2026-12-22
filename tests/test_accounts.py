@@ -109,7 +109,7 @@ def test_signing_in_and_out(app, google, pg):  # noqa: F811
     c = browser(app)
     assert c.get("/api/me").json() == {"available": True, "user": None}
     q = go_to_google(c, "/watch")
-    assert q["scope"] == "openid" and q["redirect_uri"] == f"{SITE}/auth/google/callback"
+    assert q["scope"] == "openid profile" and q["redirect_uri"] == f"{SITE}/auth/google/callback"
     r = come_back(c, google, q)
     assert r.headers["location"] == "/me?next=%2Fwatch"          # a new account picks a name first
     cookie = next(v for v in r.headers.get_list("set-cookie") if v.startswith(SESSION_COOKIE + "="))
@@ -130,6 +130,25 @@ def test_signing_in_and_out(app, google, pg):  # noqa: F811
     with psycopg.connect(pg) as con:
         assert con.execute("SELECT count(*) FROM users").fetchone() == (1,)
         assert con.execute("SELECT count(*) FROM sessions").fetchone() == (1,)    # the first sign-in's
+
+
+def test_the_google_name_is_only_a_suggestion(app, google, pg):  # noqa: F811
+    c = browser(app)
+    come_back(c, google, go_to_google(c), given_name=" Ada\u200b ", name="Ada Lovelace", picture="https://x.test/p.jpg")
+    assert c.get("/api/me").json()["user"] == {"name": "", "suggested": "Ada"}
+    with psycopg.connect(pg) as con:                             # not saved until they do
+        assert con.execute("SELECT name FROM users").fetchall() == [("",)]
+    c.post("/api/me/name", json={"name": "Countess"}, headers=ORIGIN)
+    assert c.get("/api/me").json()["user"] == {"name": "Countess"}
+    come_back(c, google, go_to_google(c), given_name="Ada")      # signing in again keeps their own
+    assert c.get("/api/me").json()["user"] == {"name": "Countess"}
+    for i, odd in enumerate((None, 5, "", "\u200b", ["Ada"])):
+        c = browser(app)
+        assert come_back(c, google, go_to_google(c), sub=f"odd-{i}", given_name=odd).headers["location"] == "/me"
+        assert c.get("/api/me").json()["user"] == {"name": ""}
+    c = browser(app)
+    come_back(c, google, go_to_google(c), sub="long", given_name="x" * 100)
+    assert c.get("/api/me").json()["user"]["suggested"] == "x" * 24
 
 
 def test_a_forged_or_stale_reply_is_refused(app, google):

@@ -618,7 +618,10 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             user = _user(request)
         except Unavailable:
             return _private({"available": True, "user": None, "down": True})
-        return _private({"available": accounts is not None, "user": {"name": user.name} if user else None})
+        if user is None:
+            return _private({"available": accounts is not None, "user": None})
+        first = accounts.suggested(user)
+        return _private({"available": True, "user": {"name": user.name, **({"suggested": first} if first else {})}})
 
     @app.get("/api/me/games", include_in_schema=False)
     def my_games(request: Request, before: str | None = None, mine: str = "") -> JSONResponse:
