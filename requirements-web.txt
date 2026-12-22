@@ -1,6 +1,8 @@
-# Runtime dependencies for the hosted play site (no torch / Rust needed).
+# Runtime dependencies for the hosted play site (no torch or Rust toolchain needed).
 numpy>=1.26
 fastapi>=0.110
 uvicorn>=0.29
 websockets>=12
 psycopg[binary]>=3.2
+# the Rust engine, for the bots' thinking ahead (see rust/wonders_core/README.md)
+./rust/wheels/wonders_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
