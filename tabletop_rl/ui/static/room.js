@@ -18,7 +18,7 @@
 // socket is down the page polls every 3 s and reconnects with backoff
 // (1 s doubling to 15 s), showing a "Reconnecting…" pill.
 
-import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, rememberLog, reviewLink, showOverDialog, toast } from "./common.js";
+import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, rememberLog, reviewLink, SAVED_NOTE, showOverDialog, toast } from "./common.js";
 
 const KEY = (id) => `room.${id}`;
 const NAME_KEY = "room.name";
@@ -388,6 +388,7 @@ async function renderLobby(g) {
         <label id="lobby-join" class="lobby-join" hidden>Your name
           <input id="join-name" type="text" maxlength="24" placeholder="Your name" autocomplete="off" value="${esc(roomName())}">
         </label>
+        <p class="hint">${SAVED_NOTE}</p>
         <ul id="lobby-seats" class="lobby-seats"></ul>
         <div id="lobby-actions" class="lobby-actions"></div>
       </div></div>`;
@@ -642,7 +643,7 @@ function paintGame() {
   setDrawer({ events: d.history, final: s.done ? s.final : null, done: s.done, logPath: s.log_path, reviewed: s.reviewed, seat: you });
   if (s.done) {
     if (!R.remembered && s.log_path && you != null) {
-      rememberLog(s.log_path);
+      rememberLog(s.log_path, { [you]: R.creds.seat_token });
       R.remembered = true;
       shell.refreshLogs();
     }

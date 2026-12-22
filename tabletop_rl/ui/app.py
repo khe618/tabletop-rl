@@ -75,6 +75,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import secrets
+import threading
+import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -89,6 +92,8 @@ from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
 from .review import review_of
 from .rooms import CLEANUP_EVERY, CLOSE_AUTH, PRESENCE_EVERY, Outbox, RoomManager, close_code
+from .saved import PATH as SAVED_PATH
+from .saved import SavedGames, Unavailable, answer, share_state
 
 STATIC_DIR = Path(__file__).parent / "static"
 MAX_BODY = 64 * 1024           # bytes per request body
@@ -192,6 +197,8 @@ class RevalidatedStatic(StaticFiles):
         return resp
 SAMPLES_PREFIX = "@samples/"   # URL prefix of the samples directory's logs
 MAX_MINE = 50                  # ``mine`` paths honoured per listing request
+UNKNOWN_FOR = 600.0            # seconds to remember that the database lacks a path
+MAX_UNKNOWN = 5000
 
 
 class LogStore:
@@ -199,16 +206,66 @@ class LogStore:
 
     Logs come from ``root`` (path = relative path) and, optionally, a samples
     directory (path = ``@samples/`` + relative path). A path that starts with
-    ``@samples/`` never refers to the logs directory, so the two cannot collide."""
+    ``@samples/`` never refers to the logs directory, so the two cannot collide.
+    With ``saved`` (the database), a played game missing from the disk is
+    fetched back into ``root`` first."""
 
     def __init__(self, root: Path, registry: Registry, cache_size: int = 16,
-                 samples: Path | None = None):
+                 samples: Path | None = None, saved: SavedGames | None = None):
+        self.saved = saved
+        self._unknown: OrderedDict[str, float] = OrderedDict()   # paths the database doesn't have
+        self._answering = threading.Lock()
         self.root = Path(root).resolve()
         self.samples = Path(samples).resolve() if samples is not None else None
         self.registry = registry
         self._meta: dict[str, tuple[float, dict | None]] = {}
         self._detail: OrderedDict[tuple[str, float], dict] = OrderedDict()
         self._cache_size = cache_size
+
+    def _restore(self, rels: list[str]) -> None:
+        """Bring back those of ``rels`` that only the database still has."""
+        if self.saved is None:
+            return
+        now = time.monotonic()
+        want = [r for r in rels if SAVED_PATH.fullmatch(r) and self._inside(self.root, r) is None
+                and now - self._unknown.get(r, -UNKNOWN_FOR) >= UNKNOWN_FOR]
+        if not want:
+            return
+        found = self.saved.fetch(want)
+        for rel, text in found.items():
+            self._write(self.root / rel, text)
+        for rel in want:
+            if rel not in found:
+                self._unknown[rel] = now
+                self._unknown.move_to_end(rel)
+        while len(self._unknown) > MAX_UNKNOWN:
+            self._unknown.popitem(last=False)
+
+    @staticmethod
+    def _write(path: Path, text: str) -> None:
+        """All at once, so nobody reads half a file."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{secrets.token_hex(4)}.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+
+    def share(self, rel: str, seat: int, token: str, yes: bool) -> list[dict]:
+        """Record whether the person holding ``token`` lets the site show their
+        game; returns everyone's answers."""
+        if not SAVED_PATH.fullmatch(rel):
+            raise HTTPException(404, f"no saved game {rel!r}")
+        with self._answering:
+            path = self.resolve(rel)
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if not answer(raw, seat, token, yes):
+                raise HTTPException(403, "only someone who played this game can answer")
+            text = json.dumps(raw, separators=(",", ":"))
+            self._write(path, text)
+            if self.saved is not None:
+                self.saved.put(rel, str(raw.get("game") or ""), raw, text)
+            for key in [k for k in list(self._detail) if k[0] == rel]:
+                self._detail.pop(key, None)
+        return share_state(raw)
 
     @staticmethod
     def _inside(root: Path, rel: str) -> Path | None:
@@ -233,6 +290,10 @@ class LogStore:
         return self._inside(self.root, rel)
 
     def resolve(self, rel: str) -> Path:
+        try:
+            self._restore([rel])
+        except Unavailable:
+            raise HTTPException(503, "saved games can't be reached right now; try again in a minute") from None
         p = self.find(rel)
         if p is None:
             raise HTTPException(404, f"no log {rel!r}")
@@ -256,6 +317,8 @@ class LogStore:
                           if not p.relative_to(self.root).as_posix().startswith("@samples")]
         else:
             seen = set()
+            with suppress(Unavailable):      # list what is here
+                self._restore((mine or [])[:MAX_MINE])
             for rel in (mine or [])[:MAX_MINE]:
                 if rel.startswith("@samples"):
                     continue
@@ -344,6 +407,7 @@ class LogStore:
                 "review": review_of(raw, rows, meta.get("players") or []),   # marks its rows, so before them
                 "annotations": {str(k): v for k, v in rows.items()},
                 "context": ctx,
+                "share": share_state(raw),
             }
         except Exception as e:  # noqa: BLE001
             raise HTTPException(422, f"{plugin.name} could not replay {rel}: "
@@ -356,13 +420,14 @@ class LogStore:
 
 def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None = None,
                runs_dir: str | Path = "runs", public: bool = False,
-               samples_dir: str | Path | None = None) -> FastAPI:
+               samples_dir: str | Path | None = None, saved: SavedGames | None = None) -> FastAPI:
     """``public``: the server faces the internet, so the log list shows only
-    the samples and the logs a browser names as its own (``?mine=``)."""
+    the samples and the logs a browser names as its own (``?mine=``). ``saved``: also keep
+    finished games there; the app closes it when it stops."""
     registry = Registry(discover() if plugins is None else plugins)
     store = LogStore(Path(logs_dir), registry,
-                     samples=Path(samples_dir) if samples_dir is not None else None)
-    play = PlayManager(registry, Path(logs_dir), Path(runs_dir))
+                     samples=Path(samples_dir) if samples_dir is not None else None, saved=saved)
+    play = PlayManager(registry, Path(logs_dir), Path(runs_dir), saved)
     rooms = RoomManager(play)
 
     async def _sweep() -> None:
@@ -385,6 +450,8 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+            if saved is not None:
+                await asyncio.to_thread(saved.close)
 
     app = FastAPI(
         title="tabletop-rl",
@@ -404,6 +471,13 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         ip, source = client_address(request)
         hops = [h for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
         return {"ip": ip, "source": source, "forwarded_hops": len(hops)}
+
+    @app.get("/api/storage", include_in_schema=False)
+    def storage() -> dict:
+        """Where finished games are kept, and whether that works: a deploy check."""
+        if saved is None:
+            return {"kept_in": "files"}
+        return {"kept_in": "database", "working": saved.ready, "waiting": saved.waiting}
 
     @app.get("/robots.txt", include_in_schema=False)
     def robots(request: Request) -> PlainTextResponse:
@@ -670,6 +744,19 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     def list_logs(mine: str = "") -> list[dict]:
         paths = [m.strip() for m in mine.split(",") if m.strip()] if public else []
         return store.listing(public=public, mine=paths)
+
+    @app.post("/api/logs/share")
+    def share_log(body: dict = Body(...), x_seat_token: str | None = Header(None)) -> dict:
+        """Let the site show a finished game as an example, without names, or
+        take that back (``{path, seat, yes}``). ``X-Seat-Token``: your seat's
+        token in a room, or the game's token otherwise. Everyone who played
+        has to agree."""
+        path, seat, yes = body.get("path"), body.get("seat"), body.get("yes")
+        if not isinstance(path, str) or not _int(seat) or not isinstance(yes, bool):
+            raise HTTPException(400, "path, seat and yes are required")
+        if not x_seat_token:
+            raise HTTPException(403, "only someone who played this game can answer")
+        return {"share": store.share(path, seat, x_seat_token, yes)}
 
     @app.get("/api/logs/{rel:path}")
     def get_log(rel: str) -> dict:

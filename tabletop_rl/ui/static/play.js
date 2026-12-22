@@ -14,7 +14,7 @@
 // Finished games' log paths go to localStorage "logs.mine", which the replay
 // list asks the server for (a public server lists nothing else but samples).
 
-import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, myLogs, rememberLog, reviewLink, showOverDialog, toast } from "./common.js";
+import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, myLogs, rememberLog, reviewLink, SAVED_NOTE, showOverDialog, toast } from "./common.js";
 import { createRoom, roomName } from "./room.js";
 
 export { myLogs };
@@ -217,6 +217,7 @@ async function drawSetup(games, game, saved, message) {
         <p class="hint">When several people share this screen, a "pass the device" step hides each hand from the others.</p>
       </details>
     </form>
+    <p class="setup-alt">${SAVED_NOTE}</p>
     <p class="setup-alt">Friends on their own phones or computers? <a href="#friends=${encodeURIComponent(game.name)}">Play with friends online</a></p>
   </div></div>`;
   const form = $("play-form");
@@ -270,6 +271,7 @@ export async function showFriends(name) {
       <label class="setup-name">Your name <input name="name" type="text" maxlength="24" value="${esc(roomName())}" required></label>
       <button type="submit" class="primary setup-go">Create a room</button>
     </form>
+    <p class="setup-alt">${SAVED_NOTE}</p>
     <p class="setup-alt">Just you? <a href="#play">Play against the bots</a></p>
   </div></div>`;
   const form = $("room-form");
@@ -395,7 +397,7 @@ async function showSeat(seat) {
       : `Waiting for ${others.join(", ") || "the others"}`;
   setDrawer({ events: data.history, thinking: thinkingNote(), final: s.done ? s.final : null });
   if (s.done) {
-    if (s.log_path) rememberLog(s.log_path);
+    if (s.log_path) rememberLog(s.log_path, Object.fromEntries(s.seats.flatMap((x, i) => (x.kind === "human" && st.token ? [[i, st.token]] : []))));
     shell.refreshLogs();
     if (!st.overDismissed) showOver();
   }

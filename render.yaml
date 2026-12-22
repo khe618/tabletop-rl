@@ -15,6 +15,10 @@ services:
       # (clients can't forge it), so the per-address room limits use it
       - key: CLIENT_IP_HEADER
         value: cf-connecting-ip
+      # Postgres for finished games (Neon's pooled connection string), set by
+      # hand in the dashboard; without it they are lost on every redeploy
+      - key: DATABASE_URL
+        sync: false
       # absolute links in sitemap.xml and llms.txt
       - key: SITE_URL
         value: https://tabletop-rl.onrender.com

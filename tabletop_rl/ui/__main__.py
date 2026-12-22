@@ -9,11 +9,15 @@ http://localhost:8077/ in a browser.
 ``--samples DIR`` adds the logs under DIR to the list (as ``@samples/...``).
 ``--public`` is for a server on the internet: the log list then shows only the
 samples and the games the visiting browser played itself.
+
+With a Postgres URL in the ``DATABASE_URL`` environment variable, finished
+games are kept there too and outlive this machine's disk (``saved.py``).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 from typing import Sequence
 
 
@@ -32,9 +36,13 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     from .app import create_app
 
-    app = create_app(args.logs, runs_dir=args.runs, public=args.public, samples_dir=args.samples)
+    saved = None
+    if os.environ.get("DATABASE_URL", "").strip():
+        from .saved import SavedGames
+        saved = SavedGames(os.environ["DATABASE_URL"].strip())
+    app = create_app(args.logs, runs_dir=args.runs, public=args.public, samples_dir=args.samples, saved=saved)
     print(f"Replay viewer + play mode on http://{args.host}:{args.port}/  (logs: {args.logs}, runs: {args.runs}"
-          + (f", samples: {args.samples}" if args.samples else "") + (", public" if args.public else "") + ")")
+          + (f", samples: {args.samples}" if args.samples else "") + (", public" if args.public else "") + (", saving games to the database" if saved else "") + ")")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 

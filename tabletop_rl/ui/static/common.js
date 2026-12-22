@@ -54,6 +54,9 @@ export function toast(msg, kind = "error") {
   setTimeout(() => t.remove(), 4500);
 }
 
+// Shown wherever someone types a name.
+export const SAVED_NOTE = "Finished games are saved with the names you enter, so you can come back to them. Only someone with a game's link can open it.";
+
 // Log paths of the finished games this browser played, newest first
 // (localStorage "logs.mine"; a public server lists only these and the samples).
 const MINE_KEY = "logs.mine";
@@ -64,11 +67,26 @@ export function myLogs() {
     return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
   } catch { return []; }
 }
-export function rememberLog(path) {
+// keys ({seat: token}): what proves this browser played those seats, for saying
+// whether the site may show the game (review.js).
+export function rememberLog(path, keys = null) {
   if (!path) return;
   const list = [path, ...myLogs().filter((p) => p !== path)].slice(0, MINE_MAX);
-  try { localStorage.setItem(MINE_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+  try {
+    localStorage.setItem(MINE_KEY, JSON.stringify(list));
+    const all = logKeys();
+    if (keys) all[path] = { ...all[path], ...keys };
+    localStorage.setItem(KEYS_KEY, JSON.stringify(Object.fromEntries(Object.entries(all).filter(([p]) => list.includes(p)))));
+  } catch { /* ignore */ }
 }
+const KEYS_KEY = "logs.keys";
+function logKeys() {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEYS_KEY) || "{}");
+    return v && typeof v === "object" ? v : {};
+  } catch { return {}; }
+}
+export const logKey = (path, seat) => logKeys()[path]?.[seat] || null;
 
 // The game-over dialog over the board. status: {final, log_path};
 // newHref/newLabel: the "play again" link; onClose: "look at the table".
