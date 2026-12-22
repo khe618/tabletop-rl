@@ -424,6 +424,9 @@ button.primary.big { font-size: 16px; padding: 10px 22px; }
 .rv-list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; width: 100%; padding: 7px 0; background: none; border: 0; border-top: 1px solid var(--line); text-align: left; font-size: 13px; cursor: pointer; }
 .rv-list button:hover span { color: var(--accent-2); }
 .rv-list .rv-when { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.rv-share label { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.4; cursor: pointer; }
+.rv-share input { flex: none; width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--accent); }
+.rv-share:empty { display: none; }
 .rv-list b { font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
 @media (max-width: 720px) {
   .rv-strip { flex-wrap: wrap; padding: 8px 12px; }

@@ -294,6 +294,10 @@ class SevenWondersPlugin:
         """Static game data for the rules page: every card and wonder side."""
         return {"cards": card_catalog(), "colors": list(COLORS), "wonders": wonder_catalog()}
 
+    def rename(self, raw: dict, names: list[str]) -> None:
+        """Put ``names`` in a raw log in place of the players' own."""
+        raw["bots"] = list(names)
+
     # ------------------------------------------------------------- loading
     def matches(self, raw: dict) -> bool:
         if raw.get("game") is not None:
