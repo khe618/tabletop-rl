@@ -22,9 +22,11 @@ friends, public profiles, restoring games in progress, admin tools.
 
 ## What we store
 
-Google is asked for the `openid` scope only. It returns `sub`, an identifier
-that is stable and never reused. We never receive or store an email address,
-real name or picture. There is therefore no way to contact a player, and a
+Google is asked for the `openid` and `profile` scopes. We use `sub`, an
+identifier that is stable and never reused, and the first name, which fills in
+the name box of a new account. Names are public, so it is only a suggestion: it
+is kept in memory and saved only if the player saves it. The full name and
+picture that come with it are ignored, and we never receive an email address. There is therefore no way to contact a player, and a
 person who loses their Google account loses access to theirs.
 
 Tables, in the existing database, created at start like `saved_games`:
@@ -119,7 +121,7 @@ the name that is in them; the confirmation says so when it applies.
 
 Create an OAuth client in Google Cloud (web application, redirect address
 `https://tabletop-rl.onrender.com/auth/google/callback`), publish the consent
-screen, and put the client ID and secret in Render. With `openid` only,
+screen, and put the client ID and secret in Render. With `openid` and `profile` only,
 Google's full verification isn't required; until the lighter brand check is
 done, the consent screen shows the site's address instead of its name.
 

@@ -1,7 +1,7 @@
 // Who is signed in (accounts are optional: tabletop_rl/ui/accounts.py), and the
 // link for it in the header of every page.
 
-// {available, user: {name} | null}; never fails: without an answer you're a guest.
+// {available, user: {name, suggested?} | null}; never fails: without an answer you're a guest.
 export const account = fetch("/api/me").then((r) => (r.ok ? r.json() : null)).catch(() => null)
   .then((a) => a || { available: false, user: null });
 export const accountName = async () => (await account).user?.name || "";

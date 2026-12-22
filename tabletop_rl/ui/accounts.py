@@ -1,16 +1,18 @@
 """Optional accounts: sign in with Google, so a player's finished games follow
 them to any device (design: ``docs/superpowers/specs/2026-12-22-accounts-design.md``).
 
-Google is asked for the ``openid`` scope only: we get ``sub``, an identifier
-that never changes, and no email address, name or picture. Everything else is
-what the player types here. Playing never needs an account.
+Google is asked for the ``openid`` and ``profile`` scopes: ``sub``, an
+identifier that never changes, and the first name, which fills in the name box
+of a new account. Names here are public, so it is only a suggestion: it stays in
+memory until the player saves a name, theirs or another. The rest of the profile
+(full name, picture) is ignored. Playing never needs an account.
 
 The browser holds a random session token in an HttpOnly cookie; the database
 holds only its SHA-256. Users are cached for ``CACHE_FOR`` seconds so that
 ordinary requests don't query the database; there is one server, so signing out
 and deleting an account clear the cache at once.
 
-Never log a token, a code or a ``sub``.
+Never log a token, a code, a ``sub`` or a name.
 """
 
 from __future__ import annotations
@@ -31,7 +33,8 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from .play import GONE_NAME
+from .play import GONE_NAME, PlayError
+from .rooms import clean_name
 from .saved import PATH, SavedGames
 
 log = logging.getLogger(__name__)
@@ -89,6 +92,7 @@ class Accounts:
         self._cache: OrderedDict[bytes, tuple[float, User | None]] = OrderedDict()
         self._changes = 0          # sign-outs, renames and deletions so far
         self._tries: dict[str, deque] = {}
+        self._suggested: OrderedDict[int, str] = OrderedDict()     # user id -> name, until they save one
 
     # ------------------------------------------------------------- signing in
     @property
@@ -100,7 +104,7 @@ class Accounts:
         flow = {"state": secrets.token_urlsafe(32), "nonce": secrets.token_urlsafe(32),
                 "verifier": secrets.token_urlsafe(48), "next": safe_next(next_path)}
         query = urllib.parse.urlencode({
-            "client_id": self._id, "redirect_uri": self._callback, "response_type": "code", "scope": "openid",
+            "client_id": self._id, "redirect_uri": self._callback, "response_type": "code", "scope": "openid profile",
             "state": flow["state"], "nonce": flow["nonce"], "prompt": "select_account",
             "code_challenge": _b64(_hash(flow["verifier"])), "code_challenge_method": "S256"})
         return f"{AUTH_URL}?{query}", _b64(json.dumps(flow).encode())
@@ -126,10 +130,10 @@ class Accounts:
             raise SignInFailed("no sign-in in progress") from None
         if not code or not state or not hmac.compare_digest(state.encode(), want.encode()):
             raise SignInFailed("state does not match")
-        sub = self._subject(self._exchange(code, verifier), nonce)
+        sub, first = self._subject(self._exchange(code, verifier), nonce)
         token = self._new_token()
 
-        def save(con) -> str:
+        def save(con) -> tuple[int, str]:
             # (DO UPDATE, not DO NOTHING: it returns the row either way)
             uid, name = con.execute(
                 "INSERT INTO users (google_sub) VALUES (%s) ON CONFLICT (google_sub) "
@@ -137,8 +141,13 @@ class Accounts:
             con.execute("DELETE FROM sessions WHERE expires_at < now()")
             con.execute("INSERT INTO sessions (token_hash, user_id, expires_at) "
                         "VALUES (%s, %s, now() + %s * interval '1 second')", (_hash(token), uid, SESSION_SECONDS))
-            return name
-        name = self.db.run(save)
+            return uid, name
+        uid, name = self.db.run(save)
+        if first and not name:
+            with self._lock:
+                self._suggested[uid] = first
+                while len(self._suggested) > MAX_CACHED:
+                    self._suggested.popitem(last=False)
         target = safe_next(flow.get("next"))
         return token, target if name or target == "/me" else f"/me?{urllib.parse.urlencode({'next': target})}"
 
@@ -160,8 +169,8 @@ class Accounts:
         except Exception as e:  # noqa: BLE001 - the type only: the rest may hold the code
             raise SignInFailed(f"token exchange: {type(e).__name__}") from None
 
-    def _subject(self, id_token: str, nonce: str) -> str:
-        """The Google account the token names. It came straight from Google's
+    def _subject(self, id_token: str, nonce: str) -> tuple[str, str]:
+        """The Google account the token names, and its first name if it has one. It came straight from Google's
         token endpoint over TLS, which OpenID Connect Core 3.1.3.7 accepts in
         place of checking its signature."""
         try:
@@ -174,7 +183,16 @@ class Accounts:
             raise SignInFailed("unreadable ID token") from None
         if not ok or not isinstance(sub, str) or not 0 < len(sub) <= 255:
             raise SignInFailed("ID token refused")
-        return sub
+        first = claims.get("given_name")
+        try:
+            return sub, clean_name(first) if isinstance(first, str) else ""
+        except PlayError:              # nothing left of it
+            return sub, ""
+
+    def suggested(self, user: User) -> str:
+        """A name for the box of someone who hasn't chosen one."""
+        with self._lock:
+            return "" if user.name else self._suggested.get(user.id, "")
 
     # ------------------------------------------------------------- sessions
     def _sign(self, part: str) -> str:
@@ -211,6 +229,7 @@ class Accounts:
     def _forget(self, uid: int) -> None:
         with self._lock:
             self._changes += 1
+            self._suggested.pop(uid, None)
             for key in [k for k, (_, u) in self._cache.items() if u is not None and u.id == uid]:
                 del self._cache[key]
 
