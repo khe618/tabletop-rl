@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy: tabletop-rl</title>
+  <meta name="description" content="What tabletop-rl keeps about you and your games.">
+  <link rel="canonical" href="/privacy">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..600&family=IBM+Plex+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="/static/site.css">
+  <link rel="stylesheet" href="/static/pages.css">
+</head>
+<body>
+  <header class="page mast">
+    <a class="name" href="/">tabletop-rl</a>
+    <nav aria-label="Site">
+      <a href="/games">Games</a>
+      <a href="/watch">Watch</a>
+      <a href="/how-it-learns">How it learns</a>
+      <a href="/developers">Developers</a>
+    </nav>
+    <a class="s-act main small" href="/play#play">Play</a>
+  </header>
+
+  <main class="page">
+    <section class="head">
+      <h1>Privacy</h1>
+      <p class="stand">You can play without an account. This is what the site keeps either way.</p>
+    </section>
+    <section class="prose">
+      <h2>Everyone</h2>
+      <p>Finished games are saved and public: the moves, the scores and the names people typed. The latest are listed on the <a href="/watch">Watch page</a>.</p>
+      <p>Your browser stores the links to your games, the names you typed and what it needs to reopen a game. It stays there until you clear it.</p>
+      <p>The server uses your internet address to limit how many rooms and sign-ins come from one place. It keeps this in memory for a short time and doesn't save it with your games.</p>
+      <h2>If you sign in</h2>
+      <p>Google tells us an ID number for your Google account, and nothing else. We don't get your email address, name or picture, and Google doesn't get your games.</p>
+      <p>We store that ID, the name you choose, when you joined, and which games are yours. A cookie keeps you signed in for 90 days. There are no advertising or tracking cookies.</p>
+      <h2>Deleting your account</h2>
+      <p>You can delete it on the <a href="/me">Your games</a> page. That removes the ID, your name and the list of your games. The games you played while signed in stay public, with your name changed to "Guest". Games you played as a guest keep the name typed in them, even if you added them to your account later. So does a game started while our accounts were unreachable.</p>
+      <h2>Who else is involved</h2>
+      <p>The site runs on Render and its database on Neon. Sign-in and the site's fonts come from Google, which sees your internet address when your browser loads them. These companies may keep their own access logs.</p>
+      <p>Questions: <a href="https://github.com/khe618/tabletop-rl/issues" rel="noopener">open an issue on GitHub</a>.</p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="page">
+      <div>
+        <p>tabletop-rl is a personal research project, open source under the MIT licence.</p>
+        <div id="credits"></div>
+      </div>
+      <nav aria-label="More">
+        <a href="https://github.com/khe618/tabletop-rl" rel="noopener">GitHub</a>
+        <a href="/docs">API reference</a>
+        <a href="https://github.com/khe618/tabletop-rl/blob/main/docs/adding-a-game.md" rel="noopener">Add a game</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/llms.txt">llms.txt</a>
+      </nav>
+    </div>
+  </footer>
+  <script type="module" src="/static/account.js"></script>
+</body>
+</html>

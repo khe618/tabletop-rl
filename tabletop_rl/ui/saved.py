@@ -23,7 +23,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from typing import Iterable
+from typing import Any, Callable, Iterable
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +41,49 @@ CREATE TABLE IF NOT EXISTS saved_games (
     saved_at  timestamptz NOT NULL DEFAULT now(),
     shared    boolean NOT NULL DEFAULT false,      -- listed on the Watch page
     log       bytea NOT NULL                       -- the log's JSON, gzipped
+);
+-- accounts (accounts.py)
+CREATE TABLE IF NOT EXISTS users (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    google_sub text NOT NULL UNIQUE,
+    name       text NOT NULL DEFAULT '',           -- '' until they choose one
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash bytea PRIMARY KEY,
+    user_id    bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
+CREATE TABLE IF NOT EXISTS user_games (
+    user_id   bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+    path      text NOT NULL,
+    seat      int,
+    place     int,                                 -- NULL: not counted in the numbers
+    agreed    int,                                 -- moves that matched the bot's, of ``decisions``
+    decisions int,
+    played    boolean NOT NULL,                    -- false: added from a browser's list
+    PRIMARY KEY (user_id, path)
+);
+-- every seat that shows an account's name, so that deleting it finds them all:
+-- also a second seat, and one a bot took over
+CREATE TABLE IF NOT EXISTS named_seats (
+    user_id bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+    path    text NOT NULL,
+    seat    int NOT NULL,
+    PRIMARY KEY (user_id, path, seat)
 )
+"""
+# (nothing for an account deleted since)
+LINK = """
+INSERT INTO user_games (user_id, path, seat, place, agreed, decisions, played)
+SELECT id, %s, %s, %s, %s, %s, true FROM users WHERE id = %s
+ON CONFLICT (user_id, path) DO UPDATE SET seat = EXCLUDED.seat, place = EXCLUDED.place,
+    agreed = EXCLUDED.agreed, decisions = EXCLUDED.decisions, played = true
+"""
+NAMED = """
+INSERT INTO named_seats (user_id, path, seat) SELECT id, %s, %s FROM users WHERE id = %s
+ON CONFLICT DO NOTHING
 """
 UPSERT = """
 INSERT INTO saved_games (path, game, shared, log) VALUES (%s, %s, %s, %s)
@@ -56,7 +98,7 @@ class Unavailable(Exception):
 class SavedGames:
     def __init__(self, url: str):
         self._url = url
-        self._waiting: OrderedDict[str, tuple[str, bool, bytes]] = OrderedDict()
+        self._waiting: OrderedDict[str, tuple[str, bool, bytes, list[dict]]] = OrderedDict()
         self._cv = threading.Condition()
         self._closing = False
         self._down_until = 0.0
@@ -71,11 +113,13 @@ class SavedGames:
         return psycopg.connect(self._url, connect_timeout=CONNECT_TIMEOUT, prepare_threshold=None)
 
     # ------------------------------------------------------------- writing
-    def put(self, path: str, game: str, raw: dict, text: str) -> None:
-        """Save (or replace) a game soon; returns at once."""
+    def put(self, path: str, game: str, raw: dict, text: str, links: Iterable[dict] = ()) -> None:
+        """Save (or replace) a game soon; returns at once. ``links``: the accounts
+        in it, ``{user, seat, place, agreed, decisions, named}`` each (``named``: the
+        seats with its name; ``seat`` None: none that it played to the end)."""
         with self._cv:
             self._waiting.pop(path, None)
-            self._waiting[path] = (game, raw.get("public") is True, gzip.compress(text.encode("utf-8")))
+            self._waiting[path] = (game, raw.get("public") is True, gzip.compress(text.encode("utf-8")), list(links))
             while len(self._waiting) > MAX_WAITING:
                 self._waiting.popitem(last=False)
             self._cv.notify_all()
@@ -98,8 +142,13 @@ class SavedGames:
                 with self._connect() as con:
                     if not made:
                         con.execute(SCHEMA)
-                    for path, (game, ok, blob) in batch.items():
+                    for path, (game, ok, blob, links) in batch.items():
                         con.execute(UPSERT, (path, game, ok, blob))
+                        for k in links:
+                            if k["seat"] is not None:
+                                con.execute(LINK, (path, k["seat"], k["place"], k["agreed"], k["decisions"], k["user"]))
+                            for seat in k["named"]:
+                                con.execute(NAMED, (path, seat, k["user"]))
             except Exception as e:  # noqa: BLE001 - keep the games and try again
                 # the type only: a bad URL's error text can contain the password
                 log.warning("saved games: database unavailable (%s), %d waiting", type(e).__name__, len(batch))
@@ -115,6 +164,29 @@ class SavedGames:
                 for path, item in batch.items():
                     if self._waiting.get(path) is item:     # not replaced meanwhile
                         del self._waiting[path]
+
+    def settle(self, user: int) -> None:
+        """Refuse (``Unavailable``) while a game of ``user`` waits to be saved."""
+        with self._cv:
+            if any(k["user"] == user for *_, links in self._waiting.values() for k in links):
+                raise Unavailable
+
+    def run(self, work: Callable[[Any], Any]) -> Any:
+        """``work(connection)`` in one transaction; ``Unavailable`` if the
+        database can't be reached."""
+        if time.monotonic() < self._down_until:
+            raise Unavailable
+        try:
+            with self._connect() as con:
+                return work(con)
+        except Exception as e:  # noqa: BLE001
+            import psycopg
+            if not isinstance(e, (psycopg.Error, OSError)):
+                raise
+            log.warning("accounts: database failed (%s)", type(e).__name__)
+            if isinstance(e, (psycopg.OperationalError, OSError)):
+                self._down_until = time.monotonic() + DOWN_FOR
+            raise Unavailable from None
 
     def close(self, timeout: float = 10.0) -> None:
         """Write what is waiting (one last try), then stop."""

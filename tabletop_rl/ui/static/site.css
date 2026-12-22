@@ -130,7 +130,7 @@ pre .c { color: #94b3a5; }
 @media (max-width: 760px) {
   .page { padding: 0 20px; }
   .mast { flex-wrap: wrap; height: auto; gap: 8px 22px; padding-top: 14px; padding-bottom: 8px; }
-  .mast nav { order: 3; width: 100%; gap: 18px; }
+  .mast nav { order: 3; width: 100%; flex-wrap: wrap; gap: 0 18px; white-space: nowrap; }
   .foot { margin-top: 72px; }
   .foot .page { grid-template-columns: minmax(0, 1fr); }
   .fig { padding: 20px 18px; }

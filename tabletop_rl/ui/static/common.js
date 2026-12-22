@@ -55,7 +55,7 @@ export function toast(msg, kind = "error") {
 }
 
 // Shown wherever someone types a name.
-export const SAVED_NOTE = "Finished games are public: they're listed on the Watch page with the names you enter.";
+export const SAVED_NOTE = "Finished games are public and show the names you enter.";
 
 // Log paths of the finished games this browser played, newest first
 // (localStorage "logs.mine"; a public server lists these, the newest games and the samples).

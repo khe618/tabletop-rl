@@ -153,6 +153,7 @@ class RoomSeat:
     replaced_by_bot: bool = False   # a human's seat the host handed to a bot mid-game
     away_since: float | None = None  # human seats: when its last socket closed (or it was taken)
     last_seen: float | None = None  # human seats: the last HTTP request with its token
+    user: int | None = None         # human seats: the account that took it (accounts.py)
 
 
 @dataclass
@@ -208,7 +209,8 @@ class RoomManager:
         return env.spec.n_players
 
     def _bot_ids(self, game: str) -> dict[str, str]:
-        return {b["id"]: b["label"] for b in self.play.bots(game)}
+        """Each bot's id and the name it plays under."""
+        return {b["id"]: f"Bot {b['run']}" if b.get("kind") == "agent" else b["label"] for b in self.play.bots(game)}
 
     @staticmethod
     def _seat_index(room: Room, seat: Any) -> int:
@@ -237,7 +239,7 @@ class RoomManager:
 
     # ------------------------------------------------------------- rooms
     def create(self, game: str, name: Any, options: dict | None = None,
-               ip: str | None = None) -> tuple[Room, str, str]:
+               ip: str | None = None, user: int | None = None) -> tuple[Room, str, str]:
         """A new room with its creator (the host) in seat 0.
         Returns ``(room, host_token, seat_token)``."""
         name = clean_name(name)
@@ -253,7 +255,7 @@ class RoomManager:
             host_token, seat_token = secrets.token_urlsafe(18), secrets.token_urlsafe(18)
             now = self.clock()
             seats = [RoomSeat() for _ in range(n)]
-            seats[0] = RoomSeat("human", name, token_hash=_digest(seat_token), away_since=now)
+            seats[0] = RoomSeat("human", name, token_hash=_digest(seat_token), away_since=now, user=user)
             room = Room(id=rid, game=game, title=self.play._plugin(game).title, n_players=n,
                         options=dict(options or {}), host_hash=_digest(host_token),
                         seats=seats, created=now, touched=now, changed=now, ip=ip)
@@ -325,7 +327,7 @@ class RoomManager:
             self._broadcast(room)
 
     # ------------------------------------------------------------- lobby
-    def join(self, room: Room, seat: Any, name: Any) -> str:
+    def join(self, room: Room, seat: Any, name: Any, user: int | None = None) -> str:
         """Take an open seat; returns its token. During a game this takes a
         seat the host freed (the player comes back, or someone new sits)."""
         name = clean_name(name)
@@ -338,8 +340,8 @@ class RoomManager:
                 raise PlayError(f"seat {seat} is taken", 409)
             token = secrets.token_urlsafe(18)
             if room.state == "playing":
-                self.play.set_seat_human(room.session, seat, name)
-            room.seats[seat] = RoomSeat("human", name, token_hash=_digest(token), away_since=self.clock())
+                self.play.set_seat_human(room.session, seat, name, user)
+            room.seats[seat] = RoomSeat("human", name, token_hash=_digest(token), away_since=self.clock(), user=user)
             self._changed(room)
         return token
 
@@ -399,13 +401,15 @@ class RoomManager:
                 raise PlayError("every seat needs a player or a bot (open: "
                                 + ", ".join(str(i) for i in empty) + ")", 409)
             seats = [{"kind": "human", "name": s.name} if s.kind == "human"
-                     else {"kind": "bot", "bot": s.bot} for s in room.seats]
+                     else {"kind": "bot", "bot": s.bot, "name": s.name} for s in room.seats]
             if room.seed is None:
                 room.seed = random_seed()
             room.session = self.play.new(room.game, seats, room.seed, room.options, register=False)
             for rs, ps in zip(room.seats, room.session.seats):
                 if rs.kind == "bot":
                     rs.name = ps.name
+                else:
+                    ps.user = rs.user
             self._after_step(room)
 
     # ------------------------------------------------------------- playing

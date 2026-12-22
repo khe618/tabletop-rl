@@ -67,3 +67,18 @@
 }
 @media (max-width: 760px) {
 }
+
+/* ---------------------------------------------------------------- account, privacy */
+.me-numbers { display: flex; flex-wrap: wrap; gap: 16px 56px; margin: 8px 0 0; }
+.me-numbers dt { color: var(--ink-3); font-size: 15px; }
+.me-numbers dd { margin: 0; font-size: 34px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.me-problem:empty { display: none; }
+#add:not(:empty) { margin-top: 28px; }
+#more { margin-top: 16px; }
+.me-account { padding: 72px 0 0; }
+.me-name { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 20px 0; }
+.me-name label { display: grid; gap: 6px; color: var(--ink-2); }
+.me-name input { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--ink-3); border-radius: 10px; padding: 10px 14px; width: min(320px, 80vw); }
+.me-account .s-acts { margin: 20px 0; }
+.prose { max-width: 66ch; }
+.prose h2 { font-size: 26px; margin: 44px 0 12px; }

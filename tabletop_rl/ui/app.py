@@ -52,6 +52,12 @@ Online rooms (see ``rooms.py``; seat token in ``X-Seat-Token``, host token in
                                     Then pushes ``{"type": "state", version, state, seats:
                                     [presence]}``; ``{"type": "ping"}`` gets ``{"type": "pong"}``
 
+Accounts (see ``accounts.py``; only when the server has them)
+``GET  /auth/google?next=/me``      to Google; ``/auth/google/callback`` back from it
+``GET  /api/me``                    ``{available, user: {name} | null}``
+``GET  /api/me/games``              the account's games and numbers
+``POST /api/me/name|add|signout|delete``  same-origin only
+
 Request bodies are capped at ``MAX_BODY`` bytes (413).
 
 Client address (rate limits, per-address caps). Render's edge is
@@ -74,27 +80,33 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import secrets
+import threading
 import time
+import urllib.parse
 from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import HTTPConnection
 
+from .accounts import (MAX_ADD, SESSION_COOKIE, SESSION_SECONDS, SIGNIN_COOKIE, SIGNIN_SECONDS, Accounts,
+                       SignInFailed, User)
 from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
 from .review import review_of
-from .rooms import CLEANUP_EVERY, CLOSE_AUTH, PRESENCE_EVERY, Outbox, RoomManager, close_code
+from .rooms import CLEANUP_EVERY, CLOSE_AUTH, PRESENCE_EVERY, Outbox, RoomManager, clean_name, close_code
 from .saved import PATH as SAVED_PATH
 from .saved import SavedGames, Unavailable
 
 STATIC_DIR = Path(__file__).parent / "static"
+log = logging.getLogger(__name__)
 MAX_BODY = 64 * 1024           # bytes per request body
 AUTH_TIMEOUT = 5.0             # seconds a room socket has to send its auth message
 
@@ -198,6 +210,7 @@ SAMPLES_PREFIX = "@samples/"   # URL prefix of the samples directory's logs
 MAX_MINE = 50                  # ``mine`` paths honoured per listing request
 UNKNOWN_FOR = 600.0            # seconds to remember that the database lacks a path
 MAX_UNKNOWN = 5000
+ACCOUNTS_DOWN = "accounts can't be reached right now; try again in a minute"
 LATEST = 12                    # newest games listed on a public server
 
 
@@ -213,6 +226,7 @@ class LogStore:
     def __init__(self, root: Path, registry: Registry, cache_size: int = 16,
                  samples: Path | None = None, saved: SavedGames | None = None):
         self.saved = saved
+        self._disk = threading.Lock()
         self._unknown: OrderedDict[str, float] = OrderedDict()   # paths the database doesn't have
         self._newest: list[str] = []      # the database's newest games, asked for now and then
         self._ask_again = 0.0
@@ -234,7 +248,9 @@ class LogStore:
             return
         found = self.saved.fetch(want)
         for rel, text in found.items():
-            self._write(self.root / rel, text)
+            with self._disk:       # a copy that appeared meanwhile is newer (``rewrite``)
+                if self._inside(self.root, rel) is None:
+                    self._write(self.root / rel, text)
         for rel in want:
             if rel not in found:
                 self._unknown[rel] = now
@@ -342,6 +358,31 @@ class LogStore:
                 out.append({**entry, "latest": True} if rel in latest else entry)
         return out
 
+    def entries(self, rels: list[str]) -> dict[str, dict]:
+        """List entries of those of ``rels`` that exist, by path."""
+        self._restore(rels)
+        out = {}
+        for rel in rels:
+            p = self._inside(self.root, rel)
+            entry = self._listed(p, rel) if p is not None else None
+            if entry is not None:
+                out[rel] = entry
+        return out
+
+    def rewrite(self, logs: dict[str, str]) -> None:
+        """Replace the disk's copies of changed games."""
+        for rel, text in logs.items():
+            with self._disk:
+                self._write(self.root / rel, text)
+            self._meta.pop(rel, None)
+            for key in [k for k in list(self._detail) if k[0] == rel]:
+                self._detail.pop(key, None)
+
+    def rename(self, raw: dict, names: list[str]) -> None:
+        plugin = self.registry.for_raw(raw)
+        if plugin is not None:
+            plugin.rename(raw, names)
+
     def _listed(self, path: Path, rel: str) -> dict | None:
         mtime = path.stat().st_mtime
         hit = self._meta.get(rel)
@@ -433,10 +474,12 @@ class LogStore:
 
 def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None = None,
                runs_dir: str | Path = "runs", public: bool = False,
-               samples_dir: str | Path | None = None, saved: SavedGames | None = None) -> FastAPI:
+               samples_dir: str | Path | None = None, saved: SavedGames | None = None,
+               accounts: Accounts | None = None) -> FastAPI:
     """``public``: the server faces the internet, so the log list shows only
     the samples, the newest games and the logs a browser names as its own (``?mine=``). ``saved``: also keep
-    finished games there; the app closes it when it stops."""
+    finished games there; the app closes it when it stops. ``accounts``:
+    offer signing in."""
     registry = Registry(discover() if plugins is None else plugins)
     store = LogStore(Path(logs_dir), registry,
                      samples=Path(samples_dir) if samples_dir is not None else None, saved=saved)
@@ -476,6 +519,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     app.add_middleware(BodyLimit, limit=MAX_BODY)
     app.state.store = store
     app.state.rooms = rooms
+    app.state.accounts = accounts
 
     @app.get("/api/whoami", include_in_schema=False)
     def whoami(request: Request) -> dict:
@@ -491,6 +535,133 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         if saved is None:
             return {"kept_in": "files"}
         return {"kept_in": "database", "working": saved.ready, "waiting": saved.waiting}
+
+    # ------------------------------------------------------------- accounts
+    def _user(request: Request) -> User | None:
+        return accounts.user(request.cookies.get(SESSION_COOKIE)) if accounts is not None else None
+
+    def _player(request: Request) -> int | None:
+        """The account a new game or seat belongs to; a guest's if that can't be known."""
+        try:
+            user = _user(request)
+        except Unavailable:
+            return None
+        return user.id if user else None
+
+    def _me(request: Request, change: bool = True) -> User:
+        """The signed-in user, for their own page's requests. ``change``: refuse
+        one that another site may have sent."""
+        if accounts is None:
+            raise HTTPException(404, "this server has no accounts")
+        if change and request.headers.get("origin") != accounts.site:
+            raise HTTPException(403, "this request must come from the site itself")
+        try:
+            user = _user(request)
+        except Unavailable:
+            raise HTTPException(503, ACCOUNTS_DOWN) from None
+        if user is None:
+            raise HTTPException(401, "you're signed out")
+        return user
+
+    def _private(data: dict) -> JSONResponse:
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+    def _db(fn, *args):
+        try:
+            return fn(*args)
+        except Unavailable:
+            raise HTTPException(503, ACCOUNTS_DOWN) from None
+
+    @app.get("/auth/google", include_in_schema=False)
+    def sign_in(next: str = "/me") -> RedirectResponse:
+        if accounts is None:
+            raise HTTPException(404, "this server has no accounts")
+        url, cookie = accounts.begin(next)
+        resp = RedirectResponse(url, 303, headers={"Cache-Control": "no-store"})
+        resp.set_cookie(SIGNIN_COOKIE, cookie, max_age=SIGNIN_SECONDS, secure=True, httponly=True, samesite="lax")
+        return resp
+
+    @app.get("/auth/google/callback", include_in_schema=False)
+    def signed_in(request: Request, code: str | None = None, state: str | None = None,
+                  error: str | None = None) -> RedirectResponse:
+        if accounts is None:
+            raise HTTPException(404, "this server has no accounts")
+        cookie = request.cookies.get(SIGNIN_COOKIE)
+        token, target, problem = None, accounts.next_of(cookie), "cancelled"
+        if error is None:
+            try:
+                if not accounts.allow(client_ip(request)):
+                    raise SignInFailed("too many attempts")
+                token, target = accounts.finish(code, state, cookie)
+                problem = None
+            except SignInFailed as e:
+                log.warning("sign-in failed: %s", e)
+                problem = "failed"
+            except Unavailable:
+                problem = "down"
+        if problem:
+            target = "/me?" + urllib.parse.urlencode({"signin": problem, **({"next": target} if target != "/me" else {})})
+        resp = RedirectResponse(target, 303, headers={"Cache-Control": "no-store"})
+        resp.delete_cookie(SIGNIN_COOKIE, secure=True, httponly=True, samesite="lax")
+        if token is not None:
+            resp.set_cookie(SESSION_COOKIE, token, max_age=SESSION_SECONDS, secure=True, httponly=True, samesite="lax")
+        return resp
+
+    @app.get("/api/me", include_in_schema=False)
+    def me(request: Request) -> JSONResponse:
+        try:
+            user = _user(request)
+        except Unavailable:
+            return _private({"available": True, "user": None, "down": True})
+        return _private({"available": accounts is not None, "user": {"name": user.name} if user else None})
+
+    @app.get("/api/me/games", include_in_schema=False)
+    def my_games(request: Request, before: str | None = None, mine: str = "") -> JSONResponse:
+        user = _me(request, change=False)
+        data = _db(accounts.games, user, before, [m for m in mine.split(",") if m])
+        # a game just finished may still be on its way to the database
+        entries = _db(store.entries, [g["path"] for g in data["games"]])
+        data["last"] = data["games"][-1]["path"] if data["games"] else None
+        data["games"] = [{**entries[g["path"]], "seat": g["seat"]} for g in data["games"] if g["path"] in entries]
+        return _private(data)
+
+    @app.post("/api/me/name", include_in_schema=False)
+    def my_name(request: Request, body: dict = Body(...)) -> JSONResponse:
+        user = _me(request)
+        name = _play(clean_name, body.get("name"))
+        _db(accounts.set_name, user, name)
+        return _private({"name": name})
+
+    @app.post("/api/me/add", include_in_schema=False)
+    def my_add(request: Request, body: dict = Body(...)) -> JSONResponse:
+        user, paths = _me(request), body.get("paths")
+        if not isinstance(paths, list) or len(paths) > MAX_ADD:
+            raise HTTPException(400, f"paths must be a list of at most {MAX_ADD}")
+        return _private({"added": _db(accounts.add, user, paths)})
+
+    @app.post("/api/me/signout", include_in_schema=False)
+    def sign_out(request: Request) -> JSONResponse:
+        _me(request)
+        _db(accounts.sign_out, request.cookies[SESSION_COOKIE])
+        resp = _private({})
+        resp.delete_cookie(SESSION_COOKIE, secure=True, httponly=True, samesite="lax")
+        return resp
+
+    @app.post("/api/me/delete", include_in_schema=False)
+    def my_delete(request: Request, body: dict = Body(...)) -> JSONResponse:
+        user = _me(request)
+        if body.get("confirm") is not True:
+            raise HTTPException(400, "confirm is required")
+        play.gone(user.id)
+        try:
+            changed = accounts.delete(user, store.rename)
+        except Unavailable:
+            play.gone(user.id, really=False)
+            raise HTTPException(503, ACCOUNTS_DOWN) from None
+        store.rewrite(changed)
+        resp = _private({})
+        resp.delete_cookie(SESSION_COOKIE, secure=True, httponly=True, samesite="lax")
+        return resp
 
     @app.get("/robots.txt", include_in_schema=False)
     def robots(request: Request) -> PlainTextResponse:
@@ -517,7 +688,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return _play(play.bots, game)
 
     @app.post("/api/play/new")
-    def play_new(body: dict = Body(...)) -> dict:
+    def play_new(request: Request, body: dict = Body(...)) -> dict:
         seats = body.get("seats")
         if not isinstance(seats, list) or not all(isinstance(x, dict) for x in seats):
             raise HTTPException(400, "seats must be a list of objects")
@@ -526,7 +697,8 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         options = body.get("options")
         if options is not None and not isinstance(options, dict):
             raise HTTPException(400, "options must be an object")
-        s = _play(play.new, str(body.get("game", "")), seats, None, options)
+        s = _play(play.new, str(body.get("game", "")), seats, None, options,
+                  user=_player(request))
         return {**_status(s), **_render_info(s.plugin), "context": play.context(s),
                 "token": s.token}
 
@@ -573,7 +745,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         if body.get("seed") is not None:
             raise HTTPException(400, "a room's seed is always random")
         room, host_token, seat_token = _play(rooms.create, str(body.get("game", "")), body.get("name"),
-                                             options, client_ip(request))
+                                             options, client_ip(request), _player(request))
         return {"room": rooms.public(room, you=0, host=True), "host_token": host_token,
                 "seat": 0, "seat_token": seat_token}
 
@@ -584,12 +756,12 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return rooms.state(room, x_seat_token, x_host_token)
 
     @app.post("/api/rooms/{rid}/join")
-    def room_join(rid: str, body: dict = Body(...)) -> dict:
+    def room_join(rid: str, request: Request, body: dict = Body(...)) -> dict:
         room = _play(rooms.get, rid)
         seat = body.get("seat")
         if not _int(seat):
             raise HTTPException(400, "seat must be an integer")
-        token = _play(rooms.join, room, seat, body.get("name"))
+        token = _play(rooms.join, room, seat, body.get("name"), _player(request))
         return {"room": rooms.public(room, you=seat), "seat": seat, "seat_token": token}
 
     @app.post("/api/rooms/{rid}/seats/{seat}")
@@ -783,6 +955,14 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     def watch_page() -> FileResponse:
         return _page("site/watch.html")
 
+    @app.get("/me", include_in_schema=False)
+    def me_page() -> FileResponse:
+        return _page("site/me.html")
+
+    @app.get("/privacy", include_in_schema=False)
+    def privacy_page() -> FileResponse:
+        return _page("site/privacy.html")
+
     @app.get("/how-it-learns", include_in_schema=False)
     def how_it_learns() -> FileResponse:
         return _page("site/how-it-learns.html")
@@ -811,7 +991,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     @app.get("/sitemap.xml", include_in_schema=False)
     def sitemap(request: Request) -> PlainTextResponse:
         base = _origin(request)
-        paths = ["/", "/games", "/watch", "/how-it-learns", "/developers"]
+        paths = ["/", "/games", "/watch", "/how-it-learns", "/developers", "/privacy"]
         for p in registry.plugins:
             if _listed(p):
                 paths.append(f"/games/{p.name}")

@@ -19,6 +19,9 @@
 // (1 s doubling to 15 s), showing a "Reconnecting…" pill.
 
 import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, rememberLog, reviewLink, SAVED_NOTE, showOverDialog, toast } from "./common.js";
+import { accountName } from "./account.js";
+let signedInAs = "";
+accountName().then((name) => { signedInAs = name; });
 
 const KEY = (id) => `room.${id}`;
 const NAME_KEY = "room.name";
@@ -246,7 +249,7 @@ async function draw(g) {
   const room = R.room;
   shell.setRulesGame?.(room.game);
   const names = room.seats.map((s, i) => `P${i + 1} ${s.kind === "open" ? "open" : s.name}`).join(" · ");
-  $("log-meta").innerHTML = `<b>${esc(room.game_title)}</b> · room · ${esc(names)}`;
+  $("log-meta").innerHTML = `<b>${esc(room.game_title)}</b>${room.state === "lobby" ? "" : ` · ${esc(names)}`}`;
   if (room.state === "lobby") {
     await renderLobby(g);
   } else {
@@ -374,21 +377,22 @@ function roomUrl() {
 
 async function renderLobby(g) {
   if (R.room.host) await loadBots();
+  const mine = await accountName() || roomName();
   if (g !== gen) return;
   if (R.mode !== "lobby" || !$("lobby")) {
     R.mode = "lobby";
     $("board").innerHTML = `<div class="play-setup room-lobby" id="lobby">
       <div class="setup-card lobby-card">
-        <h2>${esc(R.room.game_title)} · room</h2>
+        <h2>Invite your friends</h2>
         <div class="room-link">
           <input id="room-url" type="text" readonly value="${esc(roomUrl())}" aria-label="Room link">
           <button class="btn" type="button" data-copy-link>Copy link</button>
         </div>
-        <p class="hint">Send this link to your friends. They open it, type a name and take an open seat.</p>
-        <label id="lobby-join" class="lobby-join" hidden>Your name
-          <input id="join-name" type="text" maxlength="24" placeholder="Your name" autocomplete="off" value="${esc(roomName())}">
-        </label>
-        <p class="hint">${SAVED_NOTE}</p>
+        <div id="lobby-join" hidden>
+          <label class="lobby-join">Your name
+            <input id="join-name" type="text" maxlength="24" autocomplete="off" value="${esc(mine)}"></label>
+          <p class="hint">${SAVED_NOTE}</p>
+        </div>
         <ul id="lobby-seats" class="lobby-seats"></ul>
         <div id="lobby-actions" class="lobby-actions"></div>
       </div></div>`;
@@ -413,19 +417,20 @@ function updateLobby() {
   const you = room.you;
   const host = room.host;
   const hasOpen = room.seats.some((s) => s.kind === "open");
+  $("lobby").querySelector("h2").textContent = you == null ? "Join the game" : "Invite your friends";
+  $("lobby").querySelector(".room-link").hidden = you == null && !host;
   $("lobby-join").hidden = !(you == null && hasOpen);
   $("lobby-seats").innerHTML = room.seats.map((s, i) => seatRow(s, i, you, host)).join("");
   const filled = !hasOpen;
   let actions;
   if (host) {
-    actions = `${filled ? "" : `<p class="hint">Fill the open seats with friends or bots to start.</p>`}
-      <button class="primary big" type="button" data-start${filled ? "" : " disabled"}>Start game</button>`;
+    actions = `<button class="primary big" type="button" data-start${filled ? "" : " disabled"}>${filled ? "Start game" : "Fill every seat to start"}</button>`;
   } else if (you != null) {
-    actions = `<p class="muted">You're in seat P${you + 1}. Waiting for the host to start…</p>`;
+    actions = `<p class="muted">Waiting for the host to start</p>`;
   } else if (hasOpen) {
-    actions = `<p class="muted">Type your name and pick an open seat.</p>`;
+    actions = "";
   } else {
-    actions = `<p class="muted">Every seat is taken. You can watch once the game starts.</p>`;
+    actions = `<p class="muted">The room is full. You can watch once the game starts.</p>`;
   }
   $("lobby-actions").innerHTML = actions;
 }
@@ -439,7 +444,7 @@ function dot(s) {
 }
 
 function botOptions(selected, withOpen) {
-  return (withOpen ? `<option value=""${selected ? "" : " selected"}>Open seat</option>` : "") + botOptionsHtml(R.bots || [], selected);
+  return (withOpen ? `<option value=""${selected ? "" : " selected"}>Add a bot</option>` : "") + botOptionsHtml(R.bots || [], selected);
 }
 
 function seatRow(s, i, you, host) {
@@ -451,8 +456,8 @@ function seatRow(s, i, you, host) {
   let sub = "";
   if (s.kind === "human") {
     const a = awaySeconds(s);
-    sub = s.connected ? "connected" : `away${a != null ? ` ${fmtAway(a)}` : ""}`;
-  } else if (s.kind === "bot") sub = "bot";
+    if (!s.connected) sub = `away${a != null ? ` ${fmtAway(a)}` : ""}`;
+  }
   let ctl = "";
   if (s.kind === "open" && you == null) ctl += `<button class="btn primary" type="button" data-sit="${i}">Sit here</button>`;
   if (host && i !== you) {
@@ -460,14 +465,16 @@ function seatRow(s, i, you, host) {
       ctl += R.confirm === i
         ? `<button class="btn danger" type="button" data-remove-yes="${i}">Remove ${esc(s.name)}?</button>
            <button class="btn" type="button" data-cancel>Cancel</button>`
-        : `<button class="btn" type="button" data-remove="${i}">Remove player</button>`;
+        : `<button class="btn" type="button" data-remove="${i}">Remove</button>`;
+    } else if (s.kind === "bot") {
+      ctl += `<button class="btn" type="button" data-remove-yes="${i}">Remove</button>`;
     } else {
-      ctl += `<select class="seat-select" data-seat-kind="${i}" aria-label="Seat P${i + 1}">${botOptions(s.kind === "bot" ? s.bot : "", true)}</select>`;
+      ctl += `<select class="seat-select" data-seat-kind="${i}" aria-label="Add a bot to seat P${i + 1}">${botOptions("", true)}</select>`;
     }
   }
   return `<li class="lobby-seat kind-${s.kind}${i === you ? " mine" : ""}">
     ${dot(s)}<span class="seat-num">P${i + 1}</span>
-    <span class="seat-name">${name} ${tags.join("")}<span class="seat-sub">${esc(sub)}</span></span>
+    <span class="seat-name">${name} ${tags.join("")}${sub ? `<span class="seat-sub">${esc(sub)}</span>` : ""}</span>
     <span class="seat-ctl">${ctl}</span></li>`;
 }
 
@@ -727,7 +734,7 @@ function renderChrome() {
     const open = room.seats.map((s, i) => (s.kind === "open" ? i : -1)).filter((i) => i >= 0);
     if (you == null && open.length) {
       parts.push(`<div class="notice join">Seat${open.length > 1 ? "s" : ""} ${open.map((i) => `P${i + 1}`).join(", ")} ${open.length > 1 ? "are" : "is"} open.
-        <input id="float-name" type="text" maxlength="24" placeholder="Your name" aria-label="Your name" value="${esc(roomName())}">
+        <input id="float-name" type="text" maxlength="24" placeholder="Your name" aria-label="Your name" value="${esc(signedInAs || roomName())}">
         ${open.map((i) => `<button class="btn primary" type="button" data-sit="${i}">Sit in P${i + 1}</button>`).join("")}</div>`);
     }
   }

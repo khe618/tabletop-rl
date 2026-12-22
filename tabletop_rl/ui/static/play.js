@@ -15,6 +15,7 @@
 // list asks the server for (a public server lists nothing else but samples).
 
 import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, myLogs, rememberLog, reviewLink, SAVED_NOTE, showOverDialog, toast } from "./common.js";
+import { accountName } from "./account.js";
 import { createRoom, roomName } from "./room.js";
 
 export { myLogs };
@@ -90,9 +91,10 @@ function savedSetup() {
 }
 
 // The usual table: you in the first seat, the newest trained bot in the rest.
-function usualSeats(n, bots) {
+async function usualSeats(n, bots) {
+  const name = (await accountName()) || "You";
   const bot = (bots.find((b) => b.kind === "agent") || bots[0] || {}).id;
-  return Array.from({ length: n }, (_, i) => (i ? { kind: "bot", bot, name: "" } : { kind: "human", bot, name: "You" }));
+  return Array.from({ length: n }, (_, i) => (i ? { kind: "bot", bot, name: "" } : { kind: "human", bot, name }));
 }
 
 const loadBots = (game) => api(`/api/play/bots?game=${encodeURIComponent(game.name)}`);
@@ -141,7 +143,7 @@ export async function quickStart(name) {
   if (!game) { showSetup(`There's no game called ${name} here.`); return; }
   try {
     const bots = await loadBots(game);
-    await deal(game, usualSeats(game.n_players, bots), bots);
+    await deal(game, await usualSeats(game.n_players, bots), bots);
   } catch (e) {
     showSetup(`Could not start: ${e.message}`);
   }
@@ -186,11 +188,14 @@ async function drawSetup(games, game, saved, message) {
     return;
   }
   const n = game.n_players;
-  const usual = usualSeats(n, bots);
+  const usual = await usualSeats(n, bots);
   const prev = saved.game === game.name && Array.isArray(saved.seats) && saved.seats.length === n ? saved.seats : null;
+  const mine = await accountName();
+  const first = (prev || usual).findIndex((s) => s.kind === "human");
   const seats = usual.map((u, i) => {
     const s = prev?.[i];
-    return s ? { kind: s.kind || u.kind, bot: bots.some((b) => b.id === s.bot) ? s.bot : u.bot, name: s.name ?? u.name } : u;
+    if (s && mine && i === first) return { ...u, kind: "human", name: mine };
+    return s ? { kind: s.kind || u.kind, bot: bots.some((b) => b.id === s.bot) ? s.bot : u.bot, name: s.name === "You" ? u.name || "You" : s.name ?? u.name } : u;
   });
   const changed = seats.some((s, i) => s.kind !== usual[i].kind || (s.kind === "bot" && s.bot !== usual[i].bot));
   board.innerHTML = `<div class="play-setup"><div class="setup-page">
@@ -267,8 +272,8 @@ export async function showFriends(name) {
     <form id="room-form" autocomplete="off">
       <h1>Play ${esc(short(game.title))} with friends</h1>
       ${gamePicker(games, game)}
-      <p class="setup-line">Create a room and send your friends its link. Everyone plays on their own phone or computer, and bots can fill the empty seats.</p>
-      <label class="setup-name">Your name <input name="name" type="text" maxlength="24" value="${esc(roomName())}" required></label>
+      <p class="setup-line">Everyone plays on their own phone or computer.</p>
+      <label class="setup-name">Your name <input name="name" type="text" maxlength="24" value="${esc(await accountName() || roomName())}" required></label>
       <button type="submit" class="primary setup-go">Create a room</button>
     </form>
     <p class="setup-alt">${SAVED_NOTE}</p>
