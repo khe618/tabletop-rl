@@ -331,7 +331,6 @@ class Trainer:
             z = batch["final"][batch["tid"]]
             own = float(np.mean((batch["val"] - z) ** 2))
             seen = float(np.mean((v - z) ** 2))
-            batch["val"] = v
             actor = self.critic_iters >= c.critic_warmup
             self.critic_iters += 1
         t1 = time.perf_counter()

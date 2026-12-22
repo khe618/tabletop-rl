@@ -1,7 +1,11 @@
 """`VecEnv.fork`: copies for search must show the player exactly what they already see."""
 
+from collections import Counter
+
 import numpy as np
 import pytest
+
+from tabletop_rl.games.seven_wonders.env import NI as CARD_INDEX, OBS_LAYOUT
 
 w = pytest.importorskip("wonders_core")
 if not hasattr(w.VecEnv, "fork"):
@@ -87,3 +91,43 @@ def test_search_keeps_probabilities_and_prefers_better_moves():
             best, worst = max(q, key=q.get), min(q, key=q.get)
             assert len(q) == 4 and new[i, best] - old[i, best] >= new[i, worst] - old[i, worst]
     assert before == [v.game(i).to_state_dict() for i in range(6)]      # the real game is untouched
+
+
+TWICE = {k for k, n in Counter(CARD_INDEX.values()).items() if n > 1}       # a name with several cards
+
+
+def _memory(v, env, seat):
+    """What ``seat`` remembers, by card name, and where the cards really are."""
+    o = v.observe(env, seat)
+    part = lambda k: set(np.flatnonzero(o[OBS_LAYOUT[k]]).tolist())    # noqa: E731
+    g = v.game(env).to_state_dict()
+    names = lambda ids: {CARD_INDEX[c] for c in ids}                     # noqa: E731
+    pile = names(g["discard"])
+    under = names(sum(g["wonder_cards"], []))
+    for k, side in (("track_left", (seat + 1) % 3), ("track_right", (seat + 2) % 3)):
+        held = part(k)
+        assert not held or names(g["hands"][side]) <= held, k
+        assert held <= names(g["hands"][side]) | pile | under, k
+    assert part("own_discards") <= pile
+    assert part("gone") <= pile | under
+    assert not part("hand") & (part("own_discards") | part("gone")) - TWICE
+
+
+def test_opponents_remember_cards_where_the_new_deal_put_them():
+    v, f = w.VecEnv(8, seed=21), w.VecEnv(4, seed=0)
+    ids, checked = np.arange(4), 0
+    for t in range(60):
+        for env in range(8):
+            if v.done(np.array([env]))[0]:
+                continue
+            for q in range(3):
+                _memory(v, env, q)           # true in the real game ...
+            for seat in range(3):
+                f.fork(v, env, seat, ids, ids + 50 * t)
+                for i in range(4):
+                    for q in range(3):
+                        _memory(f, i, q)     # ... so in every copy of it
+                        checked += 1
+        if not _step(v, "random", t):
+            break
+    assert checked > 2000

@@ -606,6 +606,8 @@ class RolloutPool:
         chunks = [list(c) for c in np.array_split(np.asarray(seeds, dtype=np.int64), self.workers)]
         res = self._call_all([("collect", [int(s) for s in ch], [*rng_seed, w], mix, gamma, lam, extras)
                               for w, ch in enumerate(chunks)])
+        stats = merge_stats([s for _, s in res])
+        res = [r for r in res if len(r[0]["act"])] or res[:1]      # fewer games than workers
         off = 0
         if extras:
             for b, _ in res:
@@ -615,7 +617,7 @@ class RolloutPool:
         batch = {}
         for k in keys:            # one field at a time, freeing the parts: batches can be large
             batch[k] = np.concatenate([b.pop(k) for b, _ in res])
-        return batch, merge_stats([s for _, s in res])
+        return batch, stats
 
     def run_eval(self, jobs: list[dict], nets: dict[str, dict], greedy: bool = True,
                  temperature: float = 1.0) -> list[dict]:

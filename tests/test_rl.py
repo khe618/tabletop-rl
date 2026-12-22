@@ -429,3 +429,15 @@ def test_collecting_in_parts_plays_the_same_number_of_games(tmp_path):
     m = tr.step()
     tr.close()
     assert m["games"] == tr.cfg.games_per_iter and m["decisions"] > 0 and m["games_per_s"] > 0
+
+
+def test_extras_with_fewer_games_than_workers():
+    pytest.importorskip("wonders_core")
+    pool = RolloutPool("seven_wonders", workers=3, envs_per_worker=2, vec_env="on")
+    try:
+        pool.set_params(PolicyNet(1227, 533, (8,)).numpy_params(), {})
+        batch, st = pool.collect([1, 2], [0], Mix(p_self=1.0, p_frozen=0.0, p_scripted=0.0), extras=True)
+    finally:
+        pool.close()
+    assert st["games"] == 2 and len(batch["final"]) == 6 and batch["tid"].max() == 5
+    assert len(batch["priv"]) == len(batch["obs"]) == len(batch["act"])
