@@ -275,7 +275,7 @@ class LogStore:
 
     def _entry(self, path: Path, rel: str) -> dict | None:
         try:
-            plugin, _ = self._read(path)
+            plugin, raw = self._read(path)
         except (OSError, ValueError):
             return None
         if plugin is None:
@@ -284,10 +284,28 @@ class LogStore:
         entry: dict[str, Any] = {"path": rel, "dir": group,
                                  "game": plugin.name, "game_title": plugin.title}
         try:
-            entry.update(plugin.meta(plugin.load_log(path)))
+            log = plugin.load_log(path)
+            entry.update(plugin.meta(log))
+            if raw.get("note"):
+                entry["note"] = str(raw["note"])
+            if entry.get("annotated"):
+                entry["closest"] = self._closest(plugin.annotations(log))
         except Exception as e:  # noqa: BLE001 - show unreadable logs, don't hide them
             entry["error"] = f"{type(e).__name__}: {e}"
         return entry
+
+    @staticmethod
+    def _closest(annotations: dict[int, list[dict]]) -> dict | None:
+        """The decision a bot was least sure of (its likeliest move has the
+        lowest probability), shown beside a listed replay."""
+        best = None
+        for step, rows in annotations.items():
+            for r in rows:
+                moves = sorted(r.get("moves", []), key=lambda m: -m["p"])[:3]
+                if len(moves) > 1 and (best is None or moves[0]["p"] < best["moves"][0]["p"]):
+                    best = {"seat": r["seat"], "step": step, "moves": [
+                        {"label": m["label"], "p": round(m["p"], 4), "chosen": m["chosen"]} for m in moves]}
+        return best
 
     def detail(self, rel: str) -> dict:
         path = self.resolve(rel)
@@ -659,6 +677,18 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     def viewer() -> FileResponse:
         return _page("index.html")
 
+    @app.get("/games", include_in_schema=False)
+    def games_page() -> FileResponse:
+        return _page("site/games.html")
+
+    @app.get("/watch", include_in_schema=False)
+    def watch_page() -> FileResponse:
+        return _page("site/watch.html")
+
+    @app.get("/how-it-learns", include_in_schema=False)
+    def how_it_learns() -> FileResponse:
+        return _page("site/how-it-learns.html")
+
     @app.get("/games/{name}", include_in_schema=False)
     def hub(name: str) -> FileResponse:
         p = registry.by_name.get(name)
@@ -683,7 +713,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     @app.get("/sitemap.xml", include_in_schema=False)
     def sitemap(request: Request) -> PlainTextResponse:
         base = _origin(request)
-        paths = ["/", "/developers"]
+        paths = ["/", "/games", "/watch", "/how-it-learns", "/developers"]
         for p in registry.plugins:
             if _listed(p):
                 paths.append(f"/games/{p.name}")

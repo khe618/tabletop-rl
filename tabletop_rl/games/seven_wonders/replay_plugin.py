@@ -263,6 +263,11 @@ class SevenWondersPlugin:
     # from `evaluate --agent models/v1/latest.npz --games 1000` on 2026-12-20
     # (greedy play, 1002 games per table); refresh them when the model changes.
     about = {
+        "featured": True,   # the home page's main game
+        "image": "/static/games/seven_wonders.jpg",
+        # both from scripts/site_stats.py
+        "training": "/static/games/seven_wonders_training.json",
+        "strategy": "/static/games/seven_wonders_strategy.json",
         "tagline": "Draft cards over three ages to build a city and one of the seven wonders.",
         "players": "3 players",
         "length": "18 picks over three ages",
@@ -626,11 +631,15 @@ class SevenWondersPlugin:
                 chosen = action_index(chosen_acts[p]) if p in chosen_acts else None
                 moves = []
                 for k, prob in ann.get("probs", {}).items():
+                    move = {"label": f"action {k}", "p": float(prob), "chosen": int(k) == chosen}
                     try:
-                        label = action_label(index_action(int(k)))
+                        act = index_action(int(k))
+                        move["label"] = action_label(act)
+                        if act.kind != PAY:   # lets the renderer put the odds on the card
+                            move.update(card=act.card_id, kind=act.kind)
                     except (ValueError, KeyError):
-                        label = f"action {k}"
-                    moves.append({"label": label, "p": float(prob), "chosen": int(k) == chosen})
+                        pass
+                    moves.append(move)
                 moves.sort(key=lambda m: -m["p"])
                 row: dict[str, Any] = {"player": seat_label(p), "seat": p, "moves": moves}
                 if ann.get("value") is not None:

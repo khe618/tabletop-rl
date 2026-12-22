@@ -18,7 +18,7 @@
 // socket is down the page polls every 3 s and reconnects with backoff
 // (1 s doubling to 15 s), showing a "Reconnecting…" pill.
 
-import { $, afterMoment, esc, finalTableHtml, loadGame, rememberLog, showOverDialog, toast } from "./common.js";
+import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, rememberLog, showOverDialog, toast } from "./common.js";
 
 const KEY = (id) => `room.${id}`;
 const NAME_KEY = "room.name";
@@ -438,11 +438,7 @@ function dot(s) {
 }
 
 function botOptions(selected, withOpen) {
-  const bots = R.bots || [];
-  const groups = [["Trained agents", bots.filter((b) => b.kind === "agent")], ["Scripted bots", bots.filter((b) => b.kind !== "agent")]];
-  return (withOpen ? `<option value=""${selected ? "" : " selected"}>Open seat</option>` : "")
-    + groups.filter(([, l]) => l.length).map(([label, l]) => `<optgroup label="${esc(label)}">${l.map((b) =>
-      `<option value="${esc(b.id)}"${b.id === selected ? " selected" : ""}>Bot: ${esc(b.label)}</option>`).join("")}</optgroup>`).join("");
+  return (withOpen ? `<option value=""${selected ? "" : " selected"}>Open seat</option>` : "") + botOptionsHtml(R.bots || [], selected);
 }
 
 function seatRow(s, i, you, host) {

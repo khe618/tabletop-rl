@@ -1,0 +1,51 @@
+// Shared by the public pages (home, games, a game's hub, how it learns).
+// Everything about a game comes from /api/games, so a new game appears on
+// each page as soon as its plugin has an `about`.
+
+import { $, esc, myLogs } from "./common.js";
+import { movesHtml } from "./chart.js";
+
+export async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return r.json();
+}
+
+export const shortTitle = (g) => g.title.replace(/\s*\(.*\)$/, "");
+export const playHref = (g) => `/play#new=${encodeURIComponent(g.name)}`;          // deals a game at once
+export const friendsHref = (g) => `/play#friends=${encodeURIComponent(g.name)}`;   // online room form
+export const logHref = (path) => `/play#log=${encodeURIComponent(path)}&step=0&auto`;
+export const sampleLog = (g) => getJSON(`/api/logs/${g.about.sample.split("/").map(encodeURIComponent).join("/")}`);
+export const stepName = (view) => String(view.title || "").split(" · ").slice(0, 2).join(", ");
+export const percent = (p) => (p > 0.99 && p < 1 ? "over 99%" : p < 0.01 ? "under 1%" : `${Math.round(p * 100)}%`);
+export const LOAD_ERROR = "The server may be waking up; reload in a few seconds.";
+
+// The listed games, the featured one first; also fills the footer's credits.
+export async function listedGames() {
+  const games = (await getJSON("/api/games")).filter((g) => g.about);
+  games.sort((x, y) => !!y.about.featured - !!x.about.featured);
+  if ($("credits")) $("credits").innerHTML = games.map((g) => creditHtml(g)).join("");
+  return games;
+}
+
+export function creditHtml({ about }) {
+  if (!about.credit) return "";
+  return `<p>${esc(about.credit)}${about.official_rules ? ` <a href="${esc(about.official_rules)}" rel="noopener">Official rules</a>` : ""}</p>`;
+}
+
+// Replays this browser may see: the samples, then its own finished games.
+export async function replays() {
+  const mine = myLogs();
+  const logs = await getJSON(mine.length ? `/api/logs?mine=${encodeURIComponent(mine.join(","))}` : "/api/logs");
+  return logs.filter((l) => !l.error);
+}
+
+// A list of replays, each with its closest call: the decision a bot was least sure of.
+export function drawReplays(box, logs) {
+  const plain = (s) => String(s ?? "").replace(/^P\d+\s*/, "");
+  box.innerHTML = `<ol class="reps">${logs.map((l) => `<li><a href="${esc(logHref(l.path))}">
+      <span class="r-text"><strong>${esc(l.note || l.title)}</strong>
+        <span>${l.winner ? `Won by ${esc(plain(l.winner))}` : ""}</span></span>
+      ${l.closest ? `<div class="r-call"><span>The closest call, ${esc(plain(l.players?.[l.closest.seat]).split(" · ")[0])} at step ${l.closest.step}</span>${movesHtml(l.closest.moves, { count: 3 })}</div>` : ""}
+    </a></li>`).join("")}</ol>`;
+}

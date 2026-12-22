@@ -1,29 +1,66 @@
-/* Inner pages (developers, game hubs): the landing page's record grid, set
-   as a reference page. */
+/* Inner pages: games, a game's hub, how it learns, developers. A wide column
+   and a narrower one beside it for notes, contents or figures. */
 
-.head { padding: 52px 0 10px; align-items: start; }
-.head h1 { font: 400 72px/1 var(--serif); letter-spacing: -.035em; margin-bottom: 18px; font-variation-settings: "opsz" 72; }
-.stand { font-size: 22px; line-height: 1.45; max-width: 46ch; }
-.toc { display: flex; flex-direction: column; gap: 6px; padding-top: 14px; border-top: 1px solid var(--ink); font-style: normal; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; column-gap: 72px; }
+.head { padding: 56px 0 8px; align-items: start; }
+.head h1 { margin-bottom: 20px; }
+.stand { font-size: clamp(18px, 1.5vw, 21px); line-height: 1.5; color: var(--ink-2); max-width: 54ch; }
+.sec { padding: 80px 0 0; }
+.sec h2 { margin-bottom: 24px; }
+.toc { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
 .toc a { text-decoration: none; }
 .toc a:hover { text-decoration: underline; }
-.step { padding: 0 0 34px; }
-.step h3 { margin-bottom: 10px; }
-.step pre { margin: 6px 0 16px; }
+.step { padding: 0 0 36px; }
+.step h3 { margin-bottom: 12px; }
+.step pre { margin: 6px 0 18px; }
 .step > .note { padding-top: 4px; }
-.head .s-acts { margin-top: 22px; }
+.head .s-acts { margin: 26px 0 20px; }
+.facts-row { color: var(--ink-3); margin: 0; }
 
-.facts-row { font: 400 16px/1.4 var(--sans); color: var(--ink-3); margin: 0 0 4px; }
-.reps { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
-.reps li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 18px; padding: 12px 0;
-  border-bottom: 1px dotted var(--rule); }
-.reps a.t { font: 500 20px/1.25 var(--serif); text-decoration: none; }
-.reps a.t:hover { text-decoration: underline; }
-.reps .who { font: 400 15px/1.3 var(--sans); color: var(--ink-3); grid-column: 1; }
-.reps .res { font: italic 400 15px/1.3 var(--serif); color: var(--ink-2); grid-column: 2; grid-row: 1 / span 2; text-align: right; }
-.reps .mark { font: 500 13px/1 var(--sans); color: var(--ink-2); border: 1px solid var(--rule); border-radius: 2px; padding: 2px 5px; margin-left: 8px; vertical-align: 3px; }
+/* ---------------------------------------------------------------- a game */
+.reps { list-style: none; margin: 0; padding: 0; }
+.reps a { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px 64px; align-items: center; padding: 26px 0; border-top: 1px solid var(--rule); text-decoration: none; }
+.reps a:hover { color: inherit; }
+.reps a:hover strong { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .22em; }
+.reps strong { display: block; font-size: 22px; font-weight: 500; line-height: 1.25; letter-spacing: -.015em; margin-bottom: 6px; }
+.r-text > span, .r-call > span { color: var(--ink-3); font-size: 15px; }
+.r-call > span { display: block; margin-bottom: 8px; }
 
-@media (max-width: 900px) {
-  .head h1 { font-size: 48px; }
-  .stand { font-size: 19px; }
+/* ---------------------------------------------------------------- games list */
+.g-item { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px 64px; align-items: center; padding: 48px 0; border-top: 1px solid var(--rule); }
+.g-item:first-child { margin-top: 24px; border-top: 0; }
+.g-item h2 { font-size: clamp(34px, 3.4vw, 48px); margin-bottom: 14px; }
+.g-item h2 a { text-decoration: none; }
+.g-item .s-acts { margin: 26px 0 20px; }
+.g-links { display: flex; flex-wrap: wrap; gap: 6px 24px; }
+.g-pic img { display: block; width: 100%; height: auto; border-radius: 14px; }
+
+/* ---------------------------------------------------------------- how it learns */
+.l-row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 28px 72px; align-items: start; padding: 88px 0 0; }
+.l-row h2 { margin-bottom: 18px; }
+.l-row p { color: var(--ink-2); }
+.l-row p b { color: var(--ink); font-weight: 550; }
+.odds { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.odds li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+.odds .bar { grid-column: 1 / -1; height: 10px; border-radius: 4px; background: var(--paper-2); }
+.odds .bar i { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: #9db3a8; }
+.odds .picked { font-weight: 550; }
+.odds .picked .bar i { background: var(--brand); }
+.odds .pct { font-variant-numeric: tabular-nums; }
+.mixbar { display: flex; gap: 2px; height: 14px; margin-bottom: 14px; }
+.mixbar i { background: var(--c); flex: var(--n) 1 0; }
+.mixbar i:first-child { border-radius: 4px 0 0 4px; } .mixbar i:last-child { border-radius: 0 4px 4px 0; }
+.mix { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.mix li { display: grid; grid-template-columns: 12px 3em minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.mix li::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.mix b { font-weight: 550; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 960px) {
+  .grid { grid-template-columns: minmax(0, 1fr); row-gap: 18px; }
+  .head { padding-top: 32px; }
+  .g-item, .l-row, .reps a { grid-template-columns: minmax(0, 1fr); }
+  .l-row { padding-top: 64px; }
+  .sec { padding-top: 64px; }
+}
+@media (max-width: 760px) {
 }

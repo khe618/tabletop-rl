@@ -5,6 +5,17 @@ export const $ = (id) => document.getElementById(id);
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// A bot from /api/play/bots in words, and grouped <option>s for a select.
+export function botLabel(b) {
+  if (b.kind === "agent") return `Self-taught bot ${b.run}${b.file === "latest" ? "" : ` (${b.file})`}`;
+  return b.id[0].toUpperCase() + b.id.slice(1).replace(/_/g, " ");
+}
+export function botOptionsHtml(bots, selected) {
+  return [["Self-taught", bots.filter((b) => b.kind === "agent")], ["Scripted", bots.filter((b) => b.kind !== "agent")]]
+    .filter(([, list]) => list.length).map(([group, list]) => `<optgroup label="${group}">${list.map((b) =>
+      `<option value="${esc(b.id)}"${b.id === selected ? " selected" : ""}>${esc(botLabel(b))}</option>`).join("")}</optgroup>`).join("");
+}
+
 // Final contract (plugins.py): {players, rows: [{label, values, total?}], placing}.
 export function finalTableHtml(f) {
   if (!f || !f.rows?.length) return `<p class="muted">No final scores in this log.</p>`;

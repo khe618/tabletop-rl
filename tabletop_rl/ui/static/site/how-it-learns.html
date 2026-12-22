@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How the bots learn: tabletop-rl</title>
+  <meta name="description" content="How the tabletop-rl bots learn board games through self-play reinforcement learning, shown with a real decision, a real game and a real training run.">
+  <link rel="canonical" href="/how-it-learns">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..600&family=IBM+Plex+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="/static/site.css">
+  <link rel="stylesheet" href="/static/pages.css">
+</head>
+<body>
+  <header class="page mast">
+    <a class="name" href="/">tabletop-rl</a>
+    <nav aria-label="Site">
+      <a href="/games">Games</a>
+      <a href="/watch">Watch</a>
+      <a href="/how-it-learns" aria-current="page">How it learns</a>
+      <a href="/developers">Developers</a>
+    </nav>
+    <a class="s-act main small" href="/play#play">Play</a>
+  </header>
+
+  <main class="page">
+    <section class="head">
+      <h1>How the bots learn</h1>
+      <p class="stand">Every bot is trained the same way, whatever the game: it plays, sees how the game ended, and adjusts. The figures here come from one real training run, on <span id="game-name">our main game</span>.</p>
+    </section>
+
+    <section class="l-row">
+      <div>
+        <h2>One decision</h2>
+        <p>A bot is a neural network. It reads what a player in its seat could see, never another player's hidden cards, and gives every legal move a probability. Illegal moves are ruled out before it chooses.</p>
+        <p>It doesn't search ahead. Each move is a single look at the table, closer to an experienced player's instinct than to a chess engine's calculation.</p>
+      </div>
+      <figure class="fig">
+        <h3 id="d-title">Loading a decision…</h3>
+        <p class="note" id="d-note"></p>
+        <ol class="odds" id="d-odds"></ol>
+        <figcaption id="d-cap"></figcaption>
+      </figure>
+    </section>
+
+    <section class="l-row">
+      <div>
+        <h2>Who it plays</h2>
+        <p>Mostly itself. The same network sits in every seat, so one game gives it a lesson from each side of the table, and its opponents get better exactly as fast as it does.</p>
+        <p>Playing only the newest version of yourself can go in circles, each strategy beating just the last one. So some seats go to earlier versions, and a few to simple scripted players.</p>
+      </div>
+      <figure class="fig">
+        <h3>Opponents in training games</h3>
+        <p class="note">The trainer's default mix.</p>
+        <div class="mixbar" aria-hidden="true"><i style="--c:#0e7a5a;--n:85"></i><i style="--c:#c9700a;--n:10"></i><i style="--c:#5a55c9;--n:5"></i></div>
+        <ul class="mix">
+          <li style="--c:#0e7a5a"><b>85%</b> <span>Every seat is the current bot</span></li>
+          <li style="--c:#c9700a"><b>10%</b> <span>One or more seats are recent earlier versions</span></li>
+          <li style="--c:#5a55c9"><b>5%</b> <span>One or more seats are scripted players</span></li>
+        </ul>
+      </figure>
+    </section>
+
+    <section class="l-row">
+      <div>
+        <h2>What it's told</h2>
+        <p>Only the ending. First place is worth +1 and last place −1, with a small extra for the margin, so a bot that can't win still plays for a closer finish. Nothing along the way is marked good or bad.</p>
+        <p>Working out which early move earned a late win is the hard part. To help, the bot also learns to predict how the game will end for it, and is updated by how much better or worse things went than it expected.</p>
+      </div>
+      <figure class="fig">
+        <h3>What each bot expected, turn by turn</h3>
+        <p class="note" id="v-note"></p>
+        <div id="v-plot"></div>
+        <figcaption>Each line is one bot's own prediction of its result, made without seeing the others' hands. Near +1 it expects to finish first, near −1 last.</figcaption>
+      </figure>
+    </section>
+
+    <section class="l-row">
+      <div>
+        <h2>How it improves</h2>
+        <p>After each batch of games, the network is nudged towards moves that turned out better than expected. The method is proximal policy optimisation (PPO), which keeps every nudge small so that one lucky batch can't wreck what it already knows.</p>
+        <p>Progress is quick, then slow. Most of the gain comes in the first couple of hundred thousand games. After that it is small and noisy.</p>
+      </div>
+      <figure class="fig">
+        <h3>Win rate against other versions of itself</h3>
+        <p class="note">Each point is a version saved during training, playing two others picked at random.</p>
+        <div id="c-plot"></div>
+        <figcaption>Later versions level off near 40% because most of the versions they meet are almost as good. At a table of three, 33% is an even share.</figcaption>
+      </figure>
+    </section>
+
+    <section class="l-row">
+      <h2>What this doesn't show</h2>
+      <div>
+        <p><b>Beating its own past isn't the same as being good.</b> The curve shows that the bot kept improving on itself, not how it would do against someone else.</p>
+        <p><b>We haven't measured the bots against strong human players.</b> If you beat one, that's useful to know, and the replay will show you what it was thinking.</p>
+        <p><b>Each game is learned from scratch.</b> The training code is shared between games. What a bot learns in one doesn't carry over to another.</p>
+        <p style="margin-top:28px"><a class="s-link" href="/developers#train">Train one yourself</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="page">
+      <div>
+        <p>tabletop-rl is a personal research project, open source under the MIT licence.</p>
+        <div id="credits"></div>
+      </div>
+      <nav aria-label="More">
+        <a href="https://github.com/khe618/tabletop-rl" rel="noopener">GitHub</a>
+        <a href="/docs">API reference</a>
+        <a href="https://github.com/khe618/tabletop-rl/blob/main/docs/adding-a-game.md" rel="noopener">Add a game</a>
+        <a href="/llms.txt">llms.txt</a>
+      </nav>
+    </div>
+  </footer>
+  <script type="module" src="/static/learn.js"></script>
+</body>
+</html>

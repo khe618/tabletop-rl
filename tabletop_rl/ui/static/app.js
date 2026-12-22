@@ -9,12 +9,14 @@
 // list (left) and the details drawer (right: events, bot thinking, final
 // score) collapse so the board can take the whole window.
 //
-// Play mode (play.js) shares the bar, board and drawer: "#play" is the
-// new-game form, "#play=<id>" a hot-seat game in progress, "#room=<id>" an
+// Play mode (play.js) shares the bar, board and drawer: "#play" (or no
+// hash) is the new-game form, "#new=<game>" deals a game with the usual seats
+// at once, "#friends=<game>" the online-room form, "#play=<id>" a hot-seat game in progress, "#room=<id>" an
 // online room (room.js), "#log=<path>" a replay.
 
 import { $, esc, finalTableHtml, loadGame, myLogs } from "./common.js";
-import { initPlay, isPlaying, leave as leavePlay, resumeGame, showSetup } from "./play.js";
+import { legendHtml, Outlook, outlookOf, seatName, signed, swings } from "./outlook.js";
+import { initPlay, isPlaying, leave as leavePlay, quickStart, resumeGame, showFriends, showSetup } from "./play.js";
 import { initRoom, inRoom, leaveRoom, openRoom } from "./room.js";
 
 const ui = {
@@ -26,8 +28,8 @@ const ui = {
   playing: false,    // autoplay on (it may be waiting for the renderer: see schedule())
   playGen: 0,
   showAllMoves: false,
-  sidebarAuto: false,  // the log list was opened for lack of a log: fold it on first pick
   wasAtEnd: false,
+  outlook: null,     // graph of the bots' estimates, when the log has them
 };
 
 // ------------------------------------------------------------------ logs list
@@ -122,11 +124,34 @@ async function openLog(path, step = 0) {
     .map((v, i) => (v.marker ? `<button data-step="${i}" style="left:${(i / last) * 100}%"
       title="Jump to ${esc(v.marker)}">${esc(v.marker)}</button>` : ""))
     .join("");
-  if (ui.sidebarAuto) setSidebar(false);
   renderFinal();
+  drawOutlook();
   renderList();
+  setDrawer(drawerDefault(!!ui.outlook));
   go(Math.min(Math.max(step, 0), data.views.length - 1));
 }
+
+// The bots' estimates over the whole game, and where they moved most.
+function drawOutlook() {
+  ui.outlook?.close();
+  ui.outlook = null;
+  const names = (ui.data.meta?.players || []).map(seatName);
+  const values = outlookOf(ui.data.annotations, names.length, ui.data.views.length);
+  const any = values.some((l) => l.some((v) => v != null));
+  $("outlook-section").hidden = !any;
+  if (!any) return;
+  $("outlook-names").innerHTML = legendHtml(names);
+  ui.outlook = new Outlook($("outlook"), {
+    values, at: 0, ghost: true, legend: $("outlook-names"), label: "Each bot's estimate of its result, over the game",
+    onSeek: (step) => { stopPlay(); go(step); },
+  });
+  $("swings").innerHTML = swings(values).map((s) => `<li><button data-step="${s.at}" style="--c:var(--seat-${(s.seat % 6) + 1})">
+    <span><i></i>${esc(names[s.seat])}, ${esc(String(ui.data.views[s.at].title || `step ${s.at}`).split(" · ").slice(0, 2).join(", "))}</span><b>${signed(s.by)}</b></button></li>`).join("");
+}
+$("swings").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b) { stopPlay(); go(Number(b.dataset.step)); }
+});
 
 function go(step) {
   if (!ui.data) return;
@@ -152,6 +177,7 @@ function go(step) {
   $("events").innerHTML = ev.length ? ev.map((e) => `<li>${esc(e)}</li>`).join("")
     : `<li class="muted">Nothing yet.</li>`;
   renderAnnotations();
+  ui.outlook?.go(ui.step);
   const atEnd = ui.step === n - 1;
   document.querySelector(".final-wrap")?.classList.toggle("at-end", atEnd);
   if (atEnd && !ui.wasAtEnd) $("final-section").open = true;
@@ -176,10 +202,10 @@ function renderAnnotations() {
       const left = v < 0 ? 50 + v * 50 : 50;
       const width = Math.abs(v) * 50;
       const col = v >= 0 ? "var(--good)" : "var(--bad)";
-      value = `<span class="ann-value">value ${r.value >= 0 ? "+" : ""}${r.value.toFixed(2)}
+      value = `<span class="ann-value">chances ${signed(r.value)}
         <span class="vbar"><span style="left:${left}%;width:${width}%;background:${col}"></span></span></span>`;
     }
-    html += `<div class="ann-player"><div class="ann-head"><span>${esc(r.player)}</span>${value}</div>`;
+    html += `<div class="ann-player"><div class="ann-head"><span><i style="--c:var(--seat-${(r.seat % 6) + 1})"></i>${esc(seatName(ui.data.meta?.players?.[r.seat] || r.player))}</span>${value}</div>`;
     const moves = r.moves || [];
     for (const mv of moves.slice(0, K)) {
       html += `<div class="move${mv.chosen ? " chosen" : ""}" title="${esc(mv.label)}">
@@ -255,24 +281,33 @@ $("log-filter").addEventListener("input", renderList);
 function setSidebar(open) {
   $("sidebar").classList.toggle("hidden", !open);
   $("toggle-sidebar").setAttribute("aria-expanded", String(open));
-  ui.sidebarAuto = false;
   window.dispatchEvent(new Event("resize"));
 }
 function setDrawer(open) {
   $("drawer").hidden = !open;
   $("toggle-drawer").setAttribute("aria-expanded", String(open));
   $("toggle-drawer").querySelector(".drawer-arrow").textContent = open ? "◂" : "▸";
-  // on a phone the drawer is a full-screen overlay: don't let that decide the desktop default
-  if (window.innerWidth >= 720) try { localStorage.setItem("replay.drawer", open ? "1" : "0"); } catch { /* private mode */ }
   window.dispatchEvent(new Event("resize"));
+}
+// Open by default beside an annotated replay, where it holds the bots' view of
+// the game; elsewhere only on wide screens. Opening or closing it by hand wins.
+function drawerDefault(annotated) {
+  if (window.innerWidth < 720) return false;    // a full-screen overlay there
+  let pref = null;
+  try { pref = localStorage.getItem("replay.details"); } catch { /* private mode */ }
+  return pref ? pref === "1" : window.innerWidth >= (annotated ? 1100 : 1600);
+}
+function toggleDrawer(open) {
+  setDrawer(open);
+  if (window.innerWidth >= 720) try { localStorage.setItem("replay.details", open ? "1" : "0"); } catch { /* private mode */ }
 }
 $("toggle-sidebar").addEventListener("click", () => setSidebar($("sidebar").classList.contains("hidden")));
 // phone overlays: the close buttons, and picking a log closes the log list
 for (const b of document.querySelectorAll(".overlay-close")) {
-  b.addEventListener("click", () => (b.dataset.close === "drawer" ? setDrawer(false) : setSidebar(false)));
+  b.addEventListener("click", () => (b.dataset.close === "drawer" ? toggleDrawer(false) : setSidebar(false)));
 }
 const phone = () => window.innerWidth < 720;
-$("toggle-drawer").addEventListener("click", () => setDrawer($("drawer").hidden));
+$("toggle-drawer").addEventListener("click", () => toggleDrawer($("drawer").hidden));
 $("btn-first").addEventListener("click", () => { stopPlay(); go(0); });
 $("btn-prev").addEventListener("click", () => { stopPlay(); go(ui.step - 1); });
 $("btn-next").addEventListener("click", () => { stopPlay(); go(ui.step + 1); });
@@ -300,7 +335,7 @@ document.addEventListener("keydown", (e) => {
     if (e.key !== " ") stopPlay();
     keys[e.key]();
   } else if (e.key === "d" || e.key === "D") {
-    setDrawer($("drawer").hidden);
+    toggleDrawer($("drawer").hidden);
   } else if (e.key === "l" || e.key === "L") {
     setSidebar($("sidebar").classList.contains("hidden"));
   }
@@ -308,7 +343,8 @@ document.addEventListener("keydown", (e) => {
 
 function fromHash() {
   const h = new URLSearchParams(location.hash.slice(1));
-  return { log: h.get("log"), step: Number(h.get("step") || 0), play: h.has("play"), game: h.get("play"), room: h.get("room") };
+  return { log: h.get("log"), step: Number(h.get("step") || 0), play: h.has("play"), game: h.get("play"), room: h.get("room"),
+    quick: h.get("new"), auto: h.has("auto"), friends: h.has("friends") ? h.get("friends") : null };
 }
 
 // ------------------------------------------------------------------ play mode
@@ -317,8 +353,9 @@ function enterPlay() {
   ui.data = null;
   $("controls").hidden = true;
   $("timeline").hidden = true;
-  if (ui.sidebarAuto || window.innerWidth < 1400) setSidebar(false);
-  if (window.innerWidth < 720 && !$("drawer").hidden) setDrawer(false);
+  if (window.innerWidth < 1400) setSidebar(false);
+  $("outlook-section").hidden = true;
+  setDrawer(drawerDefault(false));
   renderList();
 }
 initPlay({ enterPlay, refreshLogs: loadList });
@@ -334,24 +371,18 @@ function route(h) {
     return openRoom(h.room);
   }
   leaveRoom();
-  if (h.play) return h.game ? resumeGame(h.game) : showSetup();
-  if (!h.log) return null;
+  if (h.quick) return quickStart(h.quick);
+  if (h.friends !== null) return showFriends(h.friends);
+  if (!h.log) return h.game ? resumeGame(h.game) : showSetup();
   if (ui.data && ui.data.path === h.log) return go(h.step);
-  return openLog(h.log, h.step);
+  return openLog(h.log, h.step).then(() => { if (h.auto) startPlay(); });
 }
 
 // Follow hand-edited or pasted deep links. Our own replaceState calls don't fire hashchange.
 window.addEventListener("hashchange", () => route(fromHash()));
 
-let drawerPref = null;
-try { drawerPref = localStorage.getItem("replay.drawer"); } catch { /* private mode */ }
-setDrawer(window.innerWidth < 720 ? false : drawerPref === null ? window.innerWidth >= 1600 : drawerPref === "1");
+setDrawer(drawerDefault(false));
 
 await Promise.all([loadList(), loadRules()]);
-const initial = fromHash();
-// the log list starts open only when there is nothing to watch yet; picking a
-// log then folds it away so the board gets the room
-const nothing = !initial.log && !initial.play && !initial.room;
-setSidebar(nothing && window.innerWidth >= 720);
-ui.sidebarAuto = nothing;
-route(initial);
+setSidebar(false);
+route(fromHash());
