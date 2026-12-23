@@ -42,6 +42,7 @@ async function main() {
 
     <section class="sec" id="f-strategy" hidden>
       <figure class="fig"><h3 id="s-title"></h3><p class="note" id="s-note"></p><div id="strategy"></div></figure>
+      ${a.article ? `<p style="margin-top:20px"><a class="s-link" href="${esc(a.article.href)}">${esc(a.article.title)}</a></p>` : ""}
     </section>
 
     <section class="sec">
@@ -52,7 +53,7 @@ async function main() {
     <section class="sec">
       <h2>How the bot learned</h2>
       <p>It began knowing only the rules, and learned by playing, mostly against itself. Before it picks a card, it plays its likeliest choices out to the end a few times, guessing the cards it can’t see.</p>
-      <p><a class="s-link" href="/how-it-learns">How the bots learn</a></p>
+      <p><a class="s-link" href="/blog/introducing-tabletop-rl">How the training works</a></p>
     </section>`;
   if (a.strategy) {
     try {

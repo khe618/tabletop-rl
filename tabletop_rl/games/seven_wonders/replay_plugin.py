@@ -268,6 +268,7 @@ class SevenWondersPlugin:
         # both from scripts/site_stats.py
         "training": "/static/games/seven_wonders_training.json",
         "strategy": "/static/games/seven_wonders_strategy.json",
+        "article": {"href": "/blog/seven-wonders-three-players", "title": "What a self-taught bot says about three-player 7 Wonders"},
         "tagline": "Draft cards over three ages to build a city and one of the seven wonders.",
         "players": "3 players",
         "length": "18 picks over three ages",

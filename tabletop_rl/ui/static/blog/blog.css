@@ -1,0 +1,154 @@
+/* Blog posts: one column of text, with figures that use the full width of it.
+   Every class starts with b- (a game's stylesheet is global, see site.css). */
+
+.b-post, .b-index { max-width: 940px; margin: 0 auto; }
+.b-post > p, .b-post > ul, .b-post > h2, .b-post > ol { max-width: 680px; }
+.b-post { font-size: 18px; line-height: 1.62; }
+.b-post h1 { max-width: 21ch; margin: 56px 0 20px; }
+.b-post .stand { margin-bottom: 12px; }
+.b-post h2 { margin: 72px 0 16px; font-size: 31px; }
+.b-post > ul { margin: 0 0 14px; padding-left: 1.1em; }
+.b-post > ul li { margin-bottom: 8px; }
+.b-date { color: var(--ink-3); font-size: 15px; margin-bottom: 36px; }
+.b-post .fig { margin: 32px 0 36px; font-size: 16px; line-height: 1.5; }
+.b-post .fig h3 { max-width: none; }
+.b-post .fig h3 + div { margin-top: 14px; }
+.b-post .fig p { max-width: 68ch; }
+.b-post b { font-weight: 550; }
+.b-next { margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--rule); }
+
+/* the list of posts */
+.b-index h1 { margin: 56px 0 12px; }
+.b-list { list-style: none; margin: 40px 0 0; padding: 0; }
+.b-list a { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 40px; align-items: center; padding: 34px 0; border-top: 1px solid var(--rule); text-decoration: none; }
+.b-list a:hover { color: inherit; }
+.b-list a:hover h2 { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; }
+.b-list h2 { font-size: 28px; margin-bottom: 10px; }
+.b-list p { margin: 0 0 8px; color: var(--ink-2); }
+.b-list time { font-size: 15px; color: var(--ink-3); }
+.b-list svg { display: block; width: 100%; height: auto; border-radius: 14px; background: var(--card); border: 1px solid var(--rule); }
+
+/* controls */
+.b-ctl { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin: 0 0 18px; }
+.b-seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--paper-2); }
+.b-seg button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: none; font: 500 15px/1 var(--font); color: var(--ink-2); cursor: pointer; }
+.b-seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--rule); }
+.b-ctl select { min-height: 42px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--card); font: 400 15px/1 var(--font); color: var(--ink); }
+.b-ctl label { display: inline-flex; gap: 10px; align-items: center; color: var(--ink-2); font-size: 15px; }
+.b-ctl .s-act { min-height: 42px; }
+.b-ctl .s-act:disabled { opacity: .45; cursor: default; }
+.b-tipbox { position: relative; }
+.b-tipbox .hover-tip { white-space: normal; max-width: 270px; width: max-content; }
+
+/* bars: one row each, from a shared zero line */
+.b-bars { display: grid; gap: 3px; }
+.b-bar { display: grid; grid-template-columns: var(--name, 172px) minmax(0, 1fr) 50px; gap: 12px; align-items: center; min-height: 25px; font-size: 15px; border-radius: 6px; }
+.b-bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-bar b { font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+.b-track { position: relative; height: 15px; }
+.b-track::before { content: ""; position: absolute; left: var(--zero); top: -6px; bottom: -6px; width: 1px; background: #8a9c93; }
+.b-track i { position: absolute; top: 0; bottom: 0; left: var(--l); width: var(--w); min-width: 1px; border-radius: 0 4px 4px 0; background: var(--c, var(--seat-1)); }
+.b-track i.neg { border-radius: 4px 0 0 4px; }
+.b-track u { position: absolute; top: 7px; height: 1px; left: var(--l); width: var(--w); background: var(--ink); opacity: .55; }
+.b-dot { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 8px; background: var(--c); vertical-align: -1px; }
+.b-pair { margin-top: 12px; }
+.b-pair:first-child { margin-top: 0; }
+
+#gains { --name: 224px; --name-s: 190px; }
+#hide { --name: 268px; --name-s: 170px; }
+#blind, #red, #stage, #deny { --name: 190px; --name-s: 150px; }
+
+/* columns */
+.b-two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 40px; }
+.b-two h4, .b-h4 { margin: 0 0 10px; font-size: 16px; font-weight: 550; }
+.b-cols { display: flex; align-items: flex-end; gap: 6px; height: 220px; padding-top: 24px; background: linear-gradient(#8a9c93, #8a9c93) 0 calc(100% - var(--even) - 24px) / 100% 1px no-repeat; }
+.b-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
+.b-col i { display: block; height: var(--h); border-radius: 4px 4px 0 0; background: var(--c, var(--seat-1)); }
+.b-col b { align-self: center; padding: 0 3px; line-height: 20px; font-weight: 500; background: var(--card); }
+.b-col span { height: 24px; line-height: 28px; color: var(--ink-3); font-size: 13px; white-space: nowrap; }
+.b-share { display: flex; gap: 2px; height: 40px; margin: 4px 0 8px; }
+.b-share i { display: flex; align-items: center; padding-left: 12px; font: 500 15px/1 var(--font); color: #fff; overflow: hidden; white-space: nowrap; flex: var(--n) 1 0; min-width: 4px; }
+.b-share i:first-child { border-radius: 6px 0 0 6px; } .b-share i:last-child { border-radius: 0 6px 6px 0; }
+
+.b-scroll { overflow-x: auto; }
+
+/* two dots on a line */
+.b-key { display: flex; gap: 22px; margin-bottom: 12px; font-size: 15px; color: var(--ink-2); }
+.b-key i, .b-line i { display: inline-block; width: 13px; height: 13px; border-radius: 50%; }
+.b-key i { margin-right: 7px; vertical-align: -1px; }
+.b-dots { display: grid; gap: 4px; font-size: 15px; }
+.b-dots > div { display: grid; grid-template-columns: 130px minmax(0, 1fr) 92px; gap: 14px; align-items: center; min-height: 32px; border-radius: 6px; }
+.b-dots b { font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+.b-line { position: relative; height: 32px; background: linear-gradient(#8a9c93, #8a9c93) var(--even) 0 / 1px 100% no-repeat; }
+.b-line i { position: absolute; top: 9px; margin-left: -7px; box-shadow: 0 0 0 2px var(--card); }
+.b-line u { position: absolute; top: 15px; height: 2px; background: var(--rule); }
+
+/* quiz */
+.b-hand { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 10px; margin: 14px 0; }
+.b-card { display: flex; flex-direction: column; min-height: 150px; padding: 0; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; background: var(--card); font: 400 14px/1.35 var(--font); color: var(--ink); text-align: left; cursor: pointer; }
+.b-card::before { content: ""; height: 30px; background: var(--c); }
+.b-card > span { padding: 9px 10px 0; }
+.b-card > span + span { color: var(--ink-2); font-size: 13px; padding-top: 3px; }
+.b-card strong { font-weight: 550; font-size: 15px; }
+.b-card em { margin-top: auto; padding: 6px 10px 9px; font-style: normal; font-weight: 550; font-size: 19px; font-variant-numeric: tabular-nums; }
+.b-card em small { display: block; font-size: 12px; font-weight: 400; color: var(--ink-2); }
+.b-card:not(:disabled):hover { border-color: var(--ink); }
+.b-card:disabled { cursor: default; color: var(--ink); }
+.b-card.b-mine { outline: 2px solid var(--ink); outline-offset: 1px; }
+.b-card.b-best em { color: var(--seat-1); }
+.b-say { min-height: 3.4em; }
+
+/* the small counting game */
+.b-piles { display: grid; grid-template-columns: repeat(21, minmax(0, 1fr)); gap: 3px; }
+.b-piles div { text-align: center; font-variant-numeric: tabular-nums; }
+.b-piles i { display: grid; place-items: center; height: 46px; border-radius: 6px; font: 500 16px/1 var(--font); background: var(--bg); color: var(--fg); }
+.b-piles span { font-size: 13px; color: var(--ink-3); }
+.b-stones { display: flex; flex-wrap: wrap; gap: 6px; min-height: 26px; margin: 4px 0 16px; }
+.b-stones i { width: 22px; height: 22px; border-radius: 50%; background: var(--brand); }
+.b-vs { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--rule); }
+
+/* diagrams and the card map */
+.b-pass { max-width: 440px; }
+.b-push { max-width: 720px; }
+.b-svg text.b-big { font-size: 25px; font-weight: 550; }
+.b-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.b-svg text { font: 400 15px var(--font); fill: var(--ink-2); }
+.b-svg text.b-strong { font-weight: 550; fill: var(--ink); }
+.b-map { touch-action: manipulation; }
+.b-map g[data-i] { cursor: pointer; outline: none; }
+.b-map text { font-size: 12.5px; fill: var(--ink-2); paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
+.b-map .b-off { opacity: .22; }
+.b-map .b-on text { fill: var(--ink); font-weight: 550; }
+.b-map g[data-i]:focus-visible circle { stroke: var(--ink); stroke-width: 3; }
+.b-near { min-height: 3.2em; margin: 12px 0 0; }
+
+.fig .b-table { font-size: 15px; }
+.fig .b-table th, .fig .b-table td { text-align: left; padding: 10px 14px 10px 0; vertical-align: top; }
+.fig .b-table th { color: var(--ink-3); }
+.b-odds { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+
+@media (max-width: 760px) {
+  .b-post { font-size: 17px; }
+  .b-post h1 { margin-top: 32px; }
+  .b-post h2 { margin-top: 56px; font-size: 27px; }
+  .b-two, .b-list a { grid-template-columns: minmax(0, 1fr); }
+  .b-list a { gap: 18px; }
+  .b-bar { grid-template-columns: var(--name-s, 122px) minmax(0, 1fr) 42px; gap: 8px; font-size: 14px; }
+  .b-hand { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); }
+  .b-piles { grid-template-columns: repeat(11, minmax(0, 1fr)); row-gap: 8px; }
+  .b-map text { font-size: 26px; stroke-width: 6px; }
+  .b-map circle { r: 13px; }
+  .b-map circle:first-child { r: 24px; }
+  .b-card { min-height: 128px; }
+  .b-dots > div { grid-template-columns: 98px minmax(0, 1fr) 82px; gap: 10px; font-size: 14px; }
+  .b-pass text { font-size: 19px; }
+  .b-svg text.b-big { font-size: 30px; }
+  .b-push text, .b-svg.b-push text.b-strong { font-size: 25px; }
+  #hide .b-bar > span:first-child { white-space: normal; }
+  .b-ctl { gap: 10px; }
+  .fig .b-table thead { display: none; }
+  .fig .b-table tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .fig .b-table td { display: block; border: 0; padding: 2px 0; }
+  .fig .b-table td:first-child { font-weight: 550; }
+  .b-map g[data-i]:not(.b-on) text { display: none; }
+}

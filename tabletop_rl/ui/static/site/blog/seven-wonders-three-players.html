@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What a self-taught bot says about three-player 7 Wonders: tabletop-rl</title>
+  <meta name="description" content="We replayed three-player 7 Wonders deals to compare opening picks, test when to build a wonder and find out who benefits when we bury a science card.">
+  <meta property="og:title" content="What a self-taught bot says about three-player 7 Wonders">
+  <meta property="og:description" content="We replayed three-player 7 Wonders deals to compare opening picks, test when to build a wonder and find out who benefits when we bury a science card.">
+  <meta property="og:type" content="article">
+  <link rel="canonical" href="/blog/seven-wonders-three-players">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..600&family=IBM+Plex+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="/static/site.css">
+  <link rel="stylesheet" href="/static/pages.css">
+  <link rel="stylesheet" href="/static/blog/blog.css">
+</head>
+<body>
+  <header class="page mast">
+    <a class="name" href="/">tabletop-rl</a>
+    <nav aria-label="Site">
+      <a href="/games">Games</a>
+      <a href="/watch">Watch</a>
+      <a href="/blog" aria-current="true">Blog</a>
+      <a href="/developers">Developers</a>
+    </nav>
+    <a class="s-act main small" href="/play#play">Play</a>
+  </header>
+
+  <main class="page">
+    <article class="b-post">
+      <h1>What a self-taught bot says about three-player 7 Wonders</h1>
+      <p class="stand">We used a bot to settle some arguments about 7 Wonders, then looked inside its network to see how it keeps track of its neighbours.</p>
+      <p class="b-date"><time datetime="2026-12-23">23 December 2026</time></p>
+
+      <p>When you bury a green card to keep it from the player collecting science, how much do you gain, and how much does the third player gain for doing nothing? Does it matter which side Babylon sits on? At the table you can't find out, because you only play each deal once. We trained a bot on three-player 7 Wonders by having it play copies of itself. With the bot in all three seats, we can go back to any decision, change it, and see how often each player wins.</p>
+      <p>Here are five opening hands. For each card we could build, we dealt the unseen cards 4,000 ways and let the bot finish the games. The percentages show how often our seat came first, splitting ties.</p>
+
+      <figure class="fig">
+        <h3>What would you build first?</h3>
+        <div id="quiz"></div>
+      </figure>
+
+      <h2>Scriptorium or Timber Yard?</h2>
+      <p>On the last hand the bot favoured Scriptorium over Timber Yard. We won just 9.9% of the games with Scriptorium and 23% with Timber Yard. For each comparison we kept the entire deal fixed, right down to the guilds in Age III. After the opening pick each bot played its preferred move.</p>
+
+      <figure class="fig">
+        <svg class="b-svg" viewBox="0 0 860 190" role="img" aria-label="The same deal is played twice. In one copy a player builds Timber Yard, in the other Baths. Everything else is played by the bot, and the results are compared.">
+          <g fill="none" stroke="#8a9c93" stroke-width="2"><path d="M178 95 C230 95 230 45 282 45"/><path d="M178 95 C230 95 230 145 282 145"/><path d="M462 45 H560"/><path d="M462 145 H560"/><path d="M690 45 C730 45 730 95 756 95"/><path d="M690 145 C730 145 730 95 756 95"/></g>
+          <rect x="8" y="62" width="170" height="66" rx="10" fill="#e8edea"/><text class="b-strong" x="93" y="91" text-anchor="middle">The same deal</text><text x="93" y="111" text-anchor="middle">all 63 cards</text>
+          <rect x="282" y="15" width="180" height="60" rx="10" fill="#fff" stroke="#d3dcd6"/><rect x="282" y="15" width="12" height="60" rx="4" fill="#8a5a2b"/><text class="b-strong" x="308" y="50">Build Timber Yard</text>
+          <rect x="282" y="115" width="180" height="60" rx="10" fill="#fff" stroke="#d3dcd6"/><rect x="282" y="115" width="12" height="60" rx="4" fill="#3279bd"/><text class="b-strong" x="308" y="150">Build Baths</text>
+          <text x="625" y="41" text-anchor="middle">the bot plays</text><text x="625" y="59" text-anchor="middle">the rest</text>
+          <text x="625" y="141" text-anchor="middle">the bot plays</text><text x="625" y="159" text-anchor="middle">the rest</text>
+          <text class="b-strong" x="764" y="91">Who won</text><text x="764" y="111">more often?</text>
+        </svg>
+      </figure>
+
+      <p>We give changes in win rate in percentage points. A rise from 33% to 38% is five points. For the tests where we changed one player's rules or information, we used the same 18,000 deals.</p>
+
+      <h2>Babylon on the left or the right?</h2>
+      <p>Across 60,000 games our seat won 37.9% of the time with Babylon on our right and 26% with Babylon on our left.</p>
+
+      <figure class="fig">
+        <h3>Win rate by neighbour and side</h3>
+        <p class="note">We averaged across our own wonders. The line marks an even share of wins.</p>
+        <div id="beside"></div>
+      </figure>
+
+      <p>In Ages I and III we pass to the left. With Babylon on that side we might spend more picks keeping science out of its hands. We haven't isolated the reason for the gap. We grouped games by seating order here, without swapping the neighbours on each deal.</p>
+
+      <h2>When to build the first stage</h2>
+      <p>We made one bot build a stage as soon as it could afford one. Its win rate fell by 10.9 percentage points. Making it wait until at least Age II cost 1.2 points. Holding it back until Age III cost 17.2.</p>
+
+      <figure class="fig">
+        <h3>Three restrictions on building a wonder</h3>
+        <p class="note">Change in win chance, compared with letting the bot decide.</p>
+        <div id="stage"></div>
+      </figure>
+
+      <p>If we build a stage the moment we can afford it, we may have to pass a resource we'd have liked to keep. We haven't measured how much of the loss that explains.</p>
+
+      <h2>Starting with an extra card</h2>
+      <p>Suppose we start with Timber Yard already built. How many extra victory points would we need instead to win just as often?</p>
+
+      <figure class="fig">
+        <h3>Starting bonuses in victory points</h3>
+        <div id="gifts"></div>
+        <figcaption>We tried bonuses of 1, 3 and 6 victory points and estimated the values in between. The extra card costs us neither a turn nor its usual price.</figcaption>
+      </figure>
+
+      <p>Timber Yard came out at 5.7 victory points. Guard Tower's single shield did about as well as Altar. Even one extra coin at the start was worth about 0.8 victory points, though it takes three coins to score a point at the end.</p>
+
+      <h2>Spending the first pick</h2>
+      <p>Once we have to spend a turn, the choice between Timber Yard and Clay Pit looks different. They were nearly level as free cards. Across 72,000 Age I deals we put Timber Yard 4.5 percentage points ahead of Clay Pit and 13 ahead of Lumber Yard.</p>
+      <figure class="fig">
+        <h3>First picks in each Age</h3>
+        <p class="note">We compared cards we could build from the same hand, then set the average rating across the different cards to zero. Ratings are in percentage points of win rate. The lines show the uncertainty in each estimate (95% confidence intervals).</p>
+        <div id="open"></div>
+      </figure>
+      <p>Press sits close to the average overall. Select the night side of Babylon and it's 10.8 points above average. On the night side of Halikarnassos the figure is 12.1.</p>
+
+      <h2>When does the bot miss red cards most?</h2>
+      <p>Age III battles pay the most, but the bot lost least when we stopped it building red cards in Age III. It lost 5.2 percentage points, compared with 9.4 in Age II.</p>
+
+      <figure class="fig">
+        <h3>Cost of restricting red cards for one Age</h3>
+        <div id="red"></div>
+      </figure>
+
+      <p>Shields built in Age II count in both rounds of fighting. When we extended the restriction to all three Ages, going without red cost almost exactly as much as going without brown (16.3 and 16.4 percentage points). We allowed exceptions when the bot had no other legal move.</p>
+
+      <h2>Where the green cards end up</h2>
+      <p>We counted the green cards in each finished city. The player with the most averaged seven. Between them the other two averaged half a card.</p>
+
+      <figure class="fig">
+        <h3>Science cards per player at the end of a game</h3>
+        <div id="split"></div>
+      </figure>
+
+      <p>In 80% of games exactly one player built at least six greens. When we took just the greens built in each game and randomly assigned each to one of the three players, that happened 9% of the time.</p>
+
+      <figure class="fig">
+        <h3>Win rate by number of science cards built</h3>
+        <p class="note">The line marks 33%, an even share.</p>
+        <div id="science"></div>
+        <figcaption>Players who finished with one to five greens won less often than those with none. Some may have wanted more and never got them. These 60,000 games can't tell us when to abandon science.</figcaption>
+      </figure>
+
+
+      <h2>Who gains when we bury green?</h2>
+      <p>We found 2,066 hands where we were about to build a stage, had at most one science symbol ourselves and were passing to a player with at least four. We could bury a green card or something else. We replayed the turn once for each possible burial.</p>
+
+      <figure class="fig">
+        <h3>Same stage, different card underneath</h3>
+        <p class="note">Average change in win rate when we buried green instead of another colour.</p>
+        <div id="deny"></div>
+      </figure>
+
+      <p>The player receiving the hand lost 13.8 percentage points. We gained 6.1 and the third player gained 7.7. Given the margins of error, we wouldn't put much weight on which of us gained more. We'd already decided to build the stage, so this tells us little about giving up a good build just to bury green.</p>
+
+      <h2>What if our neighbours couldn't see our science?</h2>
+      <p>We changed the city our neighbours saw while leaving the cards we built and the scoring rules alone.</p>
+
+      <figure class="fig">
+        <h3>Hiding cards and adding imaginary ones</h3>
+        <p class="note">Change in our win rate when both opponents see the altered city.</p>
+        <div id="hide"></div>
+      </figure>
+
+      <p>Hiding our science raised our win rate by nine percentage points. Hiding our shields gained us 8.1. Showing three extra green cards from Age II onwards cost us 2.4. Delaying a build in a real game would also change what we pass and what we can build next.</p>
+
+      <h2>What does the bot need to remember?</h2>
+      <p>We gave one bot information from another game at the same stage of play. For instance, it might see the real cities but remember the wrong cards going past.</p>
+
+      <figure class="fig">
+        <h3>Cost of mixing up one part of the position</h3>
+        <p class="note">Change in the affected player's win rate.</p>
+        <div id="blind"></div>
+      </figure>
+
+      <p>Mixing up the record of past hands and discards cost 3.4 percentage points. We saw little change when we mixed up the opponents' scores or coin counts. The bot could still see much of what went into those scores.</p>
+
+      <h2>Does it know who gets the hand next?</h2>
+      <p>We tell the bot the Age and what each neighbour has built. We don't tell it which way hands pass. We took positions where the bot had little science and a choice of green and other cards, then showed it one neighbour with either four greens or none.</p>
+
+      <figure class="fig">
+        <h3>Which neighbour affects the choice?</h3>
+        <p class="note">If the bot buries or sells a card, how likely is it to choose green? Switch Ages to change the direction of play.</p>
+        <div id="pass"></div>
+      </figure>
+
+      <p>In Age II, showing four greens on the right raised that chance from 37% to 70%. On the left it rose from 47% to 50%. In Age III the larger shift came on the left. In both Ages the bot reacted more strongly to the player about to receive the hand.</p>
+      <p>We wondered whether the bot kept track of the next player in the same way across Ages. Its neural network passes 512 numbers from one step of the calculation to the next. We measured how those numbers changed on average when we showed it the four greens. The changes looked more alike across Ages for the same side of the table than for the same place in the passing order.</p>
+      <p>We took the average change for science on the right in Age III and added it partway through the calculation in fresh Age II positions. We left the cities alone. The chance of choosing green to bury or sell rose by 22.7 percentage points. Using the change for the left gave a rise of 4.3.</p>
+
+      <figure class="fig">
+        <h3>Changing the calculation in Age II</h3>
+        <p class="note">Each grey dot shows the effect of a random change to the numbers inside the network.</p>
+        <div id="push"></div>
+      </figure>
+
+      <p>None of the 200 random changes had as large an effect as the one for the right. The bot seems to use the same information about its right-hand neighbour differently as the Age changes. We can't rule out a separate way of keeping track of who gets the hand next.</p>
+
+      <h2>Which cards look alike to the network?</h2>
+      <p>When the bot considers building a card, it gives each of those 512 numbers a weight. The weight determines how much that number counts towards the card's rating. We compared the lists of weights for different cards and coloured the map by card type.</p>
+
+      <figure class="fig">
+        <h3>Similarities in how the bot rates builds</h3>
+        <p class="note">Hover or tap to see the three closest matches.</p>
+        <div id="map"></div>
+        <figcaption>Fitting the map on a page distorts distances. The lines show the closest matches using all 512 weights.</figcaption>
+      </figure>
+
+      <p>For 72% of cards the closest match was the same colour. Two different cards picked at random across all Ages match colours 14% of the time. Scientists Guild comes closest to School. They both contribute to science, though similar weights alone can't tell us why the bot would pick either card.</p>
+
+      <h2>Would we play the same way?</h2>
+      <p>These results describe one bot playing the second edition against itself. We haven't tested it against strong human players. Even against copies of itself it had no practice adapting to our restrictions.</p>
+      <p>We'd take Timber Yard in that last quiz hand. We still don't know how often the bot makes mistakes of that size. The version you can play here tries several moves before choosing, so it may play the hand differently.</p>
+      <p>The experiments are in the <a href="https://github.com/khe618/tabletop-rl/tree/main/scripts" rel="noopener">repository</a>, in the scripts that start with <code>wonders_</code>. They run on a home computer with a graphics card.</p>
+      <p class="b-next"><a class="s-link" href="/play#new=seven_wonders">Play 7 Wonders against the bot</a><br><a class="s-link" href="/blog/introducing-tabletop-rl">Introducing tabletop-rl</a></p>
+    </article>
+  </main>
+
+  <footer class="foot">
+    <div class="page">
+      <div>
+        <p>tabletop-rl is a personal research project, open source under the MIT licence.</p>
+        <p>7 Wonders is a game by Antoine Bauza, published by Repos Production. This is an unofficial fan project; card names and rules belong to their owners. <a href="https://rprod.com/en/games/7-wonders" rel="noopener">Official rules</a></p>
+      </div>
+      <nav aria-label="More">
+        <a href="https://github.com/khe618/tabletop-rl" rel="noopener">GitHub</a>
+        <a href="/docs">API reference</a>
+        <a href="https://github.com/khe618/tabletop-rl/blob/main/docs/adding-a-game.md" rel="noopener">Add a game</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/llms.txt">llms.txt</a>
+      </nav>
+    </div>
+  </footer>
+  <script type="module" src="/static/blog/seven-wonders.js"></script>
+  <script type="module" src="/static/account.js"></script>
+</body>
+</html>

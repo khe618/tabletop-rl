@@ -66,9 +66,9 @@ def test_developers_llms_and_sitemap(client):
     assert llms.status_code == 200 and llms.headers["content-type"].startswith("text/")
     assert "/api/play/new" in llms.text and "https://testserver/developers" in llms.text
     assert "[7 Wonders (2nd ed.)](https://testserver/games/seven_wonders)" in llms.text
-    assert "{base}" not in llms.text and "{games}" not in llms.text
+    assert "{base}" not in llms.text and "{games}" not in llms.text and "{posts}" not in llms.text
     site = client.get("/sitemap.xml").text
-    for path in ("/", "/games", "/watch", "/how-it-learns", "/developers", "/games/seven_wonders", "/rules/seven_wonders"):
+    for path in ("/", "/games", "/watch", "/blog", "/blog/introducing-tabletop-rl", "/developers", "/games/seven_wonders", "/rules/seven_wonders"):
         assert f"<loc>http://testserver{path}</loc>" in site
     assert "Sitemap: http://testserver/sitemap.xml" in client.get("/robots.txt").text
 
@@ -95,11 +95,11 @@ def test_documented_example_plays_a_full_game(client):
 
 def test_pages_link_to_each_other_not_to_sections(client):
     """The header leads to real pages, the same ones everywhere, and to play."""
-    for page in ("/", "/games", "/watch", "/how-it-learns", "/developers", "/games/seven_wonders"):
+    for page in ("/", "/games", "/watch", "/blog", "/blog/introducing-tabletop-rl", "/developers", "/games/seven_wonders"):
         r = client.get(page)
         assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
         header = r.text.split("<header", 1)[1].split("</header>", 1)[0]
-        assert re.findall(r'href="([^"]+)"', header) == ["/", "/games", "/watch", "/how-it-learns", "/developers", "/play#play"]
+        assert re.findall(r'href="([^"]+)"', header) == ["/", "/games", "/watch", "/blog", "/developers", "/play#play"]
 
 
 def test_game_page_assets_exist(client):
@@ -128,3 +128,35 @@ def test_home_example_review(client):
     log = client.get(f"/api/logs/{g['about']['review']}").json()
     (p,) = log["review"]["players"]
     assert len(p["apart"]) >= 3 and "Scripted" in p["name"]     # never passed off as a person
+
+
+def test_blog(client):
+    """Every post is served, listed under its own title and complete; the old page leads to the blog."""
+    blog = ROOT / "tabletop_rl" / "ui" / "static" / "site" / "blog"
+    index = client.get("/blog").text
+    posts = [f.stem for f in blog.glob("*.html") if f.stem != "index"]
+    assert len(posts) >= 2 and sorted(re.findall(r'href="/blog/([^"]+)"', index)) == sorted(posts)
+    for slug in posts:
+        r = client.get(f"/blog/{slug}")
+        assert r.status_code == 200 and f'<link rel="canonical" href="/blog/{slug}">' in r.text
+        title = re.search(r"<h1[^>]*>(.*?)</h1>", r.text, re.S)[1]
+        assert title in index and "<time datetime=" in r.text and 'name="description"' in r.text
+        for src in re.findall(r'(?:src|href)="(/static/[^"]+)"', r.text):
+            assert client.get(src).status_code == 200, src
+    assert client.get("/blog/nope").status_code == 404 and client.get("/blog/index").status_code == 404
+    old = client.get("/how-it-learns", follow_redirects=False)
+    assert old.status_code == 301 and old.headers["location"] == "/blog/introducing-tabletop-rl"
+
+
+def test_article_numbers(client):
+    """The 7 Wonders article's data has everything its figures draw."""
+    d = client.get("/static/blog/seven-wonders.json").json()
+    assert len(d["boards"]) == len(d["board_won"]) == len(d["open_by_board"]) == 14
+    assert abs(sum(w for w, _ in d["board_won"]) / 14 - 100 / 3) < 1
+    assert [len(d["open"][a]["cards"]) for a in "123"] == [21, 21, 26]
+    assert len(d["beside"]) == len(d["wonders"]) == 7 and len(d["push"]["random"]) == 200 and len(d["gifts"]) == 20
+    # the signal taken from the right-hand neighbour is the one that moves the bot in Age II
+    assert d["push"]["right"] > 2 * max(map(abs, d["push"]["random"])) > d["push"]["left"] > 0
+    names = {c["name"] for c in d["map"]["cards"]}
+    assert all(c["name"] in names for q in d["quiz"] for c in q["cards"])
+    assert all(max(c["won"][0] for c in q["cards"]) > 0 and abs(sum(c["odds"] for c in q["cards"]) - 1) < .02 for q in d["quiz"])

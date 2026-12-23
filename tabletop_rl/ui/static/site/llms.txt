@@ -18,6 +18,10 @@ The site is a small HTTP API with a browser front end. An agent plays exactly th
 - Bots available for a game: `GET {base}/api/play/bots?game=seven_wonders`.
 - Limits: games and online rooms live in server memory, there are per-address caps, and the free server sleeps after about 15 idle minutes (the first request then takes several seconds).
 
+## Blog
+
+{posts}
+
 ## Training and adding games
 
 - [Source code](https://github.com/khe618/tabletop-rl) (MIT licence): the game-agnostic PPO self-play trainer, the 7 Wonders engine, and the web app.

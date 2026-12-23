@@ -1,4 +1,4 @@
-/* Inner pages: games, a game's hub, how it learns, developers. A wide column
+/* Inner pages: games, a game's hub, developers. A wide column
    and a narrower one beside it for notes, contents or figures. */
 
 .grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; column-gap: 72px; }
@@ -38,31 +38,10 @@
 .g-links { display: flex; flex-wrap: wrap; gap: 6px 24px; }
 .g-pic img { display: block; width: 100%; height: auto; border-radius: 14px; }
 
-/* ---------------------------------------------------------------- how it learns */
-.l-row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 28px 72px; align-items: start; padding: 88px 0 0; }
-.l-row h2 { margin-bottom: 18px; }
-.l-row p { color: var(--ink-2); }
-.l-row p b { color: var(--ink); font-weight: 550; }
-.odds { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
-.odds li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
-.odds .bar { grid-column: 1 / -1; height: 10px; border-radius: 4px; background: var(--paper-2); }
-.odds .bar i { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: #9db3a8; }
-.odds .picked { font-weight: 550; }
-.odds .picked .bar i { background: var(--brand); }
-.odds .pct { font-variant-numeric: tabular-nums; }
-.mixbar { display: flex; gap: 2px; height: 14px; margin-bottom: 14px; }
-.mixbar i { background: var(--c); flex: var(--n) 1 0; }
-.mixbar i:first-child { border-radius: 4px 0 0 4px; } .mixbar i:last-child { border-radius: 0 4px 4px 0; }
-.mix { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.mix li { display: grid; grid-template-columns: 12px 3em minmax(0, 1fr); gap: 10px; align-items: baseline; }
-.mix li::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
-.mix b { font-weight: 550; font-variant-numeric: tabular-nums; }
-
 @media (max-width: 960px) {
   .grid { grid-template-columns: minmax(0, 1fr); row-gap: 18px; }
   .head { padding-top: 32px; }
-  .g-item, .l-row, .reps a { grid-template-columns: minmax(0, 1fr); }
-  .l-row { padding-top: 64px; }
+  .g-item, .reps a { grid-template-columns: minmax(0, 1fr); }
   .sec { padding-top: 64px; }
 }
 @media (max-width: 760px) {
