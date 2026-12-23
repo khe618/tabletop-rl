@@ -42,6 +42,15 @@ KEEP = 64
 MAX_LIVE = 200          # games being played
 
 
+
+def fingerprint(raw: dict) -> str:
+    """Of the game itself, so that a result is never shown for another game
+    saved under the same name. Not of the names in it: those can change."""
+    game = {k: raw.get(k) for k in ("seed", "initial", "actions", "annotations", "review")}
+    game = json.loads(json.dumps(game))         # the same whether or not it has been through a file
+    return hashlib.sha256(json.dumps(game, sort_keys=True).encode()).hexdigest()[:16]
+
+
 class Analyses:
     def __init__(self, root: Path, play, saved: SavedGames | None = None):
         self.root, self.play, self.saved = Path(root) / FOLDER, play, saved
@@ -51,6 +60,7 @@ class Analyses:
         self._parts: OrderedDict[str, dict] = OrderedDict()                 # session -> block so far
         self._now: tuple[str, float, dict | None] | None = None             # the one being worked on
         self._done: OrderedDict[str, dict | None] = OrderedDict()           # None: it failed
+        # (queue, now and done go by path and fingerprint: ``_key``)
         self._thread: threading.Thread | None = None
         self._closing = False
 
@@ -60,21 +70,26 @@ class Analyses:
         Starts the work if nobody has yet; ``block`` may be partial or None."""
         if isinstance(raw.get("analysis"), dict):
             return {"state": "done", "progress": 1.0, "block": raw["analysis"]}
+        key = self._key(rel, raw)
         with self._cv:
-            hit = self._known(rel)
+            hit = self._known(key)
         if hit is None:
-            block = self._stored(rel)
+            block = self._stored(rel, fingerprint(raw))
             with self._cv:
                 if block is not None:
-                    self._keep(rel, block)
-                hit = self._known(rel)
+                    self._keep(key, block)
+                hit = self._known(key)
                 if hit is None:
                     if self._factory(game) is None or len(self._queue) >= MAX_QUEUE or self._closing:
                         return {"state": "off", "progress": 0.0, "block": None}
-                    self._queue[rel] = (game, raw, None)
+                    self._queue[key] = (game, raw, None)
                     self._wake()
-                    hit = self._known(rel)
+                    hit = self._known(key)
         return hit
+
+    @staticmethod
+    def _key(rel: str, raw: dict) -> str:
+        return f"{fingerprint(raw)} {rel}"
 
     def _wake(self) -> None:
         if self._thread is None:
@@ -98,23 +113,23 @@ class Analyses:
         with self._cv:
             self._live.pop(sid, None)
             if not self._closing and len(self._queue) < MAX_LIVE:
-                self._queue[rel] = (game, raw, sid)
+                self._queue[self._key(rel, raw)] = (game, raw, sid)
                 self._wake()
 
-    def _known(self, rel: str) -> dict | None:
-        if rel in self._done:
-            self._done.move_to_end(rel)
-            block = self._done[rel]
+    def _known(self, key: str) -> dict | None:
+        if key in self._done:
+            self._done.move_to_end(key)
+            block = self._done[key]
             return {"state": "done" if block else "off", "progress": 1.0 if block else 0.0, "block": block}
-        if self._now is not None and self._now[0] == rel:
+        if self._now is not None and self._now[0] == key:
             return {"state": "working", "progress": round(self._now[1], 3), "block": self._now[2]}
-        if rel in self._queue:
+        if key in self._queue:
             return {"state": "working", "progress": 0.0, "block": None}
         return None
 
-    def _keep(self, rel: str, block: dict | None) -> None:
-        self._done[rel] = block
-        self._done.move_to_end(rel)
+    def _keep(self, key: str, block: dict | None) -> None:
+        self._done[key] = block
+        self._done.move_to_end(key)
         while len(self._done) > KEEP:
             self._done.popitem(last=False)
 
@@ -150,26 +165,27 @@ class Analyses:
                     return
                 if not self._queue:         # nobody is waiting: go on with a game being played
                     sid, (game, raw) = self._live.popitem(last=False)
-                    rel = None
+                    key = None
                 else:
-                    rel, (game, raw, sid) = self._queue.popitem(last=False)
-                    self._now = (rel, 0.0, None)
+                    key, (game, raw, sid) = self._queue.popitem(last=False)
+                    self._now = (key, 0.0, None)
                 known = self._parts.pop(sid, None) if sid else None
-            if rel is None:
+            if key is None:
                 if not self._go_on(sid, game, raw, known):
                     return
                 continue
             block = None
             try:
                 if self._factory(game) is not None:
-                    block = self.analyse(rel, game, raw, known)
-                    self._store(rel, block)
+                    block = self.analyse(key, game, raw, known)
+                    of, _, rel = key.partition(" ")
+                    self._store(rel, {**block, "of": of})
             except InterruptedError:
                 return
             except Exception:  # noqa: BLE001 - the replay works without it
-                log.exception("could not analyse %s", rel)
+                log.exception("could not analyse %s", key)
             with self._cv:
-                self._keep(rel, block)
+                self._keep(key, block)
                 self._now = None
 
     def _go_on(self, sid: str, game: str, raw: dict, known: dict | None) -> bool:
@@ -189,8 +205,8 @@ class Analyses:
                     self._parts.popitem(last=False)
         return True
 
-    def analyse(self, rel: str | None, game: str, raw: dict, known: dict | None = None) -> dict:
-        """The block of a log. ``rel``: whose progress ``get`` shows (None: nobody's)."""
+    def analyse(self, key: str | None, game: str, raw: dict, known: dict | None = None) -> dict:
+        """The block of a log. ``key``: whose progress ``get`` shows (None: nobody's)."""
         t0 = time.perf_counter()
         bot = self.play.agents.listing(game)[0]["id"]
         agent, _, _ = self.play.agents.agent(bot.partition(":")[2])
@@ -200,11 +216,11 @@ class Analyses:
         for share, part in self._factory(game)(agent.params, self._pause).run(raw, known):
             # a copy: requests read it while the work goes on
             block = json.loads(json.dumps({"v": VERSION, "by": bot, **part}))
-            if rel is not None:
+            if key is not None:
                 with self._cv:
-                    self._now = (rel, share, block)
-        if rel is not None:
-            log.info("analysed %s in %.0f s", rel, time.perf_counter() - t0)
+                    self._now = (key, share, block)
+        if key is not None:
+            log.info("analysed %s in %.0f s", key, time.perf_counter() - t0)
         return block
 
     # ------------------------------------------------------------- storing
@@ -226,7 +242,7 @@ class Analyses:
             except Unavailable:      # worked out again some other day
                 pass
 
-    def _stored(self, rel: str) -> dict | None:
+    def _stored(self, rel: str, of: str) -> dict | None:
         try:
             text = self._file(rel).read_text(encoding="utf-8")
         except OSError:
@@ -240,4 +256,4 @@ class Analyses:
             block = json.loads(text) if text else None
         except ValueError:
             return None
-        return block if isinstance(block, dict) and block.get("v") == VERSION else None
+        return block if isinstance(block, dict) and (block.get("v"), block.get("of")) == (VERSION, of) else None

@@ -117,7 +117,7 @@ def test_a_game_is_gone_over_while_it_is_played(tmp_path, monkeypatch):
             assert c.get(f"/api/analysis/{s.id}").status_code == 404
     assert ahead > 10
     for _ in range(500):
-        if s.log_path in a._done:
+        if any(k.endswith(s.log_path) for k in a._done):
             break
         time.sleep(0.02)
     got = c.get(f"/api/analysis/{s.log_path}").json()
@@ -176,6 +176,15 @@ def test_worked_out_once_and_kept(tmp_path, monkeypatch):
     c = TestClient(create_app(logs, runs_dir=ROOT / "models"))  # a restart
     ask(c, "play/g.json", "done")
     assert Slow.runs == 1
+    game = logs / "play" / "g.json"
+    game.write_text(json.dumps({**raw, "bots": ["Guest", "b", "c"]}), encoding="utf-8")     # an account was deleted
+    ask(c, "play/g.json", "done")
+    assert Slow.runs == 1
+    game.write_text(json.dumps({**raw, "review": {"by": "x", "steps": {"0": raw["review"]["steps"]["0"][1:]}}}), encoding="utf-8")         # another log, same name
+    for now in (c, TestClient(create_app(logs, runs_dir=ROOT / "models"))):
+        assert now.get("/api/analysis/play/g.json").json()["state"] in ("working", "done")
+        ask(now, "play/g.json", "done")
+    assert Slow.runs == 2
     assert c.get("/api/analysis/play/nope.json").status_code == 404
 
 
