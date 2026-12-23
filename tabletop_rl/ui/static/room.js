@@ -631,7 +631,7 @@ function paintGame() {
   const mine = you != null && !s.done && s.waiting.includes(you);
   const board = $("board");
   try {
-    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i) => act(i), locked: !mine, waiting: s.waiting, final: s.done ? s.final : null });
+    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i, then) => act(i, then), onUndo: you != null && s.undo === you ? undo : null, locked: !mine, waiting: s.waiting, final: s.done ? s.final : null });
   } catch (e) {
     console.error(e);
     board.innerHTML = `<div class="error-box">${you == null
@@ -663,17 +663,20 @@ function paintGame() {
   }
 }
 
-async function act(index) {
+const act = (index, then = []) => send("act", { action_index: index, then }, "Move refused");
+const undo = () => send("undo", {}, "Could not take it back");
+
+async function send(what, body, failed) {
   if (R.busy || !R.creds.seat_token) return;
   const g = gen;   // a late reply must not touch a page that left this room
   const r = R;
   r.busy = true;
   document.body.classList.add("play-busy");
   try {
-    await api(`/api/rooms/${rid()}/act`, { body: { action_index: index }, seat: R.creds.seat_token });
+    await api(`/api/rooms/${rid()}/${what}`, { body, seat: R.creds.seat_token });
   } catch (e) {
     if (g === gen) {
-      toast(`Move refused: ${e.message}`);
+      toast(`${failed}: ${e.message}`);
       R.viewVersion = null;   // redraw the table as the server has it
     }
   } finally {

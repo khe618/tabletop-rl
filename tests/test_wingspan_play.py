@@ -1,0 +1,303 @@
+"""Wingspan at the table: what each seat is shown, events, replays, undo and
+answers sent in advance."""
+
+from __future__ import annotations
+
+import json
+import random
+
+import pytest
+
+wc = pytest.importorskip(
+    "wingspan_core", reason="wingspan_core is not built (see rust/wingspan_core/README.md)")
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from tabletop_rl.games.wingspan import PLUGIN  # noqa: E402
+from tabletop_rl.games.wingspan.env import ACTIONS, WingspanEnv, replay  # noqa: E402
+from tabletop_rl.games.wingspan.replay_plugin import ALL, BIRDS, BONUS, bonus_progress, goal_count  # noqa: E402
+from tabletop_rl.ui.app import create_app  # noqa: E402
+
+GAMES = 6
+
+
+def play(seed: int, bots=("greedy", "random"), strong=False):
+    """(env, prev snapshot, step) at every decision of a game, the end included."""
+    env = WingspanEnv(strong)
+    env.reset(seed)
+    rng = random.Random(seed)
+    prev, step = None, 0
+    yield env, prev, step
+    while not env.done:
+        prev = PLUGIN.play_snapshot(env)
+        env.step({p: env.scripted(bots[p])(env, p, rng) for p in env.to_act()})
+        step += 1
+        yield env, prev, step
+
+
+class Swapped:
+    """An env showing another deal of the same position."""
+
+    def __init__(self, env, game):
+        self.game, self.done, self.to_act = game, env.done, game.to_act
+        self.observe = game.observe
+
+
+@pytest.mark.parametrize("seed", range(GAMES))
+def test_a_view_holds_nothing_the_seat_may_not_know(seed):
+    """Deal again everything a seat can't see: its view must not change."""
+    for env, _, step in play(seed):
+        if env.done:
+            break
+        for seat in (0, 1):
+            mine = PLUGIN.play_view(env, seat, None, step)
+            other = PLUGIN.play_view(Swapped(env, env.game.redeal(seat, step * 7 + seed)), seat, None, step)
+            assert mine == other
+            them = mine["players"][1 - seat]
+            assert them["hand"] is None and them["bonus"] is None and them["score"]["bonus_cards"] is None
+            assert them["dealt"] is None and them["dealt_bonus"] is None
+        watching = PLUGIN.play_view(env, None, None, step)
+        assert watching["ask"] is None and all(p["hand"] is None and p["bonus"] is None for p in watching["players"])
+
+
+@pytest.mark.parametrize("seed", range(GAMES))
+def test_events_name_no_hidden_card(seed):
+    for env, prev, step in play(seed):
+        if prev is None:
+            continue
+        s = json.loads(env.game.state())
+        for seat in (0, 1, None):
+            text = " | ".join(PLUGIN.play_events(prev, env, seat))
+            for p in {0, 1} - {seat}:
+                hidden = (set(s["players"][p]["hand"]) | set(s["players"][p]["tucked_hand"])) - set(s["players"][p]["shown"])
+                # a card may have a longer name that holds a shorter one
+                public = " | ".join(BIRDS[b]["name"] for b in BIRDS if b not in hidden)
+                assert not [b for b in hidden if BIRDS[b]["name"] in text and BIRDS[b]["name"] not in public]
+
+
+@pytest.mark.parametrize("seed", range(GAMES))
+def test_counts_agree_with_the_engine(seed):
+    before = None
+    for env, prev, _ in play(seed, ("greedy", "eggs"), strong=bool(seed % 2)):
+        s = json.loads(env.game.state())
+        for p, x in enumerate(s["players"]):
+            pts = sum(bonus_progress(b, x["board"], len(x["hand"]))[1] for b in x["bonus"])
+            assert pts == env.game.scores()[p]["bonus_cards"]
+        for r in range(4):         # a goal scored in this step
+            if before and s["round"] > before["round"] == r + 1:
+                n = [goal_count(s["goals"][r], x["board"]) for x in s["players"]]
+                pts = [x["goal_points"][r] for x in s["players"]]
+                assert (n[0] > n[1]) == (pts[0] > pts[1]) and (n[0] < n[1]) == (pts[0] < pts[1])
+        before = s
+
+
+def test_every_bonus_card_counts_as_the_engine_does():
+    birds = [b for b in BIRDS if "optional" not in BIRDS[b]["tags"]]
+    rng = random.Random(5)
+    for card in BONUS:
+        for _ in range(12):
+            some, board = iter(rng.sample(birds, 15)), {}
+            for h in ("forest", "grassland", "wetland"):
+                board[h] = [{"bird": b, "eggs": rng.randint(0, BIRDS[b]["eggs"]), "cached": 0, "tucked": 0}
+                            for b in (next(some) for _ in range(rng.randint(0, 5)))]
+            g = wc.Game.from_state(json.dumps({"players": [{"board": board, "bonus": [card]}, {}]}))
+            hand = len(json.loads(g.state())["players"][0]["hand"])
+            assert bonus_progress(card, board, hand)[1] == g.scores()[0]["bonus_cards"], card
+
+
+def test_replay_views_and_score_table():
+    for env, _, _ in play(11):
+        pass
+    log = json.loads(json.dumps(env.export_log(players=["A", "B"])))
+    views = PLUGIN.views(log)
+    assert len(views) == len(log["actions"]) + 1
+    assert [v["marker"] for v in views if v.get("marker")] == ["Setup", "Round 1", "Round 2", "Round 3", "Round 4", "End"]
+    for v, step in zip(views, log["actions"]):
+        assert v["ask"]["chosen"] in [o[0] for o in v["ask"]["options"]] and v["ask"]["chosen"] in [a for _, a in step]
+    assert views[-1]["over"] and views[-1]["ask"] is None
+    json.dumps(views)
+    final = PLUGIN.final(log)
+    total = next(r for r in final["rows"] if r["label"] == "Total")["values"]
+    assert total == [s["total"] for s in env.game.scores()] == [p["score"]["total"] for p in views[-1]["players"]]
+    assert final["placing"][0] in env.game.winners()
+    assert PLUGIN.meta(log)["winner"]
+
+
+def test_every_question_has_words_and_plays_are_right():
+    seen = set()
+    for seed in range(30):
+        for env, _, step in play(seed, ("random", "random"), strong=True):
+            for seat in env.to_act():
+                ask = PLUGIN.play_view(env, seat, None, step)["ask"]
+                seen.add(ask["kind"])
+                assert ask["text"] and all(label for _, _, label in ask["options"])
+                legal = env.game.legal(seat)
+                assert [a for _, a, _ in ask["options"]] == legal
+                for bird, homes in ask.get("plays", {}).items():
+                    g = env.game.copy()
+                    g.apply(f"bird:{bird}", seat)
+                    d = g.current(seat)
+                    asked = d and d["kind"] == "habitat" and d["bird"] == bird
+                    assert homes and (len(homes) > 1) == bool(asked)
+                    if asked:
+                        assert g.legal(seat) == [f"habitat:{h}" for h in homes]
+    from tabletop_rl.games.wingspan.env import DECISIONS
+    assert set(DECISIONS) - seen <= {"draft_pick", "keep_bonus", "repeat"}, "questions never met"
+
+
+# --------------------------------------------------------------------------- #
+# Over HTTP
+# --------------------------------------------------------------------------- #
+@pytest.fixture()
+def client(tmp_path):
+    # entered: one event loop for all of a test's requests
+    with TestClient(create_app(tmp_path / "logs", runs_dir=tmp_path / "runs")) as c:
+        yield c
+
+
+def new(client, *seats):
+    r = client.post("/api/play/new", json={"game": "wingspan", "seats": list(seats)})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    return d, {"X-Play-Token": d["token"]}
+
+
+ME, BOT = {"kind": "human", "name": "Me"}, {"kind": "bot", "bot": "greedy"}
+at = ACTIONS.index
+
+
+def ask_of(client, d, h, seat=0):
+    return client.get(f"/api/play/{d['id']}/view?seat={seat}", headers=h).json()["view"]["ask"]
+
+
+def set_up(client, d, h, seat=0, keep=2):
+    """Setup as the table sends it: everything in one go."""
+    v = client.get(f"/api/play/{d['id']}/view?seat={seat}", headers=h).json()["view"]["players"][seat]
+    birds = [at(f"bird:{b}") for b in v["dealt"][:keep]]
+    foods = [at(f"food:{f}") for f in ("fish", "fruit", "rodent", "seed", "invertebrate")[:keep]]
+    acts = [*birds, at("done"), *foods, at(f"bonus:{v['dealt_bonus'][0]}")]
+    r = client.post(f"/api/play/{d['id']}/act", json={"seat": seat, "action_index": acts[0], "then": acts[1:]}, headers=h)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_a_new_game_offers_greedy_first_and_leaves_out_the_strong_birds(client):
+    assert client.get("/api/play/bots?game=wingspan").json()[0]["id"] == "greedy"
+    d, _ = new(client, ME, BOT)
+    assert d["context"]["strong_birds"] is False
+
+
+def test_setup_in_one_go(client):
+    d, h = new(client, ME, BOT)
+    st = set_up(client, d, h)
+    v = client.get(f"/api/play/{d['id']}/view?seat=0", headers=h).json()["view"]
+    assert not v["setup"] and st["waiting"] == [0]
+    assert len(v["players"][0]["hand"]) >= 2 and v["players"][0]["bonus_n"] == 1
+
+
+def test_two_people_set_up_without_waiting_for_each_question(client):
+    d, h = new(client, ME, {"kind": "human", "name": "You"})
+    assert set_up(client, d, h, 0)["waiting"] == [1]
+    st = set_up(client, d, h, 1, keep=4)
+    assert len(st["waiting"]) == 1
+    assert not client.get(f"/api/play/{d['id']}/view?seat=0", headers=h).json()["view"]["setup"]
+
+
+def test_answers_in_advance_stop_at_one_that_is_not_legal(client):
+    d, h = new(client, ME, BOT)
+    set_up(client, d, h)
+    r = client.post(f"/api/play/{d['id']}/act", headers=h,
+                    json={"seat": 0, "action_index": at("lay_eggs"), "then": [at("yes"), at("gain_food")]})
+    assert r.status_code == 200
+    ask = ask_of(client, d, h)      # a turn with no eggs to lay is over; the next one is untouched
+    assert ask["kind"] != "take_die"
+    for bad in ("x", [True], [1.5], [0] * 33):
+        r = client.post(f"/api/play/{d['id']}/act", json={"seat": 0, "action_index": 0, "then": bad}, headers=h)
+        assert r.status_code == 400
+
+
+def test_undo_until_something_is_revealed(client):
+    seen = {"undone": 0, "refused": 0}
+    for _ in range(12):
+        d, h = new(client, ME, BOT)
+        url = f"/api/play/{d['id']}"
+        st = set_up(client, d, h)
+        rng = random.Random(4)
+        for _ in range(25):
+            if st["done"]:
+                break
+            before = client.get(f"{url}/view?seat=0", headers=h).json()
+            act = rng.choice(before["view"]["ask"]["options"])[0]
+            st = client.post(f"{url}/act", json={"seat": 0, "action_index": act}, headers=h).json()
+            if st["undo"] == 0:
+                assert client.post(f"{url}/undo", json={"seat": 0}).status_code == 403      # no token
+                back = client.post(f"{url}/undo", json={"seat": 0}, headers=h).json()
+                after = client.get(f"{url}/view?seat=0", headers=h).json()
+                assert after["view"] == before["view"] and after["history"] == before["history"]
+                assert back["step"] == before["status"]["step"]
+                seen["undone"] += 1
+                st = client.post(f"{url}/act", json={"seat": 0, "action_index": act}, headers=h).json()
+            else:
+                assert client.post(f"{url}/undo", json={"seat": 0}, headers=h).status_code == 409
+                seen["refused"] += 1
+    assert min(seen.values()) > 10, seen
+
+
+def test_a_card_from_the_deck_can_not_be_put_back():
+    env = WingspanEnv(False)
+    env.reset(1)
+    rng = random.Random(0)
+    drawn = 0
+    while not env.done:
+        for p in env.to_act()[:1]:
+            deck = len(json.loads(env.game.state())["deck"])
+            point = env.undo_point(p)
+        env.step({p: env.scripted("random")(env, p, rng) for p in env.to_act()})
+        if len(json.loads(env.game.state())["deck"]) != deck:
+            assert not env.can_undo(point)
+            drawn += 1
+    assert drawn > 10
+
+
+def test_a_finished_game_with_undos_replays_to_the_same_score(client, tmp_path):
+    d, h = new(client, ME, BOT)
+    url = f"/api/play/{d['id']}"
+    st, rng = set_up(client, d, h), random.Random(9)
+    while not st["done"]:
+        act = rng.choice(ask_of(client, d, h)["options"])[0]
+        st = client.post(f"{url}/act", json={"seat": 0, "action_index": act}, headers=h).json()
+        if st["undo"] == 0 and rng.random() < 0.3:
+            st = client.post(f"{url}/undo", json={"seat": 0}, headers=h).json()
+    log = json.loads((tmp_path / "logs" / st["log_path"]).read_text(encoding="utf-8"))
+    env = replay(log)
+    assert env.done and env.game.scores() == log["final"]["scores"]
+    got = client.get(f"/api/logs/{st['log_path']}").json()
+    assert got["renderer"] == "/static/games/wingspan.js" and len(got["views"]) == len(log["actions"]) + 1
+
+
+def test_undo_in_a_room(client):
+    room = client.post("/api/rooms", json={"game": "wingspan", "name": "Ann"}).json()
+    rid, host = room["room"]["id"], {"X-Host-Token": room["host_token"]}
+    seat = {"X-Seat-Token": room["seat_token"]}
+    client.post(f"/api/rooms/{rid}/seats/1", json={"kind": "bot", "bot": "greedy"}, headers=host)
+    assert client.post(f"/api/rooms/{rid}/start", json={}, headers=host).status_code == 200
+    view = lambda: client.get(f"/api/rooms/{rid}/view", headers=seat).json()  # noqa: E731
+    rng, undone = random.Random(2), 0
+    for _ in range(80):
+        v = view()
+        if v["status"]["done"]:
+            break
+        act = rng.choice(v["view"]["ask"]["options"])[0]
+        assert client.post(f"/api/rooms/{rid}/act", json={"action_index": act}, headers=seat).status_code == 200
+        if view()["status"]["undo"] == 0:
+            assert client.post(f"/api/rooms/{rid}/undo", headers=seat).status_code == 200
+            assert view()["view"] == v["view"]
+            undone += 1
+            client.post(f"/api/rooms/{rid}/act", json={"action_index": act}, headers=seat)
+    assert undone > 5
+
+
+def test_views_for_a_spectator_match_no_seat():
+    env, _, step = next(play(3))
+    v = PLUGIN._view(PLUGIN.play_snapshot(env), ALL, None, step, {})
+    assert v["players"][0]["dealt"] and v["asks"]

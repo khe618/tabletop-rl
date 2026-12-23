@@ -378,7 +378,7 @@ async function showSeat(seat) {
   const s = data.status;
   const mine = !s.done && s.waiting.includes(seat);
   try {
-    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i) => act(seat, i), locked: !mine, waiting: s.waiting, final: s.done ? s.final : null });
+    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i, then) => act(seat, i, then), onUndo: s.undo === seat ? () => undo(seat) : null, locked: !mine, waiting: s.waiting, final: s.done ? s.final : null });
   } catch (e) {
     console.error(e);
     $("board").innerHTML = `<div class="error-box">Renderer error: ${esc(e.message || e)}</div>`;
@@ -394,14 +394,17 @@ async function showSeat(seat) {
   }
 }
 
-async function act(seat, index) {
+const act = (seat, index, then = []) => send(seat, "act", { seat, action_index: index, then }, "Move refused");
+const undo = (seat) => send(seat, "undo", { seat }, "Could not take it back");
+
+async function send(seat, what, body, failed) {
   if (st.busy) return;
   st.busy = true;
   document.body.classList.add("play-busy");
   try {
-    st.status = await api(`/api/play/${encodeURIComponent(st.id)}/act`, { seat, action_index: index }, st.token);
+    st.status = await api(`/api/play/${encodeURIComponent(st.id)}/${what}`, body, st.token);
   } catch (e) {
-    toast(`Move refused: ${e.message}`);
+    toast(`${failed}: ${e.message}`);
     st.busy = false;
     document.body.classList.remove("play-busy");
     await showSeat(seat);

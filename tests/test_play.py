@@ -85,7 +85,7 @@ def choices(view, seat):
 # --------------------------------------------------------------------------- #
 def test_games_and_bots(client):
     games = client.get("/api/play/games").json()
-    assert games == [{"name": GAME, "title": "7 Wonders (2nd ed.)", "n_players": 3}]
+    assert {"name": GAME, "title": "7 Wonders (2nd ed.)", "n_players": 3} in games
     bots = client.get("/api/play/bots", params={"game": GAME}).json()
     ids = [b["id"] for b in bots]
     assert ids[:2] == ["agent:tiny/latest.npz", "agent:tiny/ckpt_0005.npz"]

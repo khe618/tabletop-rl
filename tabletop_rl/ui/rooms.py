@@ -440,14 +440,25 @@ class RoomManager:
             room.seats[seat] = RoomSeat("bot", name, bot=bot, replaced_by_bot=True)
             self._after_step(room)
 
-    def act(self, room: Room, token: str | None, index: int) -> int:
+    def act(self, room: Room, token: str | None, index: int, then: list[int] | None = None) -> int:
         """The move ``index`` by the seat whose token is ``token``; returns that seat."""
         with room.lock:
             seat = self.require_seat(room, token)
             if room.state != "playing":
                 raise PlayError("there is no game in progress", 409)
             self._seen(room, seat)
-            self.play.act(room.session, seat, index)
+            self.play.act(room.session, seat, index, then)
+            self._after_step(room)
+            return seat
+
+    def undo(self, room: Room, token: str | None) -> int:
+        """Take back the last move of the seat whose token is ``token``."""
+        with room.lock:
+            seat = self.require_seat(room, token)
+            if room.state != "playing":
+                raise PlayError("there is no game in progress", 409)
+            self._seen(room, seat)
+            self.play.undo(room.session, seat)
             self._after_step(room)
             return seat
 
