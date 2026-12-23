@@ -158,15 +158,15 @@ def test_article_numbers(client):
     # the signal taken from the right-hand neighbour is the one that moves the bot in Age II
     assert d["push"]["right"] > 2 * max(map(abs, d["push"]["random"])) > d["push"]["left"] > 0
     names = {c["name"] for c in d["map"]["cards"]}
-    assert all(c["name"] in names for q in d["quiz"] for c in q["cards"])
-    assert all(max(c["won"][0] for c in q["cards"]) > 0 and abs(sum(c["odds"] for c in q["cards"]) - 1) < .02 for q in d["quiz"])
-    # the quiz's tables, drawn by the game's renderer, are the deals behind its numbers, and hide what we can't see
-    for q in d["quiz"]:
-        me, *others = q["view"]["players"]
-        can = {d["quiz_cards"][e["card"]]["name"] for e in me["legal"] if e["kind"] == "build"}
-        assert len(me["hand"]) == 7 and can == {c["name"] for c in q["cards"]}
-        assert [f"{s['wonder']}, {s['side']}" for s in q["seats"]] == [d["boards"][b] for b in q["boards"]]
-        assert all(p["hand"] == [] for p in others)
+    # the quiz's table, drawn by the game's renderer, is the deal behind its numbers, and hides what we can't see
+    q = d["quiz"]
+    me, *others = q["view"]["players"]
+    can = {d["quiz_cards"][e["card"]]["name"] for e in me["legal"] if e["kind"] == "build"}
+    assert len(me["hand"]) == 7 and can == {c["name"] for c in q["cards"]} <= names
+    assert [f"{s['wonder']}, {s['side']}" for s in q["seats"]] == [d["boards"][b] for b in q["boards"]]
+    assert all(p["hand"] == [] for p in others)
+    # what the page says about it: Press is the best card, and the bot builds it
+    assert max(q["cards"], key=lambda c: c["won"][0])["name"] == q["bot"] == "Press"
 
 
 def test_blackjack_recording(client):

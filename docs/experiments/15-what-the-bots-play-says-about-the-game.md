@@ -50,6 +50,8 @@ Burying science (2,066 deals) moves the scientist by -13.8, the player who burie
 ## Limits
 One bot against itself, not tested against strong people. The bans are sudden: it never trained with them.
 On one opening hand (seed 503) it is 92% sure of Scriptorium, which wins 9.9% against Timber Yard's 23.0%.
+With the site's look-ahead (8 samples, eta 15) it takes Timber Yard in 73 of 110 tries. Over 24 replayed opening hands
+(1,000 games a card) the network alone clearly missed the best card twice, by 12.2 +/- 3.1 and 5.2 +/- 3.1 points.
 
 ## Next
 Train on opening hands the network misjudges. Check whether Olympia is weak or only badly played.

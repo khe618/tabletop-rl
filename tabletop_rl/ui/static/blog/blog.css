@@ -92,10 +92,7 @@
 .b-table7 .b-cannot { opacity: .45; }
 .b-table7 .card.b-yours { outline: 5px solid #fff; outline-offset: 0; filter: none; opacity: 1; }
 .b-table7 .phone .card.b-yours { outline: 3px solid var(--ink); }
-.b-verdict { display: flex; gap: 14px 28px; align-items: flex-start; justify-content: space-between; margin-top: 16px; }
-.b-verdict .s-act { flex: none; }
-.b-verdict .s-act[hidden] { display: none; }
-.b-say { min-height: 3.4em; }
+.b-say { min-height: 3.4em; margin-top: 16px; outline: none; }
 
 /* blackjack: the strategy card filling in */
 .bj-ctl input { flex: 1 1 200px; min-width: 0; height: 42px; margin: 0; accent-color: var(--brand); }
@@ -151,7 +148,6 @@
   .b-post .b-wide { width: auto; margin-left: 0; transform: none; }
   .b-table7 { aspect-ratio: auto; height: 720px; }
   #quiz .b-turn { min-height: 6em; }
-  .b-verdict { flex-direction: column; }
   .b-post { font-size: 17px; }
   .b-post h1 { margin-top: 32px; }
   .b-post h2 { margin-top: 56px; font-size: 27px; }
