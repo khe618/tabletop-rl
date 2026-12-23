@@ -1,6 +1,6 @@
 // Charts for the public pages. Styles: "figures" in site.css.
 
-import { esc } from "./common.js";
+import { esc, EV_HELP, evLoss } from "./common.js";
 
 const COLORS = ["#0e7a5a", "#c9700a", "#5a55c9"];
 
@@ -116,10 +116,12 @@ export function strategyChart(box, s) {
   pick(0);
 }
 
-const pct = (p) => (p > 0.99 && p < 1 ? ">99%" : p < 0.01 ? "<1%" : `${Math.round(p * 100)}%`);
-// The likeliest moves of one decision; `reveal` marks the one it made.
+const pct = (p) => (p > 0.99 && p < 1 ? ">99%" : p > 0 && p < 0.01 ? "<1%" : `${Math.round(p * 100)}%`);
+// The moves a bot plays most often in one position; `reveal` marks the one it made.
+// Where they are known, what each costs stands beside it.
 export function movesHtml(moves, { count = 4, reveal = true } = {}) {
-  const list = moves.slice().sort((a, b) => b.p - a.p).slice(0, count);
-  return `<ol class="mv">${list.map((m) => `<li${reveal && m.chosen ? ' class="mv-on"' : ""}><span>${esc(m.label.split(" · ")[0])}</span>
-    <i><i style="width:${(m.p * 100).toFixed(1)}%"></i></i><b>${pct(m.p)}</b></li>`).join("")}</ol>`;
+  const list = moves.slice().sort((a, b) => b.p - a.p || (a.loss ?? 9) - (b.loss ?? 9)).slice(0, count);
+  const known = moves.some((m) => m.loss != null);
+  return `${known ? `<div class="mv-head" title="${esc(EV_HELP)}"><span>Frequency</span><span>EV loss</span></div>` : ""}<ol class="mv${known ? " mv-ev" : ""}">${list.map((m) => `<li${reveal && m.chosen ? ' class="mv-on"' : ""}><span>${esc(m.label.split(" · ")[0])}</span>
+    <i><i style="width:${(m.p * 100).toFixed(1)}%"></i></i><b>${pct(m.p)}</b>${known ? `<b>${m.loss == null ? "" : `${m.loss > 0 && !m.clear ? "≈ " : ""}${evLoss(m.loss)}`}</b>` : ""}</li>`).join("")}</ol>`;
 }

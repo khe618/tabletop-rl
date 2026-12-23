@@ -172,6 +172,9 @@
 }
 .c-odds b { font: 700 2.3em/1 var(--sans); }
 .c-odds small { margin-top: .15em; font: 600 1.02em/1.1 var(--sans); }
+.c-odds.ev { background: #f4d9cf; color: #7c2413; }
+.c-odds.ev.best { background: #cbe7d6; color: #0b4a35; }
+.c-odds.ev b { font-size: 1.95em; }
 .c-odds.nil { background: rgba(22, 21, 19, .82); color: #d9c39a; }
 .c-odds.nil b { font-size: 1.5em; font-weight: 600; }
 .tablebar[hidden] { display: none; }

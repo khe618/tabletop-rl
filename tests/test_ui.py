@@ -293,14 +293,14 @@ def test_renderer_is_a_table():
 # Public mode: the log list shows only the newest finished games
 # --------------------------------------------------------------------------- #
 SAMPLES = ROOT / "samples"
-BUNDLED = "@samples/seven_wonders/v1-agent-selfplay_seed2026.json"
+BUNDLED = "@samples/seven_wonders/v2-agent-selfplay_seed2026.json"
 ALL_SAMPLES = ["@samples/" + p.relative_to(SAMPLES).as_posix() for p in sorted(SAMPLES.rglob("*.json"))]
 
 
 @pytest.fixture()
 def public_dirs(tmp_path):
     import shutil
-    src = SAMPLES / "seven_wonders" / "v1-agent-selfplay_seed2026.json"
+    src = SAMPLES / "seven_wonders" / "v2-agent-selfplay_seed2026.json"
     logs = tmp_path / "logs"
     for rel in ("play/a.json", "play/b.json", "samples/c.json", "eval/d.json"):
         (logs / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -311,7 +311,7 @@ def public_dirs(tmp_path):
 
 
 def test_bundled_sample_is_an_annotated_agent_game():
-    log = load(SAMPLES / "seven_wonders" / "v1-agent-selfplay_seed2026.json")
+    log = load(SAMPLES / "seven_wonders" / "v2-agent-selfplay_seed2026.json")
     assert log.n_players == 3 and log.annotations and len(log.annotations) == len(log.actions)
 
 

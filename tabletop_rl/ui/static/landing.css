@@ -19,7 +19,7 @@
 .h-cap button { margin-left: auto; font: inherit; color: var(--ink-2); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .22em; }
 .h-cap button:hover { color: var(--brand); }
 
-.h-show #moves { min-height: 96px; margin-top: 8px; transition: opacity .2s; }
+.h-show #moves { min-height: 146px; margin-top: 8px; transition: opacity .2s; }
 .h-show .h-idle { opacity: .45; }
 
 .h-sec { padding: 72px 0 40px; }
@@ -31,7 +31,7 @@
 .h-rev a { display: block; padding: 12px 0; border-top: 1px solid var(--rule); text-decoration: none; }
 .h-rev a:hover span { color: var(--brand); }
 .h-rev a > span { font-size: 14px; color: var(--ink-3); }
-.h-rev .mv li { grid-template-columns: minmax(0, 300px) minmax(0, 1fr) 44px; }
+.h-rev .mv li { grid-template-columns: minmax(0, 300px) minmax(0, 1fr) 58px; }
 .h-dev { margin-top: 72px; padding: 72px 0; background: var(--paper-2); }
 
 @media (max-width: 1180px) {
@@ -44,7 +44,7 @@
 @media (max-width: 760px) {
   .h-sec { padding: 48px 0 24px; }
   .h-dev { margin-top: 48px; padding: 48px 0; }
-  .h-rev .mv li { grid-template-columns: minmax(0, 1fr) 72px 40px; }
+  .h-rev .mv li { grid-template-columns: minmax(0, 1fr) 72px 52px; }
   .h-play { flex-direction: column; }
   .h-board { aspect-ratio: auto; height: 74svh; min-height: 500px; max-height: 620px; }
 }

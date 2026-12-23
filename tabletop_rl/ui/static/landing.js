@@ -1,11 +1,11 @@
 // Home page. The board is a recorded game between bots, drawn by the game's
-// own renderer: its demo mode puts the front seat's odds on the pieces, then
-// shows the choice. Under it, that bot's
-// likeliest moves. The featured game comes first; with several games that have a
+// own renderer: its demo mode puts how often the front seat plays each move on
+// the pieces, then shows the choice. Under it, that bot's most frequent moves
+// and what each costs. The featured game comes first; with several games that have a
 // sample replay, a row of names above the board switches between them, and the
 // play buttons and the sections below follow.
 
-import { $, esc, loadGame } from "./common.js";
+import { $, esc, evLoss, loadGame } from "./common.js";
 import { movesHtml, strategyChart } from "./chart.js";
 import { friendsHref, getJSON, getLog, listedGames, playHref, reviewHref, sampleLog, shortTitle, stepName } from "./site.js";
 
@@ -54,8 +54,9 @@ class Showcase {
   think() {
     const row = this.rows(this.at).find((r) => r.seat === 0);
     $("moves").classList.toggle("h-idle", !row);
-    $("who").textContent = this.at === this.last ? "Game over" : row ? "What the bot in front is thinking" : "Another bot is deciding";
-    if (row) $("moves").innerHTML = movesHtml(row.moves, { reveal: this.reveal });
+    $("who").textContent = this.at === this.last ? "Game over" : row ? "How often the bot in front plays each move" : "Another bot is deciding";
+    if (row) $("moves").innerHTML = movesHtml(row.moves, { reveal: this.reveal })
+      + (row.moves.some((m) => m.loss != null) ? `<p class="mv-note">EV loss: how much smaller its share of wins is than after the best move.</p>` : "");
   }
 
   queue() {
@@ -101,11 +102,11 @@ async function more(g, turn) {
   $("review").hidden = !p;
   if (p) {
     const costly = p.costly.length > 0;
-    $("rv-score").textContent = costly ? `${p.costly.length} of ${p.decisions} moves cost real winning chances` : `The bot would have made the same choice ${p.agreed} of ${p.decisions} times`;
+    $("rv-score").textContent = costly ? `${p.costly.length} of ${p.decisions} moves clearly lost EV` : `The bot would have made the same choice ${p.agreed} of ${p.decisions} times`;
     $("rv-open").href = reviewHref(log.path, p.seat);
     $("rv-list").innerHTML = (costly ? p.costly : p.apart).slice(0, 3).map((d) => `<li><a href="${esc(reviewHref(log.path, p.seat, d.step))}">
       <span>${esc(stepName(log.views[d.step]))}</span>
-      ${costly ? movesHtml([{ p: d.better.win, label: `Better: ${d.better.label}`, chosen: true }, { p: d.played.win, label: `Played: ${d.played.label}` }], { count: 2, reveal: true })
+      ${costly ? `<ol class="mv"><li><span>Played: ${esc(d.played.label)}</span><i><i style="width:${(100 * d.loss / p.costly[0].loss).toFixed(1)}%"></i></i><b>${evLoss(d.loss)}</b></li><li class="mv-on"><span>Better: ${esc(d.better.label)}</span></li></ol>`
         : movesHtml([{ ...d.best, label: `Bot: ${d.best.label}`, chosen: true }, { ...d.played, label: `Played: ${d.played.label}` }], { count: 2, reveal: true })}</a></li>`).join("");
   }
   $("study").hidden = !strategy;

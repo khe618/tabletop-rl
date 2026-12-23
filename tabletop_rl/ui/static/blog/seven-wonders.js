@@ -1,7 +1,7 @@
 // Figures of "What a self-taught bot says about three-player 7 Wonders".
 // The numbers come from scripts/wonders_study.py figures.
 
-import { esc, loadGame } from "../common.js";
+import { esc, evLoss, loadGame } from "../common.js";
 import { bars, columns, DOWN, figure, MUTED, signed, tips, UP } from "./figures.js";
 
 const CARD = { brown: "#8a5a2b", grey: "#8a9096", blue: "#3279bd", yellow: "#d9a21b", red: "#c0392f", green: "#23854a", purple: "#8a5bb5" };
@@ -11,7 +11,7 @@ const pct = (v) => `${Math.round(v)}%`;
 
 // ------------------------------------------------------------------ the quiz
 // The table is the game's own, in the mode the home page uses: a picture without
-// controls, with a percentage on each card of the hand once there is one to show.
+// controls, with each card's EV loss on it once one is picked.
 figure("quiz", async (box) => {
   const game = await loadGame({ renderer: "/static/games/seven_wonders.js", stylesheet: "/static/games/seven_wonders.css" });
   const q = d.quiz, id = Object.fromEntries(Object.entries(d.quiz_cards).map(([k, c]) => [c.name, k]));
@@ -20,6 +20,8 @@ figure("quiz", async (box) => {
   let mine = null, quiet = false;
   box.innerHTML = `<p class="note b-turn">You have <b>${esc(d.boards[q.boards[0]])}</b>. Pick a card from your hand to build. You can’t afford the faded ones.</p><div class="b-table7"></div><p class="b-say" aria-live="polite" tabindex="-1"></p>`;
   const [turn, table, say] = [".b-turn", ".b-table7", ".b-say"].map((s) => box.querySelector(s));
+  const ev = (c) => c.won[0] / 100, loss = (c) => ev(best) - ev(c);
+  const next = Math.min(...q.cards.filter((c) => c !== best).map(loss));
   const option = (card) => q.cards.find((c) => id[c.name] === card);
   // the renderer redraws the hand whenever its size changes: make its cards buttons again each time
   const wire = () => table.querySelectorAll("[data-hand] .card").forEach((el) => {
@@ -30,14 +32,14 @@ figure("quiz", async (box) => {
     el.classList.toggle("b-can", !!open);
     el.classList.toggle("b-cannot", !c);
     if (open) { el.tabIndex = 0; el.setAttribute("role", "button"); }
-    el.setAttribute("aria-label", `${el.getAttribute("aria-label")}${!c ? ". You can’t afford it" : mine ? `. Wins ${pct(c.won[0])}` : ""}`);
+    el.setAttribute("aria-label", `${el.getAttribute("aria-label")}${!c ? ". You can’t afford it" : mine ? `. EV loss ${evLoss(loss(c))}` : ""}`);
   });
   new MutationObserver(wire).observe(table, { childList: true, subtree: true });
   const draw = () => {
     const view = structuredClone(q.view);
     if (mine) view.players[0].next = { card: id[best.name], card_kind: "build" };
-    const moves = mine ? q.cards.map((c) => ({ card: id[c.name], kind: "build", p: c.won[0] / 100, chosen: c === best })) : [];
-    game.render(table, view, ctx, { demo: { odds: [{ seat: 0, moves }], reveal: !!mine } });
+    const moves = mine ? q.cards.map((c) => ({ card: id[c.name], kind: "build", p: c === best ? 1 : 0, loss: loss(c), chosen: c === best })) : [];
+    game.render(table, view, ctx, { demo: { odds: [{ seat: 0, moves }], reveal: !!mine, show: "loss" } });
     wire();
   };
   const choose = (card) => {
@@ -47,8 +49,8 @@ figure("quiz", async (box) => {
     quiet = true;
     draw();
     game.hideTip();
-    turn.textContent = "The percentage on each card is how often you come first after building it. The best card is highlighted and your pick is outlined.";
-    say.innerHTML = `<b>${c === best ? `${esc(best.name)} is the best card here.` : `${esc(c.name)} wins ${pct(c.won[0])}; ${esc(best.name)} wins ${pct(best.won[0])}.`}</b> The bot builds ${esc(q.bot)}${c === best && q.bot === best.name ? " too" : ""}. This Babylon wants science, and six of the twelve science cards need papyrus. Press makes it.`;
+    turn.textContent = `The number on each card is its EV loss: how much smaller your share of wins is than with the best card. ${evLoss(0.1)} is one win fewer in every ten games.`;
+    say.innerHTML = `<b>${c === best ? `${esc(best.name)} is the best card here. Any other loses at least ${next.toFixed(3)}.` : `${esc(c.name)} loses ${loss(c).toFixed(3)} against ${esc(best.name)}.`}</b> The bot builds ${esc(q.bot)}${c === best && q.bot === best.name ? " too" : ""}. This Babylon wants science, and six of the twelve science cards need papyrus. Press makes it.`;
     say.focus({ preventScroll: true });
   };
   // the picked card's details would cover the percentages: keep them shut until the mouse has left it

@@ -1,9 +1,9 @@
-"""Write the bundled sample replay: the v1 agent in all three seats, played
+"""Write the bundled sample replay: the bot in all three seats, played
 through play mode (``PlayManager``) so it carries the agent's annotations.
 
     python scripts/make_play_sample.py [--seed 2026] [--runs models] [--agent v2/latest.npz]
 
-Writes ``samples/seven_wonders/v1-agent-selfplay_seed<seed>.json`` (served by
+Writes ``samples/seven_wonders/v2-agent-selfplay_seed<seed>.json`` (served by
 ``python -m tabletop_rl.ui --samples samples``).
 """
 
@@ -37,7 +37,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         names = ["Agent A", "Agent B", "Agent C"]
         s = pm.new("seven_wonders", [{"kind": "bot", "bot": bot, "name": n} for n in names], args.seed)
         assert s.env.done and s.log_path, "an all-bot game should finish at once"
-        out = Path(args.out) / f"v1-agent-selfplay_seed{args.seed}.json"
+        out = Path(args.out) / f"v2-agent-selfplay_seed{args.seed}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(Path(tmp) / s.log_path, out)
     print(f"wrote {out}")

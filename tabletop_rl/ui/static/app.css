@@ -457,17 +457,17 @@ button.primary.big { font-size: 16px; padding: 10px 22px; }
 .wc-tip b { text-align: right; font-variant-numeric: tabular-nums; }
 .mt { font-size: 13px; }
 .mt-head, .mt-row { display: grid; grid-template-columns: minmax(0, 1fr) 62px; gap: 2px 6px; align-items: baseline; }
-.ev > .mt-head, .ev > .mt-row { grid-template-columns: minmax(0, 1fr) 36px 40px 62px; }
+.ev > .mt-head, .ev > .mt-row { grid-template-columns: minmax(0, 1fr) 66px 62px; }
 .mt-head { padding-bottom: 2px; font-size: 12px; color: var(--muted); text-align: right; }
-.mt-win { grid-column: 2 / 4; white-space: nowrap; }
 .mt-who { text-align: left; color: var(--text); font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mt-who i { margin-right: 6px; }
 .mt-row { padding: 4px 6px; margin: 0 -6px; border-radius: var(--radius); }
 .mt-row.chosen { background: var(--on); }
 .mt-row .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mt-row em { font-style: normal; font-size: 11px; color: var(--accent-2); }
-.mt-row b, .mt-cost, .mt-p { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-.mt-p { font-weight: 400; color: var(--muted); }
+.mt-cost, .mt-p { text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
+.mt-p, .mt-cost { color: var(--muted); }
+.mt-cost b { font-weight: 600; }
 .mt-bar { grid-column: 1 / -1; height: 5px; border-radius: 0 3px 3px 0; background: rgba(16, 35, 29, .07); overflow: hidden; }
 .mt-bar i { display: block; height: 100%; background: #7d93b8; border-radius: 0 3px 3px 0; }
 .chosen .mt-bar i { background: var(--accent); }
