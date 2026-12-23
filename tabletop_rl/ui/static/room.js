@@ -85,7 +85,7 @@ export async function createRoom(game, name) {
 }
 
 // ------------------------------------------------------------------ state
-let shell = null;   // hooks into the shell: enterRoom(), refreshLogs(), setRulesGame(game)
+let shell = null;   // hooks into the shell: enterRoom(), setRulesGame(game)
 let gen = 0;        // bumped on every open/leave: late async results of an old room are dropped
 const fresh = () => ({
   active: false, id: null, creds: {}, room: null, at: 0, bots: null,
@@ -93,7 +93,7 @@ const fresh = () => ({
   down: false, syncing: false, again: false, gone: false,
   mode: null,          // what the board shows: "lobby" | "game" | "gone"
   renderer: null, ctx: null, ctxKey: "", view: null, viewVersion: null,
-  busy: false, overDismissed: false, overWaiting: false, listed: false,
+  busy: false, overDismissed: false, overWaiting: false,
   confirm: null,       // seat whose "remove / free" is awaiting its confirm click
   floatHtml: "",
 });
@@ -248,8 +248,7 @@ function checkCreds(room) {
 async function draw(g) {
   const room = R.room;
   shell.setRulesGame?.(room.game);
-  const names = room.seats.map((s, i) => `P${i + 1} ${s.kind === "open" ? "open" : s.name}`).join(" · ");
-  $("log-meta").innerHTML = `<b>${esc(room.game_title)}</b>${room.state === "lobby" ? "" : ` · ${esc(names)}`}`;
+  $("log-meta").textContent = room.game_title;
   if (room.state === "lobby") {
     await renderLobby(g);
   } else {
@@ -632,7 +631,7 @@ function paintGame() {
   const mine = you != null && !s.done && s.waiting.includes(you);
   const board = $("board");
   try {
-    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i) => act(i), locked: !mine, waiting: s.waiting });
+    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i) => act(i), locked: !mine, waiting: s.waiting, final: s.done ? s.final : null });
   } catch (e) {
     console.error(e);
     board.innerHTML = `<div class="error-box">${you == null
@@ -649,10 +648,6 @@ function paintGame() {
   document.title = mine ? `Your move · ${PAGE_TITLE}` : PAGE_TITLE;
   setDrawer({ events: d.history, final: s.done ? s.final : null, done: s.done, logPath: s.log_path, reviewed: s.reviewed, seat: you });
   if (s.done) {
-    if (!R.listed && s.log_path && you != null) {
-      R.listed = true;
-      shell.refreshLogs();
-    }
     if (!R.overDismissed && !R.overWaiting && !board.querySelector(":scope > .play-over")) {
       // let the last step's must-see moment (the final military summary) play
       // out before the dialog covers the table
@@ -692,11 +687,9 @@ function setDrawer({ events = null, final = null, done = false, logPath = null, 
   $("events").innerHTML = events && events.length
     ? events.slice().reverse().map((e) => `<li>${esc(e)}</li>`).join("")
     : `<li class="muted">Nothing yet.</li>`;
-  $("annotations").innerHTML = done && logPath
-    ? reviewLink({ log_path: logPath, reviewed }, seat)
-    : `<p class="muted">Hidden while you play: the bots' thinking would show their hands. When the game ends you can see it, along with what the bot would have done in your place.</p>`;
-  $("final").innerHTML = final ? finalTableHtml(final) : `<p class="muted">The score table appears when the game ends.</p>`;
-  if (final) $("final-section").open = true;
+  $("annotations").innerHTML = done && logPath ? reviewLink({ log_path: logPath, reviewed }, seat) : "";
+  $("final").innerHTML = final ? finalTableHtml(final) : "";
+  $("final-section").hidden = !final;
 }
 
 // ------------------------------------------------------------------ chrome

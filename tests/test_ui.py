@@ -184,7 +184,7 @@ def test_shell_does_not_import_games():
         text = f.read_text(encoding="utf-8")
         assert "seven_wonders" not in text and "7 Wonders" not in text, f.name
     statics = [f for f in (UI_DIR / "static").iterdir() if f.is_file()]  # not games/
-    assert {"index.html", "app.js", "app.css", "play.js", "common.js"} <= {f.name for f in statics}
+    assert {"index.html", "app.js", "app.css", "play.js", "replay.js", "common.js"} <= {f.name for f in statics}
     for f in statics:
         text = f.read_text(encoding="utf-8")
         assert "seven_wonders" not in text and "7 Wonders" not in text, f.name

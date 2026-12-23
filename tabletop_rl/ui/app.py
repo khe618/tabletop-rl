@@ -5,7 +5,8 @@ Endpoints
 ---------
 ``GET /``                    the landing page (old ``/#log=``, ``#play=``, ``#room=``
                              links are forwarded to ``/play`` by the page itself)
-``GET /play``                the viewer / play app
+``GET /play``                the play app
+``GET /watch``               the newest finished games; ``GET /watch/game`` the replay viewer
 ``GET /games/{name}``        a game's hub page (404 for unknown or unlisted games)
 ``GET /developers``          the developer guide; ``GET /llms.txt`` its plain-text map
 ``GET /sitemap.xml``         the public pages, for search engines
@@ -940,6 +941,10 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     @app.get("/watch", include_in_schema=False)
     def watch_page() -> FileResponse:
         return _page("site/watch.html")
+
+    @app.get("/watch/game", include_in_schema=False)
+    def replay_page() -> FileResponse:
+        return _page("replay.html")
 
     @app.get("/me", include_in_schema=False)
     def me_page() -> FileResponse:

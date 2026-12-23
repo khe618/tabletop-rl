@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watch a game · tabletop-rl</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&family=Host+Grotesk:wght@400..600&display=swap">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="home" href="/">tabletop-rl</a>
+    <a class="icon-btn all-games" href="/watch">All games</a>
+    <div id="controls" class="transport" hidden>
+      <button id="btn-first" title="First step (Home)" aria-label="First step">⏮</button>
+      <button id="btn-prev" title="Previous step (←)" aria-label="Previous step">◀</button>
+      <button id="btn-play" class="play" title="Play / pause (Space)" aria-label="Play or pause">▶</button>
+      <button id="btn-next" title="Next step (→)" aria-label="Next step">▶|</button>
+      <button id="btn-last" title="Last step (End)" aria-label="Last step">⏭</button>
+      <select id="speed" title="Playback speed" aria-label="Playback speed">
+        <option value="4000">0.5×</option>
+        <option value="2200" selected>1×</option>
+        <option value="1100">2×</option>
+        <option value="500">4×</option>
+      </select>
+      <span id="step-counter" class="step-counter"></span>
+    </div>
+    <div id="step-title" class="step-title"></div>
+    <div id="log-meta" class="log-meta"></div>
+    <button id="toggle-drawer" class="icon-btn" aria-expanded="false" aria-controls="drawer" aria-label="Details" title="What happened, bot thinking and the final score (D)">
+      <span class="btn-ico" aria-hidden="true">ⓘ</span><span class="btn-txt">Details </span><span aria-hidden="true" class="drawer-arrow">▸</span>
+    </button>
+  </header>
+
+  <div id="timeline" class="timeline" hidden>
+    <input id="scrubber" class="scrubber" type="range" min="0" max="0" value="0" aria-label="Step">
+    <div id="markers" class="markers"></div>
+    <div id="diffs" class="diffs" role="group" aria-label="Differences from the bot" hidden></div>
+  </div>
+
+  <div id="review-strip" class="rv-strip" aria-live="polite" hidden></div>
+
+  <div class="layout">
+    <main id="board" class="board"></main>
+
+    <aside id="drawer" class="drawer" hidden>
+      <div class="overlay-head"><b>Details</b><button class="icon-btn overlay-close" id="close-drawer" aria-label="Close details">✕</button></div>
+      <details id="review-section" class="dsec" open hidden>
+        <summary>Game review</summary>
+        <div id="review"></div>
+      </details>
+      <details class="dsec" open>
+        <summary>What the bot is thinking <span class="hint">this decision</span></summary>
+        <div id="annotations" class="annotations"></div>
+      </details>
+      <details id="outlook-section" class="dsec" hidden>
+        <summary>The bot's estimate of each player's chances</summary>
+        <div id="outlook-names"></div>
+        <div id="outlook"></div>
+        <p class="hint">+1: expected to finish first. −1: last. Click the graph to jump.</p>
+        <b class="hint">Biggest swings</b>
+        <ol id="swings" class="swings"></ol>
+      </details>
+      <details class="dsec" open>
+        <summary>What happened</summary>
+        <ul id="events" class="events"></ul>
+      </details>
+      <details id="final-section" class="dsec">
+        <summary>Final score</summary>
+        <div id="final"></div>
+      </details>
+    </aside>
+  </div>
+
+  <script type="module" src="/static/replay.js"></script>
+</body>
+</html>
