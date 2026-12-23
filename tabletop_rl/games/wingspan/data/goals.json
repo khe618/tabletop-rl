@@ -1,0 +1,26 @@
+{
+ "goals": [
+  {"id": "birds_in_forest", "count": {"type": "birds", "habitat": "forest"}, "tile_with": "eggs_in_forest"},
+  {"id": "eggs_in_forest", "count": {"type": "eggs", "habitat": "forest"}, "tile_with": "birds_in_forest"},
+  {"id": "birds_in_grassland", "count": {"type": "birds", "habitat": "grassland"}, "tile_with": "eggs_in_grassland"},
+  {"id": "eggs_in_grassland", "count": {"type": "eggs", "habitat": "grassland"}, "tile_with": "birds_in_grassland"},
+  {"id": "birds_in_wetland", "count": {"type": "birds", "habitat": "wetland"}, "tile_with": "eggs_in_wetland"},
+  {"id": "eggs_in_wetland", "count": {"type": "eggs", "habitat": "wetland"}, "tile_with": "birds_in_wetland"},
+  {"id": "bowl_birds_with_eggs", "count": {"type": "birds_with_eggs", "nest": "bowl"}, "tile_with": "eggs_in_bowl_nests"},
+  {"id": "eggs_in_bowl_nests", "count": {"type": "eggs", "nest": "bowl"}, "tile_with": "bowl_birds_with_eggs"},
+  {"id": "cavity_birds_with_eggs", "count": {"type": "birds_with_eggs", "nest": "cavity"}, "tile_with": "eggs_in_cavity_nests"},
+  {"id": "eggs_in_cavity_nests", "count": {"type": "eggs", "nest": "cavity"}, "tile_with": "cavity_birds_with_eggs"},
+  {"id": "ground_birds_with_eggs", "count": {"type": "birds_with_eggs", "nest": "ground"}, "tile_with": "eggs_in_ground_nests"},
+  {"id": "eggs_in_ground_nests", "count": {"type": "eggs", "nest": "ground"}, "tile_with": "ground_birds_with_eggs"},
+  {"id": "platform_birds_with_eggs", "count": {"type": "birds_with_eggs", "nest": "platform"}, "tile_with": "eggs_in_platform_nests"},
+  {"id": "eggs_in_platform_nests", "count": {"type": "eggs", "nest": "platform"}, "tile_with": "platform_birds_with_eggs"},
+  {"id": "total_birds", "count": {"type": "birds"}, "tile_with": "egg_sets"},
+  {"id": "egg_sets", "count": {"type": "egg_sets"}, "tile_with": "total_birds"}
+ ],
+ "two_player_scores": [
+  {"round": 1, "first": 4, "second": 1, "tied_first": 2},
+  {"round": 2, "first": 5, "second": 2, "tied_first": 3},
+  {"round": 3, "first": 6, "second": 3, "tied_first": 4},
+  {"round": 4, "first": 7, "second": 4, "tied_first": 5}
+ ]
+}
