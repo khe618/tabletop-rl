@@ -160,3 +160,17 @@ def test_article_numbers(client):
     names = {c["name"] for c in d["map"]["cards"]}
     assert all(c["name"] in names for q in d["quiz"] for c in q["cards"])
     assert all(max(c["won"][0] for c in q["cards"]) > 0 and abs(sum(c["odds"] for c in q["cards"]) - 1) < .02 for q in d["quiz"])
+
+
+def test_installed_package_has_every_page():
+    """A new folder under static/ needs a pattern in pyproject.toml, or an install lacks it."""
+    import tomllib
+    from pathlib import Path
+
+    import tabletop_rl.ui as ui
+
+    package = Path(ui.__file__).parent
+    config = tomllib.loads((package.parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    patterns = config["tool"]["setuptools"]["package-data"]["tabletop_rl.ui"]
+    packed = {f for p in patterns for f in package.glob(p)}
+    assert {f for f in (package / "static").rglob("*") if f.is_file()} <= packed
