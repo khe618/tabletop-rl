@@ -83,29 +83,49 @@
 .b-line i { position: absolute; top: 9px; margin-left: -7px; box-shadow: 0 0 0 2px var(--card); }
 .b-line u { position: absolute; top: 15px; height: 2px; background: var(--rule); }
 
-/* quiz */
-.b-hand { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 10px; margin: 14px 0; }
-.b-card { display: flex; flex-direction: column; min-height: 150px; padding: 0; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; background: var(--card); font: 400 14px/1.35 var(--font); color: var(--ink); text-align: left; cursor: pointer; }
-.b-card::before { content: ""; height: 30px; background: var(--c); }
-.b-card > span { padding: 9px 10px 0; }
-.b-card > span + span { color: var(--ink-2); font-size: 13px; padding-top: 3px; }
-.b-card strong { font-weight: 550; font-size: 15px; }
-.b-card em { margin-top: auto; padding: 6px 10px 9px; font-style: normal; font-weight: 550; font-size: 19px; font-variant-numeric: tabular-nums; }
-.b-card em small { display: block; font-size: 12px; font-weight: 400; color: var(--ink-2); }
-.b-card:not(:disabled):hover { border-color: var(--ink); }
-.b-card:disabled { cursor: default; color: var(--ink); }
-.b-card.b-mine { outline: 2px solid var(--ink); outline-offset: 1px; }
-.b-card.b-best em { color: var(--seat-1); }
+/* quiz: the game's own table (its stylesheet is seven_wonders.css) */
+.b-post .b-wide { width: min(1240px, 100vw - 96px); margin-left: 50%; transform: translateX(-50%); }
+.b-table7 { position: relative; aspect-ratio: 1280 / 760; border-radius: 12px; overflow: hidden; }
+#quiz .b-turn { min-height: 3em; max-width: none; margin-bottom: 12px; }
+.b-table7 .b-can { cursor: pointer; }
+.b-table7 .b-can:hover, .b-table7 .b-can:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.b-table7 .b-cannot { opacity: .45; }
+.b-table7 .card.b-yours { outline: 5px solid #fff; outline-offset: 0; filter: none; opacity: 1; }
+.b-table7 .phone .card.b-yours { outline: 3px solid var(--ink); }
+.b-verdict { display: flex; gap: 14px 28px; align-items: flex-start; justify-content: space-between; margin-top: 16px; }
+.b-verdict .s-act { flex: none; }
+.b-verdict .s-act[hidden] { display: none; }
 .b-say { min-height: 3.4em; }
 
-/* the small counting game */
-.b-piles { display: grid; grid-template-columns: repeat(21, minmax(0, 1fr)); gap: 3px; }
-.b-piles div { text-align: center; font-variant-numeric: tabular-nums; }
-.b-piles i { display: grid; place-items: center; height: 46px; border-radius: 6px; font: 500 16px/1 var(--font); background: var(--bg); color: var(--fg); }
-.b-piles span { font-size: 13px; color: var(--ink-3); }
-.b-stones { display: flex; flex-wrap: wrap; gap: 6px; min-height: 26px; margin: 4px 0 16px; }
-.b-stones i { width: 22px; height: 22px; border-radius: 50%; background: var(--brand); }
-.b-vs { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--rule); }
+/* blackjack: the strategy card filling in */
+.bj-ctl input { flex: 1 1 200px; min-width: 0; height: 42px; margin: 0; accent-color: var(--brand); }
+.bj-ctl .s-act { min-width: 148px; }
+.b-post .fig .bj-count { min-width: 12.5em; margin: 0; text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.bj-count b { color: var(--ink); font-size: 20px; }
+.bj-hands { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 26px; }
+.bj-hands > div { height: 104px; padding: 9px 10px; border-radius: 10px; background: var(--paper-2); overflow: hidden; }
+.bj-hands .bj-won { background: #d3e8de; }
+.bj-hands .bj-lose { background: #f6e3cf; }
+.b-post .fig .bj-hands p { display: flex; gap: 3px; margin: 0 0 5px; }
+.bj-hands i { flex: 0 1 22px; display: grid; place-items: center; min-width: 0; height: 27px; border-radius: 4px; background: #fff; font: 500 13px/1 var(--font); }
+.bj-hands small { display: block; font-size: 12px; line-height: 1.25; color: var(--ink-2); }
+.bj-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 40px; }
+.bj-card { display: grid; grid-template-columns: 42px repeat(10, minmax(0, 1fr)); gap: 2px; align-items: center; font-variant-numeric: tabular-nums; }
+.bj-h, .bj-r { font-size: 13px; color: var(--ink-3); text-align: center; }
+.bj-h:first-child, .bj-r { text-align: left; }
+.bj-card button { height: 27px; padding: 0; border: 0; border-radius: 4px; background: var(--paper-2); font: 600 13px/1 var(--font); color: #fff; cursor: pointer; }
+.bj-card .bj-h { background: #0e7a5a; } .bj-card .bj-s { background: #b86200; } .bj-card .bj-d { background: #5a55c9; }
+.bj-card span.bj-h { background: none; }
+.bj-card .bj-h.bj-wrong, .bj-key .bj-pale { background: #d3e8de; color: #0a5a42; }
+.bj-card .bj-s.bj-wrong { background: #f6e3cf; color: #8a4a00; }
+.bj-card .bj-d.bj-wrong { background: #e0dff6; color: #4541a8; }
+.bj-card button:hover, .bj-card .bj-pick { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink); position: relative; z-index: 1; }
+.b-post .fig .bj-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 22px; font-size: 14px; color: var(--ink-2); }
+.bj-key i { display: inline-grid; place-items: center; width: 22px; height: 20px; margin-right: 6px; border-radius: 4px; font: 600 12px/1 var(--font); color: #fff; }
+.b-post .fig .bj-right { margin: 0 0 4px; font-size: 18px; font-variant-numeric: tabular-nums; }
+.bj-right b { font-size: 30px; font-weight: 500; }
+.fig .bj-lost { min-height: 3em; margin-bottom: 14px; font-variant-numeric: tabular-nums; }
+.bj-why { padding-top: 14px; border-top: 1px solid var(--rule); font-size: 14px; }
 
 /* diagrams and the card map */
 .b-pass { max-width: 440px; }
@@ -128,18 +148,24 @@
 .b-odds { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 
 @media (max-width: 760px) {
+  .b-post .b-wide { width: auto; margin-left: 0; transform: none; }
+  .b-table7 { aspect-ratio: auto; height: 720px; }
+  #quiz .b-turn { min-height: 6em; }
+  .b-verdict { flex-direction: column; }
   .b-post { font-size: 17px; }
   .b-post h1 { margin-top: 32px; }
   .b-post h2 { margin-top: 56px; font-size: 27px; }
   .b-two, .b-list a { grid-template-columns: minmax(0, 1fr); }
   .b-list a { gap: 18px; }
   .b-bar { grid-template-columns: var(--name-s, 122px) minmax(0, 1fr) 42px; gap: 8px; font-size: 14px; }
-  .b-hand { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); }
-  .b-piles { grid-template-columns: repeat(11, minmax(0, 1fr)); row-gap: 8px; }
+  .bj-two { grid-template-columns: minmax(0, 1fr); }
+  .bj-hands { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bj-hands > div:nth-child(n+3) { display: none; }
+  .b-post .fig .bj-count { flex: 1 1 100%; order: -1; text-align: left; }
+  .bj-card { grid-template-columns: 36px repeat(10, minmax(0, 1fr)); }
   .b-map text { font-size: 26px; stroke-width: 6px; }
   .b-map circle { r: 13px; }
   .b-map circle:first-child { r: 24px; }
-  .b-card { min-height: 128px; }
   .b-dots > div { grid-template-columns: 98px minmax(0, 1fr) 82px; gap: 10px; font-size: 14px; }
   .b-pass text { font-size: 19px; }
   .b-svg text.b-big { font-size: 30px; }

@@ -12,8 +12,9 @@ from pathlib import Path
 import numpy as np
 
 from tabletop_rl.games.seven_wonders.card_text import effects_label
-from tabletop_rl.games.seven_wonders.engine.state import CARDS, WONDERS
-from tabletop_rl.games.seven_wonders.env import WONDER_IDS
+from tabletop_rl.games.seven_wonders.engine.state import CARDS, WONDERS, State
+from tabletop_rl.games.seven_wonders.env import WONDER_IDS, SevenWondersEnv
+from tabletop_rl.games.seven_wonders.replay_plugin import SevenWondersPlugin, card_catalog
 from tabletop_rl.rl.agents import load_params
 from wonders_lab import AGENT, BUILD, CARD_NAMES, COLOR, N_NAMES, ROOT, WONDER, DISCARD
 
@@ -114,6 +115,16 @@ def card_map() -> dict:
                        "near": [[int(j), round(float(S[i, j]), 2)] for j in near[i, :4]]} for i, c in enumerate(ids)]}
 
 
+def quiz_table(seed: int) -> dict:
+    """The opening deal as the first player sees it, for the game's own renderer."""
+    import wonders_core as wc
+    env = SevenWondersEnv()
+    env.reset(0)
+    env.state = State.from_dict(wc.Game.new(seed).to_state_dict())
+    plugin = SevenWondersPlugin()
+    return {"view": plugin.play_view(env, 0, None, 0), "seats": plugin.play_context(env, ["You", "Left neighbour", "Right neighbour"])["seats"]}
+
+
 def figures(raw: Path) -> None:
     doc: dict = {"boards": BOARDS}
     d = pool(raw, "base")
@@ -204,7 +215,9 @@ def figures(raw: Path) -> None:
     h = np.load(raw / "hands-0.npz")
     doc["quiz"] = [{"boards": h["board"][i].tolist(), "cards": [
         {"name": CARD_NAMES[c], "color": COL[c], "won": mean_ci(h["won"][i][k]), "odds": round(float(h["odds"][i][k]), 3)}
-        for k, c in enumerate(h["card"][i]) if c >= 0]} for i in range(len(h["seed"]))]
+        for k, c in enumerate(h["card"][i]) if c >= 0], **quiz_table(int(h["seed"][i]))} for i in range(len(h["seed"]))]
+    names = {c for q in doc["quiz"] for c in q["view"]["players"][0]["hand"]}
+    doc["quiz_cards"] = {c: v for c, v in card_catalog().items() if c in names}
     doc["quiz_games"] = h["won"].shape[2]
     doc["map"] = card_map()
     OUT.parent.mkdir(exist_ok=True)
