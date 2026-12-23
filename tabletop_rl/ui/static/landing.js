@@ -100,11 +100,13 @@ async function more(g, turn) {
   const p = log?.review?.players[0];
   $("review").hidden = !p;
   if (p) {
-    $("rv-score").textContent = `The bot would have made the same choice ${p.agreed} of ${p.decisions} times`;
+    const costly = p.costly.length > 0;
+    $("rv-score").textContent = costly ? `${p.costly.length} of ${p.decisions} moves cost real winning chances` : `The bot would have made the same choice ${p.agreed} of ${p.decisions} times`;
     $("rv-open").href = reviewHref(log.path, p.seat);
-    $("rv-list").innerHTML = p.apart.slice(0, 3).map((d) => `<li><a href="${esc(reviewHref(log.path, p.seat, d.step))}">
+    $("rv-list").innerHTML = (costly ? p.costly : p.apart).slice(0, 3).map((d) => `<li><a href="${esc(reviewHref(log.path, p.seat, d.step))}">
       <span>${esc(stepName(log.views[d.step]))}</span>
-      ${movesHtml([{ ...d.best, label: `Bot: ${d.best.label}`, chosen: true }, { ...d.played, label: `Played: ${d.played.label}` }], { count: 2, reveal: true })}</a></li>`).join("");
+      ${costly ? movesHtml([{ p: d.better.win, label: `Better: ${d.better.label}`, chosen: true }, { p: d.played.win, label: `Played: ${d.played.label}` }], { count: 2, reveal: true })
+        : movesHtml([{ ...d.best, label: `Bot: ${d.best.label}`, chosen: true }, { ...d.played, label: `Played: ${d.played.label}` }], { count: 2, reveal: true })}</a></li>`).join("");
   }
   $("study").hidden = !strategy;
   if (strategy) {

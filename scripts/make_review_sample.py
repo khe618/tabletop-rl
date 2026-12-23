@@ -1,6 +1,7 @@
 """Write the example review shown on the site.
 
-    python scripts/make_review_sample.py --seed 11
+    python scripts/make_review_sample.py --seed 33
+    python scripts/add_analysis.py samples/seven_wonders/review-example_seed33.json
 
 One seat is played by a simple scripted bot standing in for a person, through
 the same play session a visitor uses; the trained bot plays the other two and

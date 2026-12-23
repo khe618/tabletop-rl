@@ -8,15 +8,16 @@
 //
 // Layout: a thin bar (transport + step title), a timeline with jump-to
 // markers, the board, which the game renderer owns edge to edge, and the
-// details drawer (bot thinking, events, final score).
+// details drawer (win chances, this move, the review, events, final score).
 //
 // "#log=<path>&step=<n>" opens a replay; "&review=<seat>" goes over that
-// player's game with the bot (review.js), from the first difference unless a
+// player's game with the bot (review.js), from the first costly move unless a
 // step is given; "&auto" starts playing it.
 
 import { $, esc, finalTableHtml, loadGame } from "./common.js";
-import { legendHtml, Outlook, outlookOf, seatName, signed, swings } from "./outlook.js";
-import { Review } from "./review.js";
+import { legendHtml, Outlook, outlookOf, seatName } from "./outlook.js";
+import { lost, Review } from "./review.js";
+import { percent, WinChart } from "./winchart.js";
 
 const ui = {
   data: null,        // current log detail from the API
@@ -28,7 +29,10 @@ const ui = {
   showAllMoves: false,
   wasAtEnd: false,
   review: null,      // the bot's review of a person's game, when the log has one
-  outlook: null,     // graph of the bots' estimates, when the log has them
+  analysis: null,    // how far the server is with what each move was worth
+  wins: null,        // graph of the win chances
+  outlook: null,     // graph of the bots' estimates, when there are no win chances
+  showOthers: false,
 };
 
 // ------------------------------------------------------------------ one log
@@ -58,10 +62,15 @@ async function openLog(path, step = null, seat = null) {
       title="Jump to ${esc(v.marker)}">${esc(v.marker)}</button>` : ""))
     .join("");
   renderFinal();
-  drawOutlook();
+  ui.wins?.close();
+  ui.wins = null;
+  ui.step = 0;
+  ui.analysis = { state: data.wins ? "done" : "working", progress: 0 };
   drawReview(seat);
-  setDrawer(drawerDefault(!!ui.outlook));
+  setDrawer(drawerDefault(!!(data.wins || Object.keys(data.annotations || {}).length)));
+  drawChart();
   go(step ?? ui.review?.order[0] ?? 0);
+  if (!data.wins) followAnalysis(data);
 }
 
 // Go over a person's game with the bot (the log says whose moves it looked at).
@@ -70,8 +79,9 @@ function drawReview(seat) {
   if (!ui.data.review) return;
   ui.review = new Review({ section: $("review-section"), box: $("review"), strip: $("review-strip"), marks: $("diffs") }, ui.data, seat, {
     onStep: (step) => { stopPlay(); if (phone()) setDrawer(false); go(step); },
-    onSeat: () => go(ui.step, ui.review.me.seat),
+    onSeat: () => { drawChart(); go(ui.step, ui.review.me.seat); },
   });
+  ui.review.update(ui.analysis.state, ui.analysis.progress);
   ui.sitAt = ui.review.me.seat;
 }
 function closeReview() {
@@ -80,27 +90,64 @@ function closeReview() {
   ui.sitAt = null;
 }
 
-// The bots' estimates over the whole game, and where they moved most.
-function drawOutlook() {
+// Each player's chance to win over the whole game; the bots' own estimates
+// where the server can't work that out.
+function drawChart() {
+  const names = (ui.data.meta?.players || []).map(seatName);
+  const seek = (step) => { stopPlay(); go(step); };
+  const wins = ui.data.wins;
+  const working = ui.analysis?.state === "working";
+  const values = wins || working ? [] : outlookOf(ui.data.annotations, names.length, ui.data.views.length);
+  const any = values.some((l) => l.some((v) => v != null));
+  $("wins-section").hidden = !wins && !working;
+  $("wins-wait").hidden = !working;
+  if (working) {
+    $("wins-wait").querySelector("span").textContent = wins ? "Checking each move" : "Playing the game out";
+    $("wins-wait").querySelector("i i").style.width = `${Math.max(3, ui.analysis.progress * 100)}%`;
+  }
+  if (wins && ui.wins) ui.wins.update(wins);
+  else if (wins) ui.wins = new WinChart($("wins"), { wins, names, views: ui.data.views, onSeek: seek });
+  else { ui.wins?.close(); ui.wins = null; }
+  ui.wins?.mark(ui.review ? ui.review.me.seat : null, ui.review ? ui.review.found : []);
+  ui.wins?.go(ui.step);
   ui.outlook?.close();
   ui.outlook = null;
-  const names = (ui.data.meta?.players || []).map(seatName);
-  const values = outlookOf(ui.data.annotations, names.length, ui.data.views.length);
-  const any = values.some((l) => l.some((v) => v != null));
   $("outlook-section").hidden = !any;
   if (!any) return;
   $("outlook-names").innerHTML = legendHtml(names);
   ui.outlook = new Outlook($("outlook"), {
-    values, at: 0, ghost: true, legend: $("outlook-names"), label: "Each bot's estimate of its result, over the game",
-    onSeek: (step) => { stopPlay(); go(step); },
+    values, at: ui.step, ghost: true, legend: $("outlook-names"), label: "Each bot's estimate of its result, over the game", onSeek: seek,
   });
-  $("swings").innerHTML = swings(values).map((s) => `<li><button data-step="${s.at}" style="--c:var(--seat-${(s.seat % 6) + 1})">
-    <span><i></i>${esc(names[s.seat])}, ${esc(String(ui.data.views[s.at].title || `step ${s.at}`).split(" · ").slice(0, 2).join(", "))}</span><b>${signed(s.by)}</b></button></li>`).join("");
 }
-$("swings").addEventListener("click", (e) => {
-  const b = e.target.closest("button");
-  if (b) { stopPlay(); go(Number(b.dataset.step)); }
+$("wins-how").addEventListener("click", () => {
+  const open = $("wins-note").hidden;
+  $("wins-note").hidden = !open;
+  $("wins-how").setAttribute("aria-expanded", String(open));
 });
+
+// What each move was worth. The server works it out when a game is first
+// opened, so ask until it is done, showing what is there so far.
+async function followAnalysis(data) {
+  let wait = 1000, misses = 0;
+  while (ui.data === data) {
+    let got = null;
+    try {
+      const res = await fetch(`/api/analysis/${data.path.split("/").map(encodeURIComponent).join("/")}`);
+      if (res.ok) got = await res.json();
+    } catch { /* try again */ }
+    if (ui.data !== data) return;
+    if (!got && ++misses < 4) { await new Promise((r) => setTimeout(r, 3000)); continue; }
+    got ??= { state: "off", progress: 0 };
+    ui.analysis = got;
+    if (got.wins) Object.assign(data, { wins: got.wins, annotations: got.annotations, review: got.review });
+    ui.review?.update(got.state, got.progress);
+    drawChart();
+    renderAnnotations();
+    if (got.state !== "working") return;
+    await new Promise((r) => setTimeout(r, wait));
+    wait = Math.min(4000, wait + 500);
+  }
+}
 
 // seat: also move to that player's place at the table
 function go(step, seat = ui.sitAt) {
@@ -128,6 +175,7 @@ function go(step, seat = ui.sitAt) {
   $("events").innerHTML = ev.length ? ev.map((e) => `<li>${esc(e)}</li>`).join("")
     : `<li class="muted">Nothing yet.</li>`;
   renderAnnotations();
+  ui.wins?.go(ui.step);
   ui.outlook?.go(ui.step);
   ui.review?.go(ui.step);
   const atEnd = ui.step === n - 1;
@@ -137,47 +185,33 @@ function go(step, seat = ui.sitAt) {
   history.replaceState(null, "", `#log=${encodeURIComponent(ui.data.path)}&step=${ui.step}${ui.review ? `&review=${ui.review.me.seat}` : ""}`);
 }
 
+// This decision: what each move was worth where that is known (a review), and
+// how likely the bot was to make it.
 function renderAnnotations() {
   const rows = ui.data.annotations?.[String(ui.step)];
   const el = $("annotations");
   if (!rows || !rows.length) {
-    const any = ui.data.annotations && Object.keys(ui.data.annotations).length;
-    el.innerHTML = `<p class="muted">${any ? "No annotations for this decision." : "This log has no annotations (bots that report move probabilities add them)."}</p>`;
+    el.innerHTML = `<p class="muted">${ui.step === ui.data.views.length - 1 ? "The game is over." : "Nothing recorded for this decision."}</p>`;
     return;
   }
-  const K = ui.showAllMoves ? Infinity : 5;
-  let html = "";
-  for (const r of rows) {
-    let value = "";
-    if (typeof r.value === "number") {
-      const v = Math.max(-1, Math.min(1, r.value));
-      const left = v < 0 ? 50 + v * 50 : 50;
-      const width = Math.abs(v) * 50;
-      const col = v >= 0 ? "var(--good)" : "var(--bad)";
-      value = `<span class="ann-value">chances ${signed(r.value)}
-        <span class="vbar"><span style="left:${left}%;width:${width}%;background:${col}"></span></span></span>`;
-    }
-    html += `<div class="ann-player"><div class="ann-head"><span><i style="--c:var(--seat-${(r.seat % 6) + 1})"></i>${esc(seatName(ui.data.meta?.players?.[r.seat] || r.player))}</span>${value}</div>`;
-    const moves = r.moves || [];
-    for (const mv of moves.slice(0, K)) {
-      html += `<div class="move${mv.chosen ? " chosen" : ""}" title="${esc(mv.label)}">
-        <span class="lbl">${mv.chosen ? "✓ " : ""}${esc(mv.label)}</span>
-        <span class="bar"><span style="width:${(mv.p * 100).toFixed(1)}%"></span></span>
-        <span class="pct">${(mv.p * 100).toFixed(1)}%</span></div>`;
-    }
-    const chosenHidden = moves.slice(K).find((m) => m.chosen);
-    if (chosenHidden) {
-      html += `<div class="move chosen"><span class="lbl">✓ ${esc(chosenHidden.label)}</span>
-        <span class="bar"><span style="width:${(chosenHidden.p * 100).toFixed(1)}%"></span></span>
-        <span class="pct">${(chosenHidden.p * 100).toFixed(1)}%</span></div>`;
-    }
-    html += "</div>";
-  }
-  const longest = Math.max(...rows.map((r) => (r.moves || []).length));
-  if (longest > 5) {
-    html += `<button class="link-btn" id="toggle-moves">${ui.showAllMoves ? "Show top 5" : `Show all moves (${longest})`}</button>`;
-  }
-  el.innerHTML = html;
+  const mine = ui.review ? rows.filter((r) => r.seat === ui.review.me.seat) : rows;
+  const rest = rows.filter((r) => !mine.includes(r));
+  const longest = Math.max(0, ...mine.map((r) => r.moves.filter((m) => r.moves.every((x) => x.win == null) || m.win == null).length));
+  el.innerHTML = (mine.map((r) => movesTable(r, ui.showAllMoves)).join("") || `<p class="muted">Nothing to decide here.</p>`)
+    + (longest > 5 || (longest && mine.some((r) => r.moves.some((m) => m.win != null))) ? `<button class="link-btn" id="toggle-moves">${ui.showAllMoves ? "Show fewer moves" : "Show every move"}</button>` : "")
+    + (rest.length ? `<details class="others" ${ui.showOthers ? "open" : ""}><summary>The other players</summary>${rest.map((r) => movesTable(r, false)).join("")}</details>` : "");
+}
+function movesTable(r, all) {
+  const known = r.moves.some((m) => m.win != null);
+  const best = known && r.moves.reduce((a, m) => ((m.win ?? -1) > (a.win ?? -1) ? m : a));
+  const moves = known ? r.moves.filter((m) => m.win != null || all).sort((a, b) => (b.win ?? -1) - (a.win ?? -1) || b.p - a.p)
+    : r.moves.filter((m, i) => all || i < 5 || m.chosen);
+  const cost = (m) => (m.win == null ? "" : m === best ? "" : !m.clear ? `<span title="Too close to call">≈</span>` : `<span class="rv-loss">${lost(m.loss)}</span>`);
+  return `<div class="ann-player"><div class="mt${known ? " ev" : ""}">
+    <div class="mt-head"><span class="mt-who" style="--c:var(--seat-${(r.seat % 6) + 1})"><i></i>${esc(seatName(ui.data.meta?.players?.[r.seat] || r.player))}</span>${known ? `<span class="mt-win">Win chance</span>` : ""}<span>Bot's odds</span></div>
+    ${moves.map((m) => `<div class="mt-row${m.chosen ? " chosen" : ""}"><span class="lbl" title="${esc(m.label)}">${esc(m.label)}${m.chosen ? " <em>played</em>" : ""}</span>
+      ${known ? `<span class="mt-cost">${cost(m)}</span><b>${m.win == null ? "" : percent(m.win)}</b>` : ""}<span class="mt-p">${percent(m.p)}</span>
+      <i class="mt-bar"><i style="width:${((known ? m.win ?? 0 : m.p) * 100).toFixed(1)}%"></i></i></div>`).join("")}</div></div>`;
 }
 
 function renderFinal() {
@@ -256,6 +290,7 @@ $("markers").addEventListener("click", (e) => {
 $("annotations").addEventListener("click", (e) => {
   if (e.target.id === "toggle-moves") { ui.showAllMoves = !ui.showAllMoves; renderAnnotations(); }
 });
+$("annotations").addEventListener("toggle", (e) => { if (e.target.isConnected) ui.showOthers = e.target.open; }, true);
 document.addEventListener("keydown", (e) => {
   if (!ui.data || e.ctrlKey || e.metaKey || e.altKey) return;
   const tag = document.activeElement?.tagName;

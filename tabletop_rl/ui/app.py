@@ -18,6 +18,7 @@ Endpoints
 ``GET /api/logs``            the log list: every log under the logs directory
                              (recursive) plus the samples directory; with
                              ``public`` only the newest finished games
+``GET /api/analysis/{path}`` the win chances and what each move cost (``analysis.py``)
 ``GET /api/logs/{path}``     one log: meta, views, final, annotations, review
                              (``review.py``; None unless a person played), context
                              (samples live under ``@samples/``)
@@ -101,7 +102,8 @@ from .accounts import (SESSION_COOKIE, SESSION_SECONDS, SIGNIN_COOKIE, SIGNIN_SE
                        SignInFailed, User)
 from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
-from .review import review_of
+from .analysis import Analyses
+from .review import add_worth, review_of
 from .rooms import CLEANUP_EVERY, CLOSE_AUTH, PRESENCE_EVERY, Outbox, RoomManager, clean_name, close_code
 from .saved import PATH as SAVED_PATH
 from .saved import SavedGames, Unavailable
@@ -437,6 +439,7 @@ class LogStore:
             log = plugin.load_log(path)
             ctx = plugin.context(log) if hasattr(plugin, "context") else {}
             meta, rows = plugin.meta(log), plugin.annotations(log)
+            add_worth(rows, raw.get("analysis"))
             data = {
                 "path": rel,
                 "game": plugin.name,
@@ -448,6 +451,7 @@ class LogStore:
                 "final": plugin.final(log),
                 "review": review_of(raw, rows, meta.get("players") or []),   # marks its rows, so before them
                 "annotations": {str(k): v for k, v in rows.items()},
+                "wins": (raw.get("analysis") or {}).get("wins"),
                 "context": ctx,
             }
         except Exception as e:  # noqa: BLE001
@@ -457,6 +461,27 @@ class LogStore:
         while len(self._detail) > self._cache_size:
             self._detail.popitem(last=False)
         return data
+
+    def analysed(self, rel: str, analyses: Analyses) -> dict:
+        """What the moves of a game were worth, as far as that is known by now:
+        the parts of ``detail`` it changes, and how far along it is."""
+        path = self.resolve(rel)
+        try:
+            plugin, raw = self._read(path)
+        except (OSError, ValueError) as e:
+            raise HTTPException(422, f"cannot read {rel}: {e}") from None
+        if plugin is None:
+            raise HTTPException(422, f"no game plugin recognises {rel}")
+        got = analyses.get(rel, plugin.name, raw)
+        out = {"state": got["state"], "progress": got["progress"]}
+        if got["block"]:
+            data = self.detail(rel)
+            rows = {int(k): [{**r, "moves": [dict(m) for m in r.get("moves") or []]} for r in v]
+                    for k, v in data["annotations"].items()}
+            add_worth(rows, got["block"])
+            out |= {"wins": got["block"].get("wins"), "annotations": {str(k): v for k, v in rows.items()},
+                    "review": review_of(raw, rows, data["meta"].get("players") or [])}
+        return out
 
 
 def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None = None,
@@ -472,6 +497,9 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
                      samples=Path(samples_dir) if samples_dir is not None else None, saved=saved)
     play = PlayManager(registry, Path(logs_dir), Path(runs_dir), saved)
     rooms = RoomManager(play)
+    analyses = Analyses(Path(logs_dir), play, saved)
+    if os.environ.get("LIVE_ANALYSIS", "1") != "0":
+        play.analyses = analyses        # go over games while they are played
 
     async def _sweep() -> None:
         ticks = max(1, round(CLEANUP_EVERY / PRESENCE_EVERY))
@@ -493,6 +521,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+            analyses.close()
             if saved is not None:
                 await asyncio.to_thread(saved.close)
 
@@ -916,6 +945,12 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     @app.get("/api/logs")
     def list_logs() -> list[dict]:
         return store.listing(public=public)
+
+    @app.get("/api/analysis/{rel:path}")
+    def get_analysis(rel: str) -> dict:
+        """What each move of a game was worth. The first request starts the
+        work; ask again until ``state`` is no longer ``working``."""
+        return store.analysed(rel, analyses)
 
     @app.get("/api/logs/{rel:path}")
     def get_log(rel: str) -> dict:

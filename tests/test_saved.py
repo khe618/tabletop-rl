@@ -128,6 +128,17 @@ def test_a_game_survives_losing_the_disk(tmp_path, pg):
         assert con.execute("SELECT shared FROM saved_games WHERE path = %s", (path,)).fetchone() == (True,)
 
 
+def test_what_moves_were_worth_is_kept_too(pg):
+    db, path = SavedGames(pg), "play/20260101-000000_A_seed5_0a0b0c0d.json"
+    assert until(lambda: db.ready)
+    assert db.analysis(path) is None
+    db.put_analysis(path, '{"v": 1}')
+    db.put_analysis(path, '{"v": 2}')
+    db.put_analysis("play/../x.json", "{}")
+    assert db.analysis(path) == '{"v": 2}' and db.analysis("play/../x.json") is None
+    db.close()
+
+
 def test_the_newest_games_are_listed_with_their_names(tmp_path, pg):
     with psycopg.connect(pg) as con:
         con.execute("DROP TABLE IF EXISTS saved_games")
