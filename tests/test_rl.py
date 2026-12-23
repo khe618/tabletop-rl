@@ -159,7 +159,7 @@ def test_rollout_trajectories_are_consistent():
     assert batch["mask"][np.arange(250), batch["act"]].all()
     # lambda = 1, gamma = 1: every step's return is the seat's terminal reward
     ret = batch["ret"].reshape(50, 5)
-    assert np.allclose(ret, ret[:, :1])
+    assert np.allclose(ret, ret[:, :1], atol=1e-6)      # float32: advantage + value rounds
     assert abs(ret[:, 0].sum() - st["lrew/scripted"]) < 1e-4
     # a learner seat's 5 decisions spend each bid card exactly once
     acts = batch["act"].reshape(50, 5)
