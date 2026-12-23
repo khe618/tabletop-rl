@@ -16,7 +16,8 @@ Annotation contract (``annotations(log)``): ``{view_index: [row, ...]}`` with
 ``row = {"player": str, "moves": [{"label": str, "p": float, "chosen": bool}],
 "value": float (optional)}`` -- one row per player that annotated the
 decision taken at that view. Rows also carry ``seat`` (index), and a move may
-carry extra fields for the game's own renderer.
+carry extra fields for the game's own renderer. A move's ``action`` (its action
+index) lets a review show what it was worth (``analysis.py``).
 
 Demo mode (optional): the landing page calls the renderer's
 ``render(container, view, context, {demo: {odds, reveal}})`` to show a replay

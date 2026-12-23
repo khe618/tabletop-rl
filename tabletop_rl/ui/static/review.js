@@ -1,69 +1,79 @@
-// A finished game gone over with the bot: the summary at the top of the
-// viewer's drawer, the strip above the board and the marks on the timeline. Works on the `review` block
-// of a log (tabletop_rl/ui/review.py); knows nothing about any game.
+// A finished game gone over with the bot: the list of costly moves in the
+// viewer's drawer, the strip above the board and the marks on the timeline.
+// Works on the `review` block of a log (tabletop_rl/ui/review.py); knows
+// nothing about any game.
+//
+// A move is marked for what it cost: how much less often the player wins after
+// it than after the best move tried. Where the server can't work that out, the
+// marks are the moves the bot was surest it wouldn't have played.
 
 import { esc } from "./common.js";
 import { seatName } from "./outlook.js";
+import { percent } from "./winchart.js";
 
-const SHOWN = 5;
-const BIG = 0.5;      // a big difference: the bot preferred its own move by this much
-const pct = (p) => (p < 0.01 ? "<1%" : `${Math.round(p * 100)}%`);
+const SHOWN = 6;
+const BIG_LOSS = 0.15, BIG_GAP = 0.5;      // a large dot
 const when = (view, step) => String(view?.title || `Step ${step}`).split(" · ").slice(0, 2).join(", ");
+export const lost = (p) => `−${Math.max(1, Math.round(p * 100))}%`;
 
 export class Review {
   // els: {section, box, strip, marks}; onStep(step); onSeat(seat): another player's review was picked
   constructor(els, data, seat, { onStep, onSeat }) {
-    Object.assign(this, { els, data, onStep, at: 0 });
-    this.players = data.review.players;
+    Object.assign(this, { els, data, onStep, at: 0, state: "working", progress: 0 });
     this.pick(seat);
-    els.box.onclick = (e) => {
+    const click = (e) => {
       const b = e.target.closest("button");
       if (!b) return;
-      if (b.dataset.seat) { this.pick(Number(b.dataset.seat)); onSeat(this.me.seat); } else onStep(Number(b.dataset.step));
+      if (b.dataset.seat) { this.pick(Number(b.dataset.seat)); onSeat(this.me.seat); } else if (b.dataset.step) onStep(Number(b.dataset.step));
     };
-    els.strip.onclick = (e) => {
-      const b = e.target.closest("button");
-      if (b) onStep(Number(b.dataset.step));
-    };
-    els.marks.onclick = els.strip.onclick;
+    els.box.onclick = els.strip.onclick = els.marks.onclick = click;
     els.section.hidden = els.strip.hidden = els.marks.hidden = false;
   }
   close() { this.els.section.hidden = this.els.strip.hidden = this.els.marks.hidden = true; }
 
+  // The analysis got further (state: working, done or off); `data` holds what is known.
+  update(state, progress) {
+    Object.assign(this, { state, progress });
+    this.pick(this.me.seat);
+  }
   pick(seat) {
-    this.me = this.players.find((p) => p.seat === seat) || this.players[0];
-    this.order = this.me.apart.map((d) => d.step).sort((a, b) => a - b);
+    const players = this.data.review.players;
+    this.me = players.find((p) => p.seat === seat) || players[0];
+    this.byCost = this.state !== "off";
+    // {step, big, from, to, value}: from the move played to the one to compare it with
+    this.found = this.byCost
+      ? this.me.costly.map((d) => ({ step: d.step, big: d.loss >= BIG_LOSS, from: d.played.label, to: d.better.label, value: lost(d.loss), size: d.loss }))
+      : this.me.apart.map((d) => ({ step: d.step, big: d.best.p - d.played.p >= BIG_GAP, from: d.played.label, to: d.best.label,
+        value: `${percent(d.played.p)} vs ${percent(d.best.p)}`, size: 0 }));
+    this.order = this.found.map((d) => d.step).sort((a, b) => a - b);
     this.summary();
     this.marks();
     this.go(this.at);
   }
 
-  // A dot on the timeline per difference, large where the bot was much surer of its own move.
   marks() {
     const last = Math.max(1, this.data.views.length - 1);
-    this.els.marks.innerHTML = [...this.me.apart].sort((a, b) => a.step - b.step).map((d) => {
-      const at = d.step / last, big = d.best.p - d.played.p >= BIG;
-      return `<button data-step="${d.step}" class="${big ? "big" : ""}${at < 0.2 ? " l" : at > 0.8 ? " r" : ""}" style="--at:${at}"><i></i>
-        <span class="df-tip"><small>${big ? "Big difference: " : ""}${esc(when(this.data.views[d.step], d.step))}</small>
-        <span>Played: ${esc(d.played.label)}</span> <b>${pct(d.played.p)}</b> <span>Bot: ${esc(d.best.label)}</span> <b>${pct(d.best.p)}</b></span></button>`;
+    this.els.marks.innerHTML = [...this.found].sort((a, b) => a.step - b.step).map((d) => {
+      const at = d.step / last;
+      return `<button data-step="${d.step}" class="${d.big ? "big" : ""}${at < 0.2 ? " l" : at > 0.8 ? " r" : ""}" style="--at:${at}"><i></i>
+        <span class="df-tip"><small>${esc(when(this.data.views[d.step], d.step))}</small>
+        <span>Played ${esc(d.from)}</span> <b class="rv-loss">${esc(d.value)}</b> <span>${this.byCost ? "Better" : "Bot"}: ${esc(d.to)}</span></span></button>`;
     }).join("");
   }
 
-  item(d) {
-    const where = when(this.data.views[d.step], d.step);
-    return `<li><button data-step="${d.step}"><span class="rv-when">${esc(where)}</span>
-      ${d.same ? "" : `<span>Played: ${esc(d.played.label)}</span><b>${pct(d.played.p)}</b>`}
-      <span>${d.same ? "Played" : "Bot"}: ${esc(d.best.label)}</span><b>${pct(d.best.p)}</b></button></li>`;
-  }
   summary() {
-    const m = this.me, many = this.players.length > 1;
-    this.els.box.innerHTML = `${many ? `<div class="rv-who" role="group" aria-label="Whose game">${this.players.map((p) =>
+    const m = this.me, players = this.data.review.players, working = this.state === "working";
+    const worst = Math.max(...this.found.map((d) => d.size), 0.01);
+    const n = this.found.length;
+    this.els.box.innerHTML = `${players.length > 1 ? `<div class="rv-who" role="group" aria-label="Whose game">${players.map((p) =>
         `<button data-seat="${p.seat}" aria-pressed="${p === m}">${esc(seatName(p.name))}</button>`).join("")}</div>` : ""}
-      <p class="rv-sum">The bot would have made the same choice <b>${m.agreed} of ${m.decisions}</b> times.</p>
-      ${m.apart.length ? `<h4>Where the bot was surest of another move</h4><ol class="rv-list">${m.apart.slice(0, SHOWN).map((d) => this.item(d)).join("")}</ol>` : ""}
-      ${m.close.length ? `<h4>Hard choices, even for the bot</h4><ol class="rv-list">${m.close.map((d) => this.item(d)).join("")}</ol>` : ""}
-      ${m.apart.length ? `<p class="hint">Each dot on the timeline is a difference. A large dot means the bot was much surer of its own move.</p>` : ""}
-      <p class="hint">The percentage is how likely the bot was to make that move. It can be wrong: a difference is worth a look, not always a mistake.</p>`;
+      <div class="rv-tiles"><div><b>${this.byCost ? (working ? `${n}…` : n) : n}</b><span>${this.byCost ? "costly" : "different"} ${n === 1 ? "move" : "moves"}</span></div>
+        <div><b>${m.agreed}<small>/${m.decisions}</small></b><span>matched the bot</span></div></div>
+      ${n ? `<ol class="rv-list">${this.found.slice(0, SHOWN).map((d) => `<li><button data-step="${d.step}">
+        <span class="rv-when">${esc(when(this.data.views[d.step], d.step))}</span><b class="${this.byCost ? "rv-loss" : ""}">${esc(d.value)}</b>
+        ${this.byCost ? `<i class="rv-cost"><i style="width:${((d.size / worst) * 100).toFixed(1)}%"></i></i>` : ""}
+        <span class="rv-swap">${esc(d.from)} <em aria-label="better:">→</em> ${esc(d.to)}</span></button></li>`).join("")}</ol>`
+        : working ? "" : `<p class="hint">${this.byCost ? "No move clearly lowered the chance to win." : "Every move was one the bot might have made."}</p>`}`;
   }
 
   go(step) {
@@ -71,20 +81,25 @@ export class Review {
     const row = (this.data.annotations?.[String(step)] || []).find((r) => r.seat === this.me.seat && r.review);
     const moves = row?.moves || [], played = moves.find((m) => m.chosen);
     let text;
-    if (step === this.data.views.length - 1) text = `<span>Game over. The bot would have made the same choice <b>${this.me.agreed} of ${this.me.decisions}</b> times.</span>`;
-    else if (!played) text = `<span>${esc(seatName(this.me.name))} had nothing to decide here.</span>`;
-    else if (moves.length < 2) text = `<span>${esc(played.label)} was the only move.</span>`;
+    if (step === this.data.views.length - 1) text = "<span>Game over</span>";
+    else if (!played) text = `<span>${esc(seatName(this.me.name))} had nothing to decide here</span>`;
+    else if (moves.length < 2) text = `<span><b>${esc(played.label)}</b> was the only move</span>`;
     else {
-      const best = moves.reduce((a, m) => (m.p > a.p ? m : a), played);
-      text = best === played ? `<span>Played <b>${esc(played.label)}</b>, the bot's choice too (${pct(played.p)})</span>`
-        : `<span>Played <b>${esc(played.label)}</b> (${pct(played.p)})</span><span>The bot's choice: <b>${esc(best.label)}</b> (${pct(best.p)})</span>`;
+      const bot = moves.reduce((a, m) => (m.p > a.p ? m : a), played);
+      const best = moves.filter((m) => m.win != null).reduce((a, m) => (m.win > a.win ? m : a), played);
+      const costly = this.me.costly.find((d) => d.step === step);
+      text = `<span>Played <b>${esc(played.label)}</b></span>`;
+      if (costly) text += `<span><b class="rv-loss">${lost(costly.loss)}</b> win chance</span><span>Better: <b>${esc(best.label)}</b></span>`;
+      else if (played.win != null) text += `<span class="rv-ok">${played === best || !played.clear ? "As good as any move" : "Close to the best move"}</span>`;
+      if (bot === played) text += "<span>The bot's choice too</span>";
+      else if (!costly || bot !== best) text += `<span>The bot's choice: <b>${esc(bot.label)}</b></span>`;
     }
     const prev = this.prev = this.order.filter((s) => s < step).pop();
     const next = this.next = this.order.find((s) => s > step);
-    const nth = this.order.indexOf(step) + 1, n = this.order.length;
+    const nth = this.order.indexOf(step) + 1, n = this.order.length, what = this.byCost ? "costly move" : "difference";
     for (const b of this.els.marks.children) b.toggleAttribute("aria-current", Number(b.dataset.step) === step);
-    const btn = (s, label, key) => `<button title="${label} (${key})" ${s === undefined ? "disabled" : `data-step="${s}"`}>${label}</button>`;
+    const btn = (s, label, key) => `<button title="${label} ${what} (${key})" aria-label="${label} ${what}" ${s === undefined ? "disabled" : `data-step="${s}"`}>${label}</button>`;
     this.els.strip.innerHTML = `<div class="rv-text">${text}</div>
-      ${this.order.length ? `<div class="rv-nav"><span class="rv-n">${nth ? `Difference <b>${nth}</b> of ${n}` : `${n} difference${n > 1 ? "s" : ""}`}</span>${btn(prev, "Previous difference", "P")}${btn(next, "Next difference", "N")}</div>` : ""}`;
+      ${n ? `<div class="rv-nav"><span class="rv-n">${nth ? `${what[0].toUpperCase()}${what.slice(1)} <b>${nth}</b> of ${n}` : `${n} ${what}${n > 1 ? "s" : ""}`}</span>${btn(prev, "Previous", "P")}${btn(next, "Next", "N")}</div>` : ""}`;
   }
 }

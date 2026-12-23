@@ -29,7 +29,7 @@
     </div>
     <div id="step-title" class="step-title"></div>
     <div id="log-meta" class="log-meta"></div>
-    <button id="toggle-drawer" class="icon-btn" aria-expanded="false" aria-controls="drawer" aria-label="Details" title="What happened, bot thinking and the final score (D)">
+    <button id="toggle-drawer" class="icon-btn" aria-expanded="false" aria-controls="drawer" aria-label="Details" title="Win chances, this move and the final score (D)">
       <span class="btn-ico" aria-hidden="true">ⓘ</span><span class="btn-txt">Details </span><span aria-hidden="true" class="drawer-arrow">▸</span>
     </button>
   </header>
@@ -37,7 +37,7 @@
   <div id="timeline" class="timeline" hidden>
     <input id="scrubber" class="scrubber" type="range" min="0" max="0" value="0" aria-label="Step">
     <div id="markers" class="markers"></div>
-    <div id="diffs" class="diffs" role="group" aria-label="Differences from the bot" hidden></div>
+    <div id="diffs" class="diffs" role="group" aria-label="Moves worth a look" hidden></div>
   </div>
 
   <div id="review-strip" class="rv-strip" aria-live="polite" hidden></div>
@@ -47,23 +47,27 @@
 
     <aside id="drawer" class="drawer" hidden>
       <div class="overlay-head"><b>Details</b><button class="icon-btn overlay-close" id="close-drawer" aria-label="Close details">✕</button></div>
-      <details id="review-section" class="dsec" open hidden>
-        <summary>Game review</summary>
-        <div id="review"></div>
-      </details>
-      <details class="dsec" open>
-        <summary>What the bot is thinking <span class="hint">this decision</span></summary>
-        <div id="annotations" class="annotations"></div>
-      </details>
-      <details id="outlook-section" class="dsec" hidden>
-        <summary>The bot's estimate of each player's chances</summary>
+      <section id="wins-section" class="dsec" hidden>
+        <h2 class="dsec-h">Chance to win <button class="ask" id="wins-how" aria-expanded="false" aria-controls="wins-note" title="How this is worked out">?</button></h2>
+        <p id="wins-note" class="hint" hidden>The bot plays the rest of the game many times from each position, with the hidden cards dealt again, and counts who wins. A move's cost is how much less often you win after it than after the best move tried. Differences small enough to be luck show as ≈.</p>
+        <div id="wins-wait" class="wait" hidden><span></span><i><i></i></i></div>
+        <div id="wins"></div>
+      </section>
+      <section id="outlook-section" class="dsec" hidden>
+        <h2 class="dsec-h">Each player's outlook</h2>
         <div id="outlook-names"></div>
         <div id="outlook"></div>
-        <p class="hint">+1: expected to finish first. −1: last. Click the graph to jump.</p>
-        <b class="hint">Biggest swings</b>
-        <ol id="swings" class="swings"></ol>
-      </details>
-      <details class="dsec" open>
+        <p class="hint">+1: expected to finish first. −1: last.</p>
+      </section>
+      <section class="dsec">
+        <h2 class="dsec-h">This move</h2>
+        <div id="annotations" class="annotations"></div>
+      </section>
+      <section id="review-section" class="dsec" hidden>
+        <h2 class="dsec-h">Game review</h2>
+        <div id="review"></div>
+      </section>
+      <details class="dsec">
         <summary>What happened</summary>
         <ul id="events" class="events"></ul>
       </details>

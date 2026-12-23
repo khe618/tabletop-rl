@@ -361,6 +361,21 @@ def test_review_summary():
     r = review_of({"review": {"by": "x", "steps": {"0": [0, 1, 2, 3, 9]}}}, rows, ["Ana", "Bo"])
     (p,) = r["players"]
     assert (p["name"], p["decisions"], p["agreed"]) == ("Ana", 3, 1)      # forced moves don't count; a tie agrees
-    assert [d["step"] for d in p["apart"]] == [3, 0] and [d["step"] for d in p["close"]] == [1]
+    assert [d["step"] for d in p["apart"]] == [3, 0] and p["costly"] == [] and p["judged"] == 0
     assert "review" not in rows[0][1]
     assert review_of({}, rows, []) is None
+
+
+def test_review_marks_what_a_move_cost_not_how_likely_it_was():
+    from tabletop_rl.ui.review import add_worth, review_of
+    row = lambda *ps: [{"seat": 0, "moves": [{"label": f"m{i}", "action": i, "p": p, "chosen": i == 0}  # noqa: E731
+                                             for i, p in enumerate(ps)]}]
+    rows = {0: row(.05, .95), 1: row(.5, .5), 2: row(.05, .95), 3: row(.1, .9), 4: row(.1, .9)}
+    moves = {"0": {"0": {"0": [.50, 0, 0], "1": [.49, .01, .02]}},       # unlikely, but as good
+             "1": {"0": {"0": [.30, .20, .04], "1": [.50, 0, 0]}},       # a toss-up for the bot, but costly
+             "2": {"0": {"0": [.40, .08, .05], "1": [.48, 0, 0]}},       # can't be told from luck
+             "3": {"0": {"0": [.47, .03, .01], "1": [.50, 0, 0]}}}       # clear, but tiny
+    add_worth(rows, {"moves": moves})
+    (p,) = review_of({"review": {"by": "x", "steps": {"0": [0, 1, 2, 3, 4]}}}, rows, ["Ana"])["players"]
+    assert [d["step"] for d in p["costly"]] == [1] and p["costly"][0]["loss"] == .20
+    assert p["costly"][0]["better"]["label"] == "m1" and p["judged"] == 4

@@ -18,20 +18,6 @@ export function outlookOf(annotations, seats, steps) {
   return out;
 }
 
-// The steps where some bot's estimate moved most: [{seat, at, by}] in game order.
-export function swings(values, count = 3) {
-  const all = [];
-  values.forEach((line, seat) => {
-    let prev = null;
-    line.forEach((v, at) => {
-      if (v == null) return;
-      if (prev != null) all.push({ seat, at, by: v - prev });
-      prev = v;
-    });
-  });
-  return all.sort((a, b) => Math.abs(b.by) - Math.abs(a.by)).slice(0, count).sort((a, b) => a.at - b.at);
-}
-
 export const legendHtml = (names) => `<ul class="ol-names">${names.map((n, i) =>
   `<li style="--c:${color(i)}"><i></i>${esc(n)} <b></b></li>`).join("")}</ul>`;
 

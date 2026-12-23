@@ -244,6 +244,9 @@ class PlayManager:
         self.seconds = float(os.environ.get("LOOKAHEAD_SECONDS") or 1.5)
         self._thinking: dict[str, tuple[PolicyAgent, PolicyAgent, Any]] = {}
         self._save_lock = threading.Lock()
+        self.analyses = None           # analysis.Analyses: goes over games while they are played
+        self._acting = 0               # games whose bots are choosing right now
+        self._quiet = threading.Condition()
 
     def gone(self, user: int, really: bool = True) -> None:
         """Account ``user`` is being deleted (or, not ``really``, wasn't after
@@ -447,7 +450,37 @@ class PlayManager:
                 raise PlayError(f"no seat {seat}")
             s.seats[seat] = Seat("human", name or f"Player {seat + 1}", user=user, late=True)
 
+    def wait_quiet(self, longest: float = 30.0) -> None:
+        """Wait until no bot is choosing a move (background work calls this,
+        so that it doesn't slow down anyone's game)."""
+        with self._quiet:
+            self._quiet.wait_for(lambda: not self._acting, longest)
+
     def _advance(self, s: Session) -> None:
+        with self._quiet:
+            self._acting += 1
+        step = s.step
+        try:
+            self._resolve(s)
+        finally:
+            with self._quiet:
+                self._acting -= 1
+                self._quiet.notify_all()
+        if self.analyses is not None and s.step > step and s.reviewed:
+            try:
+                if s.log_path is None:
+                    self.analyses.follow(s.id, s.game, self._so_far(s))
+            except Exception:  # noqa: BLE001 - never cost anyone the game
+                log.exception("could not follow a game of %s", s.game)
+
+    @staticmethod
+    def _so_far(s: Session, names: list[str] | None = None) -> dict:
+        d = s.env.export_log(annotations=s.annotations, players=names)
+        if s.reviewed:
+            d["review"] = {"by": s.reviewer.bot, "steps": {str(p): list(v) for p, v in sorted(s.reviewed.items())}}
+        return d
+
+    def _resolve(self, s: Session) -> None:
         """Let pending bots choose; resolve every decision whose seats have
         all chosen; stop when a human must act or the game is over."""
         env = s.env
@@ -489,11 +522,9 @@ class PlayManager:
 
     def _write_log(self, s: Session) -> None:
         names = [seat.name for seat in s.seats]
-        d = s.env.export_log(annotations=s.annotations, players=names)
+        d = self._so_far(s, names)
         d["seats"] = [seat.public() for seat in s.seats]
         d["mode"] = "play"
-        if s.reviewed:
-            d["review"] = {"by": s.reviewer.bot, "steps": {str(p): v for p, v in sorted(s.reviewed.items())}}
         if any(seat.kind == "human" for seat in s.seats):
             d["public"] = True         # listed on the Watch page (LogStore.latest)
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -513,6 +544,8 @@ class PlayManager:
             s.final = None
         if self.saved is not None:
             self.saved.put(s.log_path, s.game, d, text, self._links(s, d, names, path))
+        if self.analyses is not None and s.reviewed:
+            self.analyses.finish(s.id, s.log_path, s.game, d)
 
     @staticmethod
     def _links(s: Session, raw: dict, names: list[str], path: Path) -> list[dict]:

@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS saved_games (
     shared    boolean NOT NULL DEFAULT false,      -- listed on the Watch page
     log       bytea NOT NULL                       -- the log's JSON, gzipped
 );
+-- what each move was worth (analysis.py); no names in it
+CREATE TABLE IF NOT EXISTS game_analysis (
+    path     text PRIMARY KEY,
+    analysis bytea NOT NULL                        -- JSON, gzipped
+);
 -- accounts (accounts.py)
 CREATE TABLE IF NOT EXISTS users (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -195,7 +200,20 @@ class SavedGames:
             self._cv.notify_all()
         self._thread.join(timeout)
 
+    def put_analysis(self, path: str, text: str) -> None:
+        if PATH.fullmatch(path):
+            blob = gzip.compress(text.encode("utf-8"))
+            self.run(lambda con: con.execute(
+                "INSERT INTO game_analysis (path, analysis) VALUES (%s, %s) "
+                "ON CONFLICT (path) DO UPDATE SET analysis = EXCLUDED.analysis", (path, blob)))
+
     # ------------------------------------------------------------- reading
+    def analysis(self, path: str) -> str | None:
+        if not PATH.fullmatch(path):
+            return None
+        rows = self._read("SELECT analysis FROM game_analysis WHERE path = %s", (path,))
+        return gzip.decompress(bytes(rows[0][0])).decode("utf-8") if rows else None
+
     def _read(self, sql: str, args: tuple) -> list[tuple]:
         import psycopg
         if time.monotonic() < self._down_until:

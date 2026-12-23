@@ -272,7 +272,7 @@ class SevenWondersPlugin:
         "players": "3 players",
         "length": "18 picks over three ages",
         "sample": "@samples/seven_wonders/v1-agent-selfplay_seed2026.json",
-        "review": "@samples/seven_wonders/review-example_seed8.json",   # scripts/make_review_sample.py
+        "review": "@samples/seven_wonders/review-example_seed33.json",   # scripts/make_review_sample.py
         "credit": ("7 Wonders is a game by Antoine Bauza, published by Repos Production. This is an "
                    "unofficial fan project; card names and rules belong to their owners."),
         "official_rules": "https://rprod.com/en/games/7-wonders",
@@ -640,7 +640,7 @@ class SevenWondersPlugin:
                 legal = {action_index(a): a for a in legal_actions(states[i], p)} if i < len(states) else {}
                 moves = []
                 for k, prob in ann.get("probs", {}).items():
-                    move = {"label": f"action {k}", "p": float(prob), "chosen": int(k) == chosen}
+                    move = {"label": f"action {k}", "action": int(k), "p": float(prob), "chosen": int(k) == chosen}
                     try:
                         act = legal.get(int(k)) or index_action(int(k))
                         move["label"] = action_label(act)
