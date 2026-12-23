@@ -35,28 +35,29 @@
       <p class="b-date"><time datetime="2026-12-23">23 December 2026</time></p>
 
       <p>When you bury a green card to keep it from the player collecting science, how much do you gain, and how much does the third player gain for doing nothing? Does it matter which side Babylon sits on? At the table you can't find out, because you only play each deal once. We trained a bot on three-player 7 Wonders by having it play copies of itself. With the bot in all three seats, we can go back to any decision, change it, and see how often each player wins.</p>
-      <p>Here are five opening hands. For each card we could build, we dealt the unseen cards 4,000 ways and let the bot finish the games. The percentages show how often our seat came first, splitting ties.</p>
+      <p>Here’s an opening hand. For each card we could build, we dealt the unseen cards 4,000 ways and let the bot finish the games. The percentages show how often our seat came first, splitting ties.</p>
 
       <figure class="fig b-wide">
         <h3>What would you build first?</h3>
         <div id="quiz"></div>
       </figure>
 
-      <h2>Scriptorium or Timber Yard?</h2>
-      <p>On the last hand the bot favoured Scriptorium over Timber Yard. We won just 9.9% of the games with Scriptorium and 23% with Timber Yard. For each comparison we kept the entire deal fixed, right down to the guilds in Age III. After the opening pick each bot played its preferred move.</p>
+      <h2>How we compare two cards</h2>
+      <p>To compare Press with Ore Vein, we play the same deal twice, changing only the first card. Everything else about the deal stays fixed, right down to the guilds in Age III. Then we repeat that on thousands of deals.</p>
 
       <figure class="fig">
-        <svg class="b-svg" viewBox="0 0 860 190" role="img" aria-label="The same deal is played twice. In one copy a player builds Timber Yard, in the other Baths. Everything else is played by the bot, and the results are compared.">
+        <svg class="b-svg" viewBox="0 0 860 190" role="img" aria-label="The same deal is played twice. In one copy a player builds Press, in the other Ore Vein. Everything else is played by the bot, and the results are compared.">
           <g fill="none" stroke="#8a9c93" stroke-width="2"><path d="M178 95 C230 95 230 45 282 45"/><path d="M178 95 C230 95 230 145 282 145"/><path d="M462 45 H560"/><path d="M462 145 H560"/><path d="M690 45 C730 45 730 95 756 95"/><path d="M690 145 C730 145 730 95 756 95"/></g>
           <rect x="8" y="62" width="170" height="66" rx="10" fill="#e8edea"/><text class="b-strong" x="93" y="91" text-anchor="middle">The same deal</text><text x="93" y="111" text-anchor="middle">all 63 cards</text>
-          <rect x="282" y="15" width="180" height="60" rx="10" fill="#fff" stroke="#d3dcd6"/><rect x="282" y="15" width="12" height="60" rx="4" fill="#8a5a2b"/><text class="b-strong" x="308" y="50">Build Timber Yard</text>
-          <rect x="282" y="115" width="180" height="60" rx="10" fill="#fff" stroke="#d3dcd6"/><rect x="282" y="115" width="12" height="60" rx="4" fill="#3279bd"/><text class="b-strong" x="308" y="150">Build Baths</text>
+          <rect x="282" y="15" width="180" height="60" rx="10" fill="#fff" stroke="#d3dcd6"/><rect x="282" y="15" width="12" height="60" rx="4" fill="#8a9096"/><text class="b-strong" x="308" y="50">Build Press</text>
+          <rect x="282" y="115" width="180" height="60" rx="10" fill="#fff" stroke="#d3dcd6"/><rect x="282" y="115" width="12" height="60" rx="4" fill="#8a5a2b"/><text class="b-strong" x="308" y="150">Build Ore Vein</text>
           <text x="625" y="41" text-anchor="middle">the bot plays</text><text x="625" y="59" text-anchor="middle">the rest</text>
           <text x="625" y="141" text-anchor="middle">the bot plays</text><text x="625" y="159" text-anchor="middle">the rest</text>
           <text class="b-strong" x="764" y="91">Who won</text><text x="764" y="111">more often?</text>
         </svg>
       </figure>
 
+      <p>The bot you can play on this site looks ahead: before each pick it plays out a few possible games. That would take too long over more than a million games, so for the experiments every seat plays the move its network likes best, without looking ahead.</p>
       <p>We give changes in win rate in percentage points. A rise from 33% to 38% is five points. For the tests where we changed one player's rules or information, we used the same 18,000 deals.</p>
 
       <h2>Babylon on the left or the right?</h2>
@@ -197,7 +198,7 @@
 
       <h2>Would we play the same way?</h2>
       <p>These results describe one bot playing the second edition against itself. We haven't tested it against strong human players. Even against copies of itself it had no practice adapting to our restrictions.</p>
-      <p>We'd take Timber Yard in that last quiz hand. We still don't know how often the bot makes mistakes of that size. The version you can play here tries several moves before choosing, so it may play the hand differently.</p>
+      <p>Without looking ahead, the network can also misjudge a hand. We replayed 24 opening hands and it clearly missed the best card on two of them. In the worse one it chose Scriptorium, which won 10% of the time, over Timber Yard, which won 23%. When we let it look ahead, it switched to Timber Yard about two times in three.</p>
       <p>The experiments are in the <a href="https://github.com/khe618/tabletop-rl/tree/main/scripts" rel="noopener">repository</a>, in the scripts that start with <code>wonders_</code>. They run on a home computer with a graphics card.</p>
       <p class="b-next"><a class="s-link" href="/play#new=seven_wonders">Play 7 Wonders against the bot</a><br><a class="s-link" href="/blog/introducing-tabletop-rl">Introducing tabletop-rl</a></p>
     </article>

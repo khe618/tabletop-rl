@@ -19,6 +19,7 @@ from tabletop_rl.rl.agents import load_params
 from wonders_lab import AGENT, BUILD, CARD_NAMES, COLOR, N_NAMES, ROOT, WONDER, DISCARD
 
 OUT = ROOT / "tabletop_rl" / "ui" / "static" / "blog" / "seven-wonders.json"
+QUIZ = 506       # the deal behind the opening quiz: Babylon, night, with Press in hand
 COL = np.array([COLOR[c] for c in CARD_NAMES])
 GREEN = COL == "green"
 IN_PLAY = np.array([any(c.name == n and 3 in c.min_players for c in CARDS.values()) or COLOR[n] == "purple" for n in CARD_NAMES])
@@ -125,6 +126,26 @@ def quiz_table(seed: int) -> dict:
     return {"view": plugin.play_view(env, 0, None, 0), "seats": plugin.play_context(env, ["You", "Left neighbour", "Right neighbour"])["seats"]}
 
 
+def bot_pick(seed: int, tries: int = 25) -> str:
+    """The first card the site's bot builds from that deal: its usual choice, looking ahead as it does there."""
+    import wonders_core as wc
+    from tabletop_rl.games.seven_wonders.search import N_ACT, OBS_DIM, Searcher, forward
+    params = load_params(AGENT)[0]
+    v = wc.VecEnv(1)
+    v.set_state(0, wc.Game.new(seed).to_state_dict())
+    e, s = v.to_act()
+    o, m = np.empty((len(e), OBS_DIM), np.float32), np.empty((len(e), N_ACT), bool)
+    v.observe_into(o, e, s)
+    v.masks_into(m, e, s)
+    me = np.flatnonzero(np.asarray(s) == 0)
+    look = Searcher(params, sims=8, top=5, eta=15.0)      # ``Lookahead``'s settings
+    logits = forward(params, o[me], m[me])[0]
+    picks = [int(look.improve(v, [0], [0], o[me], logits)[0][0].argmax()) for _ in range(tries)]
+    pick = max(set(picks), key=picks.count) - BUILD
+    assert 0 <= pick < N_NAMES, "not a build"
+    return CARD_NAMES[pick]
+
+
 def figures(raw: Path) -> None:
     doc: dict = {"boards": BOARDS}
     d = pool(raw, "base")
@@ -213,10 +234,11 @@ def figures(raw: Path) -> None:
                 v = card_values(x, x["board"].reshape(-1, 8)[:, 0] == b)
                 doc["open_by_board"].append({CARD_NAMES[c]: [r1(y[0]), r1(y[1]), r1(100 * y[3])] for c, y in v.items()})
     h = np.load(raw / "hands-0.npz")
-    doc["quiz"] = [{"boards": h["board"][i].tolist(), "cards": [
+    i = h["seed"].tolist().index(QUIZ)
+    doc["quiz"] = {"boards": h["board"][i].tolist(), "cards": [
         {"name": CARD_NAMES[c], "color": COL[c], "won": mean_ci(h["won"][i][k]), "odds": round(float(h["odds"][i][k]), 3)}
-        for k, c in enumerate(h["card"][i]) if c >= 0], **quiz_table(int(h["seed"][i]))} for i in range(len(h["seed"]))]
-    names = {c for q in doc["quiz"] for c in q["view"]["players"][0]["hand"]}
+        for k, c in enumerate(h["card"][i]) if c >= 0], "bot": bot_pick(QUIZ), **quiz_table(QUIZ)}
+    names = set(doc["quiz"]["view"]["players"][0]["hand"])
     doc["quiz_cards"] = {c: v for c, v in card_catalog().items() if c in names}
     doc["quiz_games"] = h["won"].shape[2]
     doc["map"] = card_map()
