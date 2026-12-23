@@ -115,7 +115,13 @@ def measure_seat(a) -> None:
         steps = [int(i) for i, seats in raw["annotations"].items() if str(a.seat) in seats]
         with ProcessPoolExecutor(a.jobs) as pool:
             parts = list(pool.map(one_step, [(path, a.models / a.agent, a.seat, i, a.deals) for i in steps]))
-        raw["analysis"]["moves"] = {i: m for part in parts for i, m in part.items()}
+        moves = raw["analysis"].setdefault("moves", {})
+        for seats in moves.values():        # this seat's old numbers go, the others' stay
+            seats.pop(str(a.seat), None)
+        for part in parts:
+            for i, seats in part.items():
+                moves.setdefault(i, {}).update(seats)
+        raw["analysis"]["moves"] = {i: seats for i, seats in moves.items() if seats}
         path.write_text(json.dumps(raw, separators=(",", ":")), encoding="utf-8")
         print(path)
 
