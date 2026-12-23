@@ -34,6 +34,12 @@ export function finalTableHtml(f) {
 
 const loaded = new Map();
 // The game's renderer module and stylesheet (URLs from the server).
+// Two kinds of number about a move, never written alike. Percentages are how often a
+// bot plays it. Its cost is EV loss, a decimal: EV is the share of games won (ties
+// split), and the loss is how much lower it is than after the best move.
+export const evLoss = (x) => (x >= 0.0005 ? `−${x.toFixed(3)}` : "0.000");
+export const EV_HELP = "EV is the share of games a player goes on to win. EV loss is how much lower it is than after the best move: −0.100 means one win fewer in every ten games.";
+
 export async function loadGame({ renderer, stylesheet }) {
   if (stylesheet) {
     let link = document.querySelector("link[data-game-css]");

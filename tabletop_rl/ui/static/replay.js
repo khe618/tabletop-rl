@@ -14,9 +14,9 @@
 // player's game with the bot (review.js), from the first costly move unless a
 // step is given; "&auto" starts playing it.
 
-import { $, esc, finalTableHtml, loadGame } from "./common.js";
+import { EV_HELP, evLoss, $, esc, finalTableHtml, loadGame } from "./common.js";
 import { legendHtml, Outlook, outlookOf, seatName } from "./outlook.js";
-import { lost, Review } from "./review.js";
+import { Review } from "./review.js";
 import { percent, WinChart } from "./winchart.js";
 
 const ui = {
@@ -186,7 +186,7 @@ function go(step, seat = ui.sitAt) {
 }
 
 // This decision: what each move was worth where that is known (a review), and
-// how likely the bot was to make it.
+// how often the bot makes it.
 function renderAnnotations() {
   const rows = ui.data.annotations?.[String(ui.step)];
   const el = $("annotations");
@@ -197,8 +197,11 @@ function renderAnnotations() {
   const mine = ui.review ? rows.filter((r) => r.seat === ui.review.me.seat) : rows;
   const rest = rows.filter((r) => !mine.includes(r));
   const longest = Math.max(0, ...mine.map((r) => r.moves.filter((m) => r.moves.every((x) => x.win == null) || m.win == null).length));
+  const costs = rows.some((r) => r.moves.some((m) => m.win != null));
   el.innerHTML = (mine.map((r) => movesTable(r, ui.showAllMoves)).join("") || `<p class="muted">Nothing to decide here.</p>`)
     + (longest > 5 || (longest && mine.some((r) => r.moves.some((m) => m.win != null))) ? `<button class="link-btn" id="toggle-moves">${ui.showAllMoves ? "Show fewer moves" : "Show every move"}</button>` : "")
+    + `<p class="hint">${mine.some((r) => r.review) ? "Frequency is how often the bot's network would play the move, before looking ahead." : "Frequency is roughly how often the bot plays the move, from a quick look-ahead."}</p>`
+    + (costs ? `<p class="hint">${EV_HELP}${rows.some((r) => r.moves.some((m) => m.win != null && !m.clear && m.loss > 0)) ? " ≈ marks a loss that could be down to chance." : ""}</p>` : "")
     + (rest.length ? `<details class="others" ${ui.showOthers ? "open" : ""}><summary>The other players</summary>${rest.map((r) => movesTable(r, false)).join("")}</details>` : "");
 }
 function movesTable(r, all) {
@@ -206,12 +209,12 @@ function movesTable(r, all) {
   const best = known && r.moves.reduce((a, m) => ((m.win ?? -1) > (a.win ?? -1) ? m : a));
   const moves = known ? r.moves.filter((m) => m.win != null || all).sort((a, b) => (b.win ?? -1) - (a.win ?? -1) || b.p - a.p)
     : r.moves.filter((m, i) => all || i < 5 || m.chosen);
-  const cost = (m) => (m.win == null ? "" : m === best ? "" : !m.clear ? `<span title="Too close to call">≈</span>` : `<span class="rv-loss">${lost(m.loss)}</span>`);
+  const cost = (m) => (m.win == null ? "" : m === best ? evLoss(0) : m.clear ? `<b class="rv-loss">${evLoss(m.loss)}</b>` : `<span title="Too close to the best move to be sure">≈ ${evLoss(m.loss)}</span>`);
   return `<div class="ann-player"><div class="mt${known ? " ev" : ""}">
-    <div class="mt-head"><span class="mt-who" style="--c:var(--seat-${(r.seat % 6) + 1})"><i></i>${esc(seatName(ui.data.meta?.players?.[r.seat] || r.player))}</span>${known ? `<span class="mt-win">Win chance</span>` : ""}<span>Bot's odds</span></div>
+    <div class="mt-head"><span class="mt-who" style="--c:var(--seat-${(r.seat % 6) + 1})"><i></i>${esc(seatName(ui.data.meta?.players?.[r.seat] || r.player))}</span>${known ? `<span title="${esc(EV_HELP)}">EV loss</span>` : ""}<span title="How often the bot plays the move">Frequency</span></div>
     ${moves.map((m) => `<div class="mt-row${m.chosen ? " chosen" : ""}"><span class="lbl" title="${esc(m.label)}">${esc(m.label)}${m.chosen ? " <em>played</em>" : ""}</span>
-      ${known ? `<span class="mt-cost">${cost(m)}</span><b>${m.win == null ? "" : percent(m.win)}</b>` : ""}<span class="mt-p">${percent(m.p)}</span>
-      <i class="mt-bar"><i style="width:${((known ? m.win ?? 0 : m.p) * 100).toFixed(1)}%"></i></i></div>`).join("")}</div></div>`;
+      ${known ? `<span class="mt-cost">${cost(m)}</span>` : ""}<span class="mt-p">${percent(m.p)}</span>
+      <i class="mt-bar"><i style="width:${(m.p * 100).toFixed(1)}%"></i></i></div>`).join("")}</div></div>`;
 }
 
 function renderFinal() {

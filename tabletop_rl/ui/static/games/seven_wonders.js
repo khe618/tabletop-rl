@@ -850,7 +850,7 @@ export function renderCity(p, view, ctx, { role = "me", rank = null } = {}) {
 // ---------------------------------------------------------------- hand & chooser
 const PLAYS = { build: "Builds", build_free: "Builds", wonder: "Wonder stage", discard: "Discards" };
 const USES = { build: "Build", build_free: "Build", wonder: "Wonder", discard: "Discard" };
-const pct = (p) => (p > 0.99 ? ">99%" : p < 0.01 ? "<1%" : `${Math.round(p * 100)}%`);
+const pct = (p) => (p > 0.99 && p < 1 ? ">99%" : p > 0 && p < 0.01 ? "<1%" : `${Math.round(p * 100)}%`);
 
 // Under a hand card. Play: what building it takes. Replay: what the player
 // does with it and, when the log has them, the bot's odds of playing it.
@@ -915,11 +915,13 @@ function cardOdds(row, id) {
   const uses = row.moves.filter((m) => m.card === id);
   if (!uses.length) return null;
   const top = uses.reduce((a, b) => (b.p > a.p ? b : a));
+  if (top.loss != null && ui.demo.show === "loss") return { loss: top.loss };
   return { p: top.p, use: { wonder: "for a wonder stage", discard: "to discard" }[top.kind] || "" };
 }
 
-function oddsTag({ p, use }) {
-  const txt = p > 0.99 ? ">99%" : p < 0.01 ? "<1%" : `${Math.round(p * 100)}%`;
+function oddsTag({ p, use, loss }) {
+  if (loss != null) return `<span class="c-odds ev${loss > 0 ? "" : " best"}"><b>${loss >= 0.0005 ? `−${loss.toFixed(3)}` : "0.000"}</b></span>`;
+  const txt = p > 0.99 && p < 1 ? ">99%" : p > 0 && p < 0.01 ? "<1%" : `${Math.round(p * 100)}%`;
   return `<span class="c-odds${p < 0.01 ? " nil" : ""}" style="--p:${p.toFixed(3)}"><b>${esc(txt)}</b>${use && p >= 0.01 ? `<small>${use}</small>` : ""}</span>`;
 }
 
@@ -1081,8 +1083,8 @@ export function renderTable(view, ctx, { interactive = false } = {}) {
   const odds = !ui.demo && ui.mode !== "play" && ui.odds?.find((x) => x.seat === r.me && x.moves.some((m) => m.card));
   const payer = ui.mode !== "play" && view.decision.kind === "pay" && view.players[r.me].pending ? view.players[r.me] : null;
   const cap = !lay.cap ? "" : `<div class="sw-cap">${payer?.pay_options ? `Ways to pay ${payChips(payer)}` : !odds ? "" : odds.review
-    ? "The odds under each card: how likely the bot was to play it here"
-    : `The odds under each card: how likely ${esc(ctx.seats[r.me].bot)} was to play it`}</div>`;
+    ? "Under each card: how often the bot plays it here"
+    : `Under each card: how often ${esc(ctx.seats[r.me].bot)} plays it here`}</div>`;
   return `<div class="sw-grid${ui.spectator ? " roomy" : ""}" style="--opp:${lay.opp}px;--me:${lay.me}px;--cw:${lay.cw}px">
     ${renderStatus(view, ctx)}
     <div class="sw-opps">${others.map(([p, role]) => renderCity(p, view, ctx, { role, rank: rk[p] })).join("")}</div>
@@ -1378,7 +1380,8 @@ function drawPhone(view, ctx) {
 
 // demo (optional): the table as a showcase, without its controls, seen from
 // seat 0. `odds` is this view's annotation rows: each card in the hand shows
-// how likely the bot was to use it. `reveal` then marks the card it chose.
+// how often the bot uses it, or with `show: "loss"` what it costs (each move's `loss`).
+// `reveal` then marks the card it chose.
 // odds (optional): the same rows for the replay viewer, shown under the hand.
 // final (optional): the score table, shown once the game is over.
 // seat (optional): sit at that player's place; without it the viewer stays put.

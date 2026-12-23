@@ -7,14 +7,13 @@
 // it than after the best move tried. Where the server can't work that out, the
 // marks are the moves the bot was surest it wouldn't have played.
 
-import { esc } from "./common.js";
+import { esc, evLoss } from "./common.js";
 import { seatName } from "./outlook.js";
 import { percent } from "./winchart.js";
 
 const SHOWN = 6;
 const BIG_LOSS = 0.15, BIG_GAP = 0.5;      // a large dot
 const when = (view, step) => String(view?.title || `Step ${step}`).split(" · ").slice(0, 2).join(", ");
-export const lost = (p) => `−${Math.max(1, Math.round(p * 100))}%`;
 
 export class Review {
   // els: {section, box, strip, marks}; onStep(step); onSeat(seat): another player's review was picked
@@ -42,7 +41,7 @@ export class Review {
     this.byCost = this.state !== "off";
     // {step, big, from, to, value}: from the move played to the one to compare it with
     this.found = this.byCost
-      ? this.me.costly.map((d) => ({ step: d.step, big: d.loss >= BIG_LOSS, from: d.played.label, to: d.better.label, value: lost(d.loss), size: d.loss }))
+      ? this.me.costly.map((d) => ({ step: d.step, big: d.loss >= BIG_LOSS, from: d.played.label, to: d.better.label, value: evLoss(d.loss), size: d.loss }))
       : this.me.apart.map((d) => ({ step: d.step, big: d.best.p - d.played.p >= BIG_GAP, from: d.played.label, to: d.best.label,
         value: `${percent(d.played.p)} vs ${percent(d.best.p)}`, size: 0 }));
     this.order = this.found.map((d) => d.step).sort((a, b) => a - b);
@@ -73,7 +72,7 @@ export class Review {
         <span class="rv-when">${esc(when(this.data.views[d.step], d.step))}</span><b class="${this.byCost ? "rv-loss" : ""}">${esc(d.value)}</b>
         ${this.byCost ? `<i class="rv-cost"><i style="width:${((d.size / worst) * 100).toFixed(1)}%"></i></i>` : ""}
         <span class="rv-swap">${esc(d.from)} <em aria-label="better:">→</em> ${esc(d.to)}</span></button></li>`).join("")}</ol>`
-        : working ? "" : `<p class="hint">${this.byCost ? "No move clearly lowered the chance to win." : "Every move was one the bot might have made."}</p>`}`;
+        : working ? "" : `<p class="hint">${this.byCost ? "No move clearly lost EV." : "Every move was one the bot might have made."}</p>`}`;
   }
 
   go(step) {
@@ -89,8 +88,8 @@ export class Review {
       const best = moves.filter((m) => m.win != null).reduce((a, m) => (m.win > a.win ? m : a), played);
       const costly = this.me.costly.find((d) => d.step === step);
       text = `<span>Played <b>${esc(played.label)}</b></span>`;
-      if (costly) text += `<span><b class="rv-loss">${lost(costly.loss)}</b> win chance</span><span>Better: <b>${esc(best.label)}</b></span>`;
-      else if (played.win != null) text += `<span class="rv-ok">${played === best || !played.clear ? "As good as any move" : "Close to the best move"}</span>`;
+      if (costly) text += `<span>EV loss <b class="rv-loss">${evLoss(costly.loss)}</b></span><span>Better: <b>${esc(best.label)}</b></span>`;
+      else if (played.win != null) text += `<span class="rv-ok">${played === best ? "The best move" : !played.clear ? "Too close to the best move to call" : "Close to the best move"}</span>`;
       if (bot === played) text += "<span>The bot's choice too</span>";
       else if (!costly || bot !== best) text += `<span>The bot's choice: <b>${esc(bot.label)}</b></span>`;
     }
