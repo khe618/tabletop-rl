@@ -46,13 +46,21 @@ pub struct Place {
 pub const EMPTY: Place = Place { bird: NONE, eggs: 0, cached: 0, tucked: 0, used: false };
 
 /// Food still to pay for a bird. `half`: the first of two foods standing in for
-/// one has been paid; the foods that one could have been.
+/// one has been paid; the foods that one could have been. `paid`: spent on this
+/// bird so far, so that nothing more is spent than some way to pay needs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Due {
     pub need: [u8; N_FOODS],
     pub wild: u8,
     pub any: u8,
     pub half: u8,
+    pub paid: [u8; N_FOODS],
+}
+
+impl Due {
+    pub fn is_paid(&self) -> bool {
+        self.need == [0; N_FOODS] && self.wild == 0 && self.any == 0 && self.half == 0
+    }
 }
 
 /// What sets off a pink power.

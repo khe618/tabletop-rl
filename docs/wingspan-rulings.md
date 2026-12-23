@@ -15,7 +15,7 @@ reference; **W** a ruling known only through Wingsearch's summary of a BoardGame
 | # | Case | Ruling | Source |
 |---|---|---|---|
 | 1 | Must a power be used? | No, any power may be skipped. | R, F |
-| 2 | Using part of a power | A cost can't be skipped once the power is used; a benefit can always be declined. | F |
+| 2 | Using part of a power | A cost can't be skipped once the power is used; a benefit can always be declined, except as in 66. | F |
 | 3 | A power that also helps the opponent | You may skip it, but if you use it all of it happens. The opponent may decline their own gain, and gets no second chance. | C56868, C38101 |
 | 4 | A power that can only partly happen | Do what is possible. A full nest doesn't stop a tuck; only the egg is lost. | C38313, C40427 |
 | 5 | Order in a row | Right to left. Each power is finished, pink reactions included, before the next. | R, C36551 |
@@ -126,4 +126,5 @@ whose answer can't matter.
 | 62 | Powers used without asking | A power is used unasked if skipping it can't be better: a gain from the supply or in cards for its owner alone, eggs, caching, bonus cards. You are asked if it costs something, takes from the birdfeeder or helps the opponent, which for a predator means they have an unused scavenger. A power that would only help the opponent (fewest birds) is skipped, and so is one that can do nothing. | Our choice |
 | 63 | "Plays a bird" and the new bird's own white power | The pink reaction comes first, as in 34. | Our choice, from 34 |
 | 64 | A pink power declined | It isn't used up, so a second success in the same turn can set it off. Rerolling the birdfeeder for it does use it. | Our choice, from 33 |
-| 65 | Wasteful payments | Two foods can't include the one they replace, nor one the rest of the cost still needs: paying that one as itself leaves you with more. | Our choice |
+| 65 | Wasteful payments | Not offered: a payment that spends everything another possible payment does, and more. So two foods never include the one they replace. | Our choice |
+| 66 | Declining the mat's own gain | Not offered, though the FAQ allows it: you take all the food, eggs or cards your action on the mat gives, as far as there is any and room for it. A power you have chosen to repeat is also used. Hardly ever a loss, and it saves a question on most turns. Ruling 2 yields to this. | Against F: our simplification |

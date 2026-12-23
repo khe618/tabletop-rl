@@ -116,44 +116,71 @@ fn stand_ins(food: &[u8; N_FOODS], rest: &Due, foods: u8, halves: u8) -> u8 {
         .fold(0, |m, f| m | 1 << f)
 }
 
-/// Could any food still to pay be replaced by two others?
-fn can_substitute(food: &[u8; N_FOODS], due: &Due) -> bool {
+/// Does this pay for `cost` with a food to spare? Then a smaller payment would do.
+fn is_wasteful(spent: &[u8; N_FOODS], cost: &Due) -> bool {
+    (0..N_FOODS).any(|f| spent[f] > 0 && feasible(&without(spent, f), cost))
+}
+
+/// The foods that pay the next unit as itself, and those that start (or finish)
+/// two standing in for it. Each leaves a cost that can be paid.
+fn next_foods(food: &[u8; N_FOODS], due: &Due) -> (u8, u8) {
+    let (rest, foods) = next_unit(due);
+    if due.half != 0 {
+        return (0, stand_ins(food, &rest, foods, 1));
+    }
+    let own = (0..N_FOODS)
+        .filter(|&f| food[f] > 0 && foods >> f & 1 == 1 && feasible(&without(food, f), &rest))
+        .fold(0, |m, f| m | 1 << f);
+    (own, if foods == ALL_FOODS { 0 } else { stand_ins(food, &rest, foods, 2) })
+}
+
+/// `due` after paying food `f` of the next unit.
+fn after(due: &Due, f: usize) -> Due {
+    let (mut rest, foods) = next_unit(due);
+    rest.paid[f] += 1;
+    if due.half == 0 && foods >> f & 1 == 0 {
+        rest.half = foods;
+    }
+    rest
+}
+
+/// Can the rest be paid so that the whole payment isn't wasteful? With `swap`,
+/// only counting ways in which two foods still stand in for a named one.
+fn can_finish(food: &[u8; N_FOODS], due: &Due, cost: &Due, swap: bool) -> bool {
+    if due.is_paid() {
+        return !swap && !is_wasteful(&due.paid, cost);
+    }
+    let named = due.need != [0; N_FOODS];
+    if swap && !named {
+        return false;
+    }
+    let (own, others) = next_foods(food, due);
+    let starts = due.half == 0;
     (0..N_FOODS).any(|f| {
-        due.need[f] > 0 && {
-            let mut rest = *due;
-            rest.need[f] -= 1;
-            stand_ins(food, &rest, 1 << f, 2) != 0
-        }
+        (own | others) >> f & 1 == 1
+            && can_finish(&without(food, f), &after(due, f), cost, swap && !(starts && others >> f & 1 == 1))
     })
 }
 
 /// Foods that may be paid now, and whether "yes" (pay every named food as
-/// printed) is offered. Every answer leaves a cost that can be paid. Two foods
-/// for one never include the food they replace, since that food alone would do.
-fn payments(food: &[u8; N_FOODS], due: &Due) -> (u8, bool) {
-    let (rest, foods) = next_unit(due);
-    if due.half != 0 {
-        return (stand_ins(food, &rest, foods, 1), false);
-    }
-    let mut out = (0..N_FOODS)
-        .filter(|&f| food[f] > 0 && foods >> f & 1 == 1 && feasible(&without(food, f), &rest))
-        .fold(0, |m, f| m | 1 << f);
-    let others = if foods == ALL_FOODS { 0 } else { stand_ins(food, &rest, foods, 2) };
+/// printed) is offered. Every answer leaves a cost that can be paid without waste:
+/// no payment offered spends all that another does and more (ruling 65).
+fn payments(food: &[u8; N_FOODS], due: &Due, cost: &Due) -> (u8, bool) {
+    let (own, others) = next_foods(food, due);
     let named: u8 = due.need.iter().sum();
-    let printed = named > 1 && (0..N_FOODS).all(|f| food[f] >= due.need[f]);
-    if printed {
-        // Paying one as printed only differs from paying all so if another can be replaced.
-        let f = foods.trailing_zeros() as usize;
-        if !can_substitute(&without(food, f), &rest) {
-            out = 0;
-        }
-    }
-    (out | others, printed)
+    let printed = due.half == 0 && named > 1 && (0..N_FOODS).all(|f| food[f] >= due.need[f]);
+    let good = |foods: u8, swap: bool| {
+        (0..N_FOODS)
+            .filter(|&f| foods >> f & 1 == 1 && can_finish(&without(food, f), &after(due, f), cost, swap))
+            .fold(0, |m, f| m | 1 << f)
+    };
+    // Beside "yes", paying one as printed only makes sense if another is then replaced.
+    (good(own, printed) | good(others, false), printed)
 }
 
-fn start_cost(b: u8) -> Due {
+pub(crate) fn start_cost(b: u8) -> Due {
     let c = &bird(b).cost;
-    Due { need: c.need, wild: c.wild, any: c.any, half: 0 }
+    Due { need: c.need, wild: c.wild, any: c.any, ..Due::default() }
 }
 
 impl State {
@@ -636,8 +663,8 @@ impl State {
             }
             Step::Habitat { habitats, .. } => m.add_bits(HABITAT, habitats as u32),
             Step::PayEggs { p, .. } => m.add_bits(PLACE, self.with_eggs(p) as u32),
-            Step::PayFood { p, due, .. } => {
-                let (foods, printed) = payments(&self.food[p as usize], &due);
+            Step::PayFood { p, bird, due } => {
+                let (foods, printed) = payments(&self.food[p as usize], &due, &start_cost(bird));
                 m.add_bits(FOOD, foods as u32);
                 if printed {
                     m.add(YES);
@@ -753,14 +780,14 @@ impl State {
             Step::PayFood { p, bird, mut due } => {
                 if a == YES {
                     for f in 0..N_FOODS {
-                        self.food[me(p)][f] -= std::mem::take(&mut due.need[f]);
+                        let n = std::mem::take(&mut due.need[f]);
+                        self.food[me(p)][f] -= n;
+                        due.paid[f] += n;
                     }
                 } else {
-                    let (rest, foods) = next_unit(&due);
-                    let f = a - FOOD;
-                    self.food[me(p)][f as usize] -= 1;
-                    let first_half = due.half == 0 && foods >> f & 1 == 0;
-                    due = Due { half: if first_half { foods } else { 0 }, ..rest };
+                    let f = (a - FOOD) as usize;
+                    self.food[me(p)][f] -= 1;
+                    due = after(&due, f);
                 }
                 self.pay_food(p, bird, due);
             }
@@ -888,7 +915,7 @@ impl State {
     }
 
     fn pay_food(&mut self, p: u8, bird: u8, due: Due) {
-        if due != Due::default() {
+        if !due.is_paid() {
             self.push(Step::PayFood { p, bird, due });
         }
     }
@@ -898,22 +925,20 @@ impl State {
 mod tests {
     use super::*;
 
-    fn pay_all(food: [u8; 5], due: Due, out: &mut std::collections::BTreeSet<[u8; 5]>) {
-        if due == Due::default() {
+    fn pay_all(food: [u8; 5], due: Due, cost: &Due, out: &mut std::collections::BTreeSet<[u8; 5]>) {
+        if due.is_paid() {
             out.insert(food);
             return;
         }
-        let (foods, printed) = payments(&food, &due);
+        let (foods, printed) = payments(&food, &due, cost);
         assert!(foods != 0 || printed, "dead end with {food:?} for {due:?}");
         if printed {
-            let mut f = food;
-            (0..5).for_each(|i| f[i] -= due.need[i]);
-            pay_all(f, Due { need: [0; 5], ..due }, out);
+            let (mut f, mut paid) = (food, due.paid);
+            (0..5).for_each(|i| (f[i], paid[i]) = (f[i] - due.need[i], paid[i] + due.need[i]));
+            pay_all(f, Due { need: [0; 5], paid, ..due }, cost, out);
         }
         for f in (0..5).filter(|f| foods >> f & 1 == 1) {
-            let (rest, unit) = next_unit(&due);
-            let half = due.half == 0 && unit >> f & 1 == 0;
-            pay_all(without(&food, f), Due { half: if half { unit } else { 0 }, ..rest }, out);
+            pay_all(without(&food, f), after(&due, f), cost, out);
         }
     }
 
@@ -936,14 +961,14 @@ mod tests {
     }
 
     /// Every cost in the deck against every supply of up to 2 of each food: the
-    /// questions have no dead end, allow only payments the rules do, and reach each
-    /// of them that isn't simply worse than another (leaving less of everything).
+    /// questions have no dead end, and lead to exactly the payments the rules allow
+    /// that aren't wasteful (leaving less of everything than another).
     #[test]
-    fn paying_has_no_dead_end_and_misses_nothing_useful() {
+    fn paying_has_no_dead_end_no_waste_and_misses_nothing() {
         let mut costs: Vec<Due> = Vec::new();
         for b in 0..N_BIRDS as u8 {
             let c = start_cost(b);
-            if c != Due::default() && !costs.contains(&c) {
+            if !c.is_paid() && !costs.contains(&c) {
                 costs.push(c);
             }
         }
@@ -959,12 +984,10 @@ mod tests {
                 assert_eq!(feasible(&food, &due), !want.is_empty(), "{food:?} {due:?}");
                 if !want.is_empty() {
                     let mut got = Default::default();
-                    pay_all(food, due, &mut got);
+                    pay_all(food, due, &due, &mut got);
                     let worse = |a: &[u8; 5], b: &[u8; 5]| a != b && (0..5).all(|i| a[i] <= b[i]);
-                    assert!(got.is_subset(&want), "{food:?} {due:?}");
-                    for x in want.iter().filter(|x| !want.iter().any(|y| worse(x, y))) {
-                        assert!(got.contains(x), "{x:?} left of {food:?} for {due:?}");
-                    }
+                    let best = want.iter().filter(|x| !want.iter().any(|y| worse(x, y))).copied().collect();
+                    assert_eq!(got, best, "{food:?} {due:?}");
                 }
             }
         }

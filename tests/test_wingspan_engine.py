@@ -260,6 +260,38 @@ def test_r50_r65_two_foods_stand_in_for_one():
     assert bird("american_kestrel") not in Table({"hand": ["american_kestrel"], "food": {"seed": 3}}).legal
 
 
+def test_r65_no_payment_spends_more_than_another_would():
+    # fish + any food: a seed for the "any", so two seeds for the fish would only add one
+    t = Table({"hand": ["common_merganser"], "food": {"seed": 2, "fish": 2}}).do(bird("common_merganser"))
+    seen = set()
+
+    def pay(g):
+        if g.current()["kind"] != "pay_food":
+            seen.add(tuple(sorted((k, n) for k, n in json.loads(g.state())["players"][0]["food"].items() if n)))
+            return
+        for a in g.legal():
+            h = g.copy()
+            h.apply(a)
+            pay(h)
+    pay(t.g)
+    assert seen == {(("seed", 2),), (("fish", 1), ("seed", 1))}
+    # invertebrate + fruit: with rodent and fish for the invertebrate, that one can't then help pay for the fruit
+    t = Table({"hand": ["great_crested_flycatcher"],
+               "food": {"invertebrate": 2, "seed": 1, "fish": 1, "rodent": 1}}).do(bird("great_crested_flycatcher"))
+    seen.clear()
+    pay(t.g)
+    assert seen and all(sum(n for _, n in left) == 2 for left in seen)      # 3 of the 5 foods, never 4
+
+
+def test_r66_the_mats_own_gain_is_taken():
+    t = Table({"board": on(forest=["barred_owl", "blue_jay"])}, dice={"seed": 2, "fish": 2}).do("gain_food")
+    assert t.asked == (0, "take_die") and "done" not in t.legal
+    t = Table({"board": on(forest=["blue_jay", "barred_owl"])}).do("lay_eggs")
+    assert t.asked == (0, "lay_egg") and "done" not in t.legal
+    t = Table(tray=["blue_jay", "bushtit"]).do("draw_cards")
+    assert t.asked == (0, "draw") and "done" not in t.legal
+
+
 def test_r50_replacing_a_food_you_have():
     t = Table({"hand": ["american_kestrel"], "food": {"invertebrate": 1, "rodent": 1, "fruit": 2}})
     t.do(bird("american_kestrel"))
