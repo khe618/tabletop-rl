@@ -37,15 +37,19 @@ impl State {
         }
     }
 
-    pub fn bonus_points(&self, p: u8, card: u8) -> u8 {
-        let b = &data().bonus[card as usize];
-        let n = match b.condition {
+    /// How much `p` has of what a bonus card counts.
+    pub fn bonus_count(&self, p: u8, card: u8) -> u8 {
+        match data().bonus[card as usize].condition {
             Condition::Birds(set) => self.places(p).filter(|&s| set.has(self.at(p, s).bird)).count() as u8,
             Condition::EggsAtLeast(e) => self.places(p).filter(|&s| self.at(p, s).eggs >= e).count() as u8,
             Condition::FewestBirdsHabitat => *self.count[p as usize].iter().min().unwrap_or(&0),
             Condition::CardsInHand => self.hand[p as usize].len() as u8,
-        };
-        match b.scoring {
+        }
+    }
+
+    pub fn bonus_points(&self, p: u8, card: u8) -> u8 {
+        let n = self.bonus_count(p, card);
+        match data().bonus[card as usize].scoring {
             Scoring::PerBird(pts) => n * pts,
             Scoring::Tiers(t) => t.iter().rev().find(|(min, _)| n >= *min).map_or(0, |(_, pts)| *pts),
         }
@@ -77,5 +81,18 @@ impl State {
         let key = |p: u8| (self.total(p), self.food[p as usize].iter().map(|&n| n as u16).sum::<u16>());
         let (a, b) = (key(0), key(1));
         [a >= b, b >= a]
+    }
+
+    /// Training rewards, as `placement_rewards` + `margin_rewards` in
+    /// `tabletop_rl/rl/env.py`: 1 for the winner, -1 for the loser, 0 each if
+    /// shared, and `coef` per point of the margin, up to `clip` points.
+    pub fn rewards(&self, coef: f64, clip: f64) -> [f32; 2] {
+        let place = match self.winners() {
+            [true, false] => 1.0f32,
+            [false, true] => -1.0,
+            _ => 0.0,
+        };
+        let margin = coef * (self.total(0) as f64 - self.total(1) as f64).clamp(-clip, clip);
+        [place + margin as f32, -place - margin as f32]
     }
 }

@@ -43,7 +43,7 @@ pub fn to_json(s: &State) -> Value {
                 "hand": names(&s.hand[p]), "shown": names(&s.shown[p]), "food": counts(&FOODS, &s.food[p]),
                 "board": {"forest": row(0), "grassland": row(1), "wetland": row(2)},
                 "tucked_seen": names(&s.tucked_seen[p]), "tucked_hand": names(&s.tucked_hand[p]),
-                "tucked_deck": names(&s.tucked_deck[p]), "bonus": bonus_names(s.bonus[p]),
+                "flow": s.flow_of(p as u8), "tucked_deck": names(&s.tucked_deck[p]), "bonus": bonus_names(s.bonus[p]),
                 "bonus_seen": bonus_names(s.bonus_seen[p]), "goal_points": s.goal_points[p],
                 "turns_left": s.cubes[p], "dealt": names(&s.dealt[p]), "dealt_bonus": bonus_names(s.dealt_bonus[p]),
                 "setup": s.setup[p],
@@ -153,8 +153,8 @@ pub fn from_json(v: &Value) -> Res<State> {
     for p in 0..2 {
         let v = top.get("players").and_then(|x| x.get(p)).unwrap_or(&empty);
         let m = fields(v, "player", &[
-            "hand", "shown", "food", "board", "tucked_seen", "tucked_hand", "tucked_deck", "bonus", "bonus_seen",
-            "goal_points", "turns_left",
+            "hand", "shown", "food", "board", "tucked_seen", "tucked_hand", "tucked_deck", "flow", "bonus",
+            "bonus_seen", "goal_points", "turns_left",
         ])?;
         s.hand[p] = take(&ids(m.get("hand"), &d.bird_by_id)?, &mut free)?;
         s.tucked_seen[p] = take(&ids(m.get("tucked_seen"), &d.bird_by_id)?, &mut free)?;
@@ -166,6 +166,19 @@ pub fn from_json(v: &Value) -> Res<State> {
             }
             s.shown[p].add(b);
         }
+        // Without a history: every card came first, then the tucks.
+        let (hand, shown, tucks_of) = (s.hand[p], s.shown[p], s.tucked_hand[p]);
+        let mut flow: Vec<u8> =
+            hand.union(&tucks_of).iter().map(|b| if shown.has(b) { b } else { FLOW_CARD }).collect();
+        flow.extend(tucks_of.iter().map(|_| FLOW_TUCK));
+        if let Some(f) = m.get("flow") {
+            flow = f.as_array().into_iter().flatten().filter_map(|x| x.as_u64().map(|x| x as u8)).collect();
+        }
+        if flow.len() > MAX_FLOW {
+            return Err("too many cards in a hand".into());
+        }
+        s.flow[p][..flow.len()].copy_from_slice(&flow);
+        s.flow_len[p] = flow.len() as u8;
         s.bonus[p] = take_bonus(&ids(m.get("bonus"), &d.bonus_by_id)?, &mut bonus_free)?;
         s.bonus_seen[p] = ids(m.get("bonus_seen"), &d.bonus_by_id)?.iter().fold(s.bonus[p], |m, b| m | 1 << b);
         s.cubes[p] = number(m.get("turns_left"), turns, turns)?;

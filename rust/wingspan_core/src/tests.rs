@@ -22,7 +22,7 @@ pub fn note_used(b: u8) {
 }
 
 /// Every card in exactly one place, mats and counts consistent, all in range.
-fn check(s: &State) {
+pub fn check(s: &State) {
     let mut seen = [0u8; N_BIRDS];
     let mut put = |b: u8| seen[b as usize] += 1;
     assert!(s.deck[..s.deck_len as usize].iter().all(|&b| b != NONE));

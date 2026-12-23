@@ -15,7 +15,8 @@
 //!
 //! `unseen_by(p)` puts these together. `shown[p]` holds cards the other seat
 //! knows went to p's hand and hasn't seen again: after a hidden tuck they may
-//! be in the hand or under a bird.
+//! be in the hand or under a bird. `flow[p]` is what the other seat saw of the
+//! order of draws and tucks, which limits where they can be (`redeal.rs`).
 
 use crate::answer::Mask;
 use crate::data::{bird, data, Bird, BirdSet, Color, Effect, Power, N_BIRDS, N_BONUS, N_FOODS, OPTIONAL};
@@ -122,6 +123,13 @@ pub enum Step {
     DiscardCard { p: u8, n: u8 },
 }
 
+/// Entries of `State::flow` that aren't a card's id: a card the other seat didn't
+/// see came to the hand, one was tucked unseen, and one of the unseen was shown.
+pub const FLOW_CARD: u8 = 200;
+pub const FLOW_TUCK: u8 = 201;
+pub const FLOW_SHOW: u8 = 202;
+pub const MAX_FLOW: usize = 160;
+
 pub const MAX_ROUNDS: u8 = 4;
 /// `State::setup` when a player has finished setting up.
 pub const SET_UP: u8 = 3;
@@ -146,6 +154,10 @@ pub struct State {
 
     pub hand: [BirdSet; 2],
     pub shown: [BirdSet; 2],
+    /// Each hand as the other seat follows it: cards in (by id if seen), and tucks.
+    /// Without a hidden tuck it is just the cards now in the hand.
+    pub flow: [[u8; MAX_FLOW]; 2],
+    pub flow_len: [u8; 2],
     pub food: [[u8; N_FOODS]; 2],
     pub board: [[Place; N_PLACES]; 2],
     /// Birds in each habitat.
@@ -195,6 +207,12 @@ pub struct State {
     /// For display: the last roll of the dice outside, and the last card hunted.
     pub last_roll: [u8; 6],
     pub last_hunt: u8,
+}
+
+/// Whether a game of a mix of both decks has the four strong birds: half of all seeds.
+pub fn strong_by_seed(seed: u64) -> bool {
+    // not the game's own numbers, so that the choice says nothing about the deal
+    Rng::new(seed ^ 0x7770_6563_6b73_7472).below(2) == 1
 }
 
 impl State {
@@ -248,6 +266,8 @@ impl State {
             owed: [0; 2],
             hand: [none; 2],
             shown: [none; 2],
+            flow: [[0; MAX_FLOW]; 2],
+            flow_len: [0; 2],
             food: [[0; N_FOODS]; 2],
             board: [[EMPTY; N_PLACES]; 2],
             count: [[0; 3]; 2],
@@ -352,10 +372,90 @@ impl State {
         }
     }
 
+    /// A card comes to the hand; `seen`: the other seat knows which.
+    pub(crate) fn to_hand(&mut self, p: u8, b: u8, seen: bool) {
+        self.hand[p as usize].add(b);
+        if seen {
+            self.shown[p as usize].add(b);
+        }
+        self.flow_push(p, if seen { b } else { FLOW_CARD });
+    }
+
     /// A card leaves the hand for a place both players see.
     pub(crate) fn from_hand(&mut self, p: u8, b: u8) {
+        let known = self.shown[p as usize].has(b);
         self.hand[p as usize].del(b);
         self.shown[p as usize].del(b);
+        if known {
+            // it was never tucked, so it says nothing about the tucks
+            self.flow_drop(p, |x| x == b);
+        } else if self.flow_of(p).contains(&FLOW_TUCK) {
+            self.flow_push(p, FLOW_SHOW);
+        } else {
+            self.flow_drop(p, |x| x == FLOW_CARD);
+        }
+        self.flow_settle(p);
+    }
+
+    /// A card goes from the hand under a bird, unseen. `shown` keeps it if it was
+    /// there: the opponent can't see which one was tucked.
+    pub(crate) fn tuck_hidden(&mut self, p: u8, b: u8) {
+        self.hand[p as usize].del(b);
+        self.tucked_hand[p as usize].add(b);
+        self.flow_push(p, FLOW_TUCK);
+        self.flow_settle(p);
+    }
+
+    pub fn flow_of(&self, p: u8) -> &[u8] {
+        &self.flow[p as usize][..self.flow_len[p as usize] as usize]
+    }
+
+    /// Remove the first entry like this; false if there is none.
+    fn flow_drop(&mut self, p: u8, is: impl Fn(u8) -> bool) -> bool {
+        let Some(i) = self.flow_of(p).iter().position(|&x| is(x)) else { return false };
+        let n = &mut self.flow_len[p as usize];
+        let f = &mut self.flow[p as usize];
+        f.copy_within(i + 1..*n as usize, i);
+        *n -= 1;
+        f[*n as usize] = 0;
+        true
+    }
+
+    /// Start the history over once no card the other seat has seen can have been
+    /// tucked: which of the unseen ones were makes no difference to it.
+    fn flow_settle(&mut self, p: u8) {
+        let flow = self.flow_of(p);
+        let Some(last) = flow.iter().rposition(|&x| x == FLOW_TUCK) else { return };
+        if flow[..last].iter().any(|&x| x < FLOW_CARD) {
+            return;
+        }
+        let unseen = flow.iter().fold(0, |n, &x| match x {
+            FLOW_CARD => n + 1,
+            FLOW_TUCK | FLOW_SHOW => n - 1,
+            _ => n,
+        });
+        let mut new = [0; MAX_FLOW];
+        let mut n = 0;
+        let seen = flow[last..].iter().copied().filter(|&x| x < FLOW_CARD);
+        for x in std::iter::repeat_n(FLOW_CARD, unseen.max(0) as usize).chain(seen) {
+            new[n] = x;
+            n += 1;
+        }
+        self.flow[p as usize] = new;
+        self.flow_len[p as usize] = n as u8;
+    }
+
+    fn flow_push(&mut self, p: u8, x: u8) {
+        if self.flow_len[p as usize] as usize == MAX_FLOW {
+            // Full (hardly ever): forget the oldest tuck, as if of the oldest card.
+            self.flow_drop(p, |x| x == FLOW_TUCK);
+            self.flow_drop(p, |x| x == FLOW_CARD);
+        }
+        let n = &mut self.flow_len[p as usize];
+        if (*n as usize) < MAX_FLOW {
+            self.flow[p as usize][*n as usize] = x;
+            *n += 1;
+        }
     }
 
     /// Cards whose place `p` can't know: the deck, unseen tucked cards and the

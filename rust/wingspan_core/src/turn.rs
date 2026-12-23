@@ -80,7 +80,7 @@ pub(crate) fn feasible(food: &[u8; N_FOODS], due: &Due) -> bool {
 
 /// `due` without the unit being paid now (the first food still needed, else the
 /// choice, else a wild one), and the foods that pay it.
-fn next_unit(due: &Due) -> (Due, u8) {
+pub(crate) fn next_unit(due: &Due) -> (Due, u8) {
     let mut rest = Due { half: 0, ..*due };
     if due.half != 0 {
         return (rest, due.half);
@@ -199,11 +199,18 @@ impl State {
         self.pending(self.to_act()?)
     }
 
-    fn to_act(&self) -> Option<u8> {
+    pub fn to_act(&self) -> Option<u8> {
         if self.in_setup() {
             return Some(u8::from(self.setup[0] == SET_UP));
         }
         if self.is_over() { None } else { Some(self.top().0) }
+    }
+
+    /// The seats with a question now: both during setup, none when the game is over.
+    pub fn asked(&self) -> impl Iterator<Item = u8> {
+        let now = self.to_act();
+        let two = [0u8, 1].map(|p| if self.in_setup() { self.setup[p as usize] != SET_UP } else { now == Some(p) });
+        (0..2u8).filter(move |&p| two[p as usize])
     }
 
     /// The question waiting for `seat`. Setup can be answered in any order: what one
@@ -334,7 +341,7 @@ impl State {
     }
 
     /// Who does the top item, and whether it is a question.
-    fn top(&self) -> (u8, bool) {
+    pub(crate) fn top(&self) -> (u8, bool) {
         use Step::*;
         match self.stack[self.depth as usize - 1] {
             EndTurn { p } | Refill { p } | Row { p, .. } | Power { p, .. } | Pink { p, .. } | PutDown { p, .. }
@@ -448,6 +455,9 @@ impl State {
         for p in 0..2 {
             self.discard = self.discard.union(&std::mem::take(&mut self.dealt[p]));
             self.bonus_discard |= std::mem::take(&mut self.dealt_bonus[p]);
+            for b in std::mem::take(&mut self.hand[p]).iter() {
+                self.to_hand(p as u8, b, false);
+            }
         }
         self.first = self.rng.below(2) as u8;
         self.reveals += 1;
@@ -545,7 +555,7 @@ impl State {
     }
 
     /// Those of `habitats` with a free place whose egg cost `p` can pay.
-    fn open_habitats(&self, p: u8, habitats: u8) -> u8 {
+    pub(crate) fn open_habitats(&self, p: u8, habitats: u8) -> u8 {
         let eggs = self.eggs(p);
         (0..3u8)
             .filter(|h| habitats >> h & 1 == 1)
@@ -640,8 +650,7 @@ impl State {
                 // The other seat saw these when it picked.
                 let rest = std::mem::take(&mut self.draft);
                 self.draft_seen = BirdSet::default();
-                self.hand[p as usize] = self.hand[p as usize].union(&rest);
-                self.shown[p as usize] = self.shown[p as usize].union(&rest);
+                rest.iter().for_each(|b| self.to_hand(p, b, true));
             }
             _ => unreachable!("a question can't be run: {step:?}"),
         }
@@ -863,14 +872,13 @@ impl State {
                 } else {
                     self.pop_deck().expect("a card in the deck")
                 };
-                let (to, shown) = if draft {
-                    (&mut self.draft, &mut self.draft_seen)
+                if !draft {
+                    self.to_hand(p, b, seen);
                 } else {
-                    (&mut self.hand[me(p)], &mut self.shown[me(p)])
-                };
-                to.add(b);
-                if seen {
-                    shown.add(b);
+                    self.draft.add(b);
+                    if seen {
+                        self.draft_seen.add(b);
+                    }
                 }
             }
             Step::CardForDie { p } => {

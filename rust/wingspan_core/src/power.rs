@@ -141,7 +141,7 @@ impl State {
                 for seat in [p, o] {
                     for _ in 0..count {
                         if let Some(b) = self.pop_deck() {
-                            self.hand[seat as usize].add(b);
+                            self.to_hand(seat, b, false);
                         }
                     }
                 }
@@ -155,8 +155,7 @@ impl State {
             Effect::DrawTray => {
                 for b in std::mem::replace(&mut self.tray, [NONE; 3]) {
                     if b != NONE {
-                        self.hand[me].add(b);
-                        self.shown[me].add(b);
+                        self.to_hand(p, b, true);
                     }
                 }
             }
@@ -263,9 +262,7 @@ impl State {
             }
             Step::Tuck { p, slot, .. } => {
                 let b = a - BIRD;
-                // `shown` keeps the card: the opponent can't see which one was tucked.
-                self.hand[p as usize].del(b);
-                self.tucked_hand[p as usize].add(b);
+                self.tuck_hidden(p, b);
                 self.at_mut(p, slot).tucked += 1;
                 match self.power_at(p, slot).map(|w| w.effect) {
                     Some(Effect::TuckHand { then }) => match then {
@@ -299,11 +296,8 @@ impl State {
             Step::DraftPick { p, first, .. } => {
                 let b = a - BIRD;
                 self.draft.del(b);
-                self.hand[p as usize].add(b);
                 // The first player to pick has seen every card; the other sees what is left.
-                if !first || self.draft_seen.has(b) {
-                    self.shown[p as usize].add(b);
-                }
+                self.to_hand(p, b, !first || self.draft_seen.has(b));
             }
             Step::KeepBonus { p, slot, n } => {
                 let b = 1 << (a - BONUS);

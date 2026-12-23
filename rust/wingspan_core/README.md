@@ -21,7 +21,11 @@ asks one small question at a time and never one with a single legal answer.
 | `state.rs` | `State`, about 1 kB of plain numbers, so a copy is cheap; who may see which cards. |
 | `turn.rs` | Setup, turns, rounds, the four actions, paying; `current`, `pending`, `legal`, `apply`. |
 | `power.rs` | The 26 effects, and when they are asked about. |
-| `score.rs` | Goals, bonus cards, final score. |
+| `score.rs` | Goals, bonus cards, final score, training rewards. |
+| `obs.rs` | What a seat sees, as 2,476 numbers for a network. |
+| `redeal.rs` | Copies in which everything a seat can't see is dealt again, for thinking ahead. |
+| `bots.rs` | The scripted bots: random, greedy, eggs. `facts.rs` has rough values of the powers for them and the observation. |
+| `vecenv.rs` | `VecEnv`: many games at once, with the methods of `wonders_core`'s. |
 | `json.rs` | The state as JSON with card names, and positions to set up from it. |
 | `python.rs` | The Python module. |
 
@@ -46,6 +50,10 @@ g.scores(), g.winners(), json.loads(g.state())
 wc.Game.from_state(json.dumps({"players": [{"hand": ["mallard"], "food": {"seed": 1}}]}))
 ```
 
+Training uses `VecEnv` through `tabletop_rl/games/wingspan/vec_env.py`; `env.py` beside
+it describes the observation, reward and options. `scripts/bench_wingspan.py`
+measures speed, and with `--bots 2000` how the scripted bots do.
+
 ## Build and test
 
 ```bash
@@ -56,7 +64,8 @@ WINGSPAN_GAMES=50000 cargo test --release --no-default-features random_games
 
 The random games check after every answer that each card is in one place, eggs,
 food and dice are in range and turns are right, and that every bird and every
-power gets used. The hand-worked positions are in `tests/test_wingspan_engine.py`,
+power gets used. `hidden_tests.rs` changes everything a seat can't see, for every kind
+of question, and checks that its observation stays the same. The hand-worked positions are in `tests/test_wingspan_engine.py`,
 which skips if the module isn't built (in CI a skip fails the run). To build it:
 
 ```bash
