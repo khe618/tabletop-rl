@@ -263,7 +263,7 @@ class WingspanPlugin:
 
     @staticmethod
     def _context(names: list[str], strong: bool) -> dict[str, Any]:
-        return {"names": list(names), "strong_birds": bool(strong), **card_catalog()}
+        return {"names": list(names), "strong_birds": bool(strong), "answers": INDEX, **card_catalog()}
 
     def views(self, log: dict) -> list[dict]:
         env = replay(log, 0)

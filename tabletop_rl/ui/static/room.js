@@ -631,7 +631,7 @@ function paintGame() {
   const mine = you != null && !s.done && s.waiting.includes(you);
   const board = $("board");
   try {
-    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i, then) => act(i, then), onUndo: you != null && s.undo === you ? undo : null, locked: !mine, waiting: s.waiting, final: s.done ? s.final : null });
+    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i, then) => act(i, then), onUndo: you != null && s.undo === you ? undo : null, locked: !mine, waiting: s.waiting, history: d.history, final: s.done ? s.final : null });
   } catch (e) {
     console.error(e);
     board.innerHTML = `<div class="error-box">${you == null

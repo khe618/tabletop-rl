@@ -14,17 +14,19 @@ import { initRoom, leaveRoom, openRoom } from "./room.js";
 
 // ------------------------------------------------------------------ rules link
 // A game plugin may ship a rules page (GET /api/games -> rules URL). The bar
-// links to the current game's page, else the first game that has one.
-const rules = { byGame: new Map(), first: null };
+// links to the current game's page (none if it has none), and between games to the
+// first game that has one.
+const rules = { byGame: new Map(), first: null, game: null };
 async function loadRules() {
   try {
     const games = await (await fetch("/api/games")).json();
     for (const g of games) if (g.rules) { rules.byGame.set(g.name, g.rules); rules.first ??= g.rules; }
   } catch { /* no link */ }
-  setRulesGame(null);
+  setRulesGame(rules.game);     // a game may be on the table already
 }
 function setRulesGame(game) {
-  const href = (game && rules.byGame.get(game)) || rules.first;
+  rules.game = game;
+  const href = game ? rules.byGame.get(game) : rules.first;
   const a = $("rules-link");
   a.hidden = !href;
   if (href) a.href = href;
@@ -40,7 +42,7 @@ $("close-drawer").addEventListener("click", () => setDrawer(false));
 
 // ------------------------------------------------------------------ routes
 const enter = () => setDrawer(false);
-initPlay({ enterPlay: enter });
+initPlay({ enterPlay: enter, setRulesGame });
 initRoom({ enterRoom: enter, setRulesGame });
 $("btn-mode-play").addEventListener("click", () => {
   if (location.hash === "#play") showSetup();

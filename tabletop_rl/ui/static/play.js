@@ -110,6 +110,7 @@ async function deal(game, seats, bots) {
 function openForm(title) {
   enter();
   leaveGameOnly();
+  shell.setRulesGame(null);
   document.body.classList.add("mode-setup");
   $("step-title").textContent = title;
   $("log-meta").textContent = "";
@@ -326,6 +327,7 @@ async function startWith(data, resumed = false) {
   document.body.classList.remove("mode-setup");
   history.replaceState(null, "", `#play=${encodeURIComponent(data.id)}`);
   $("log-meta").textContent = data.game_title;
+  shell.setRulesGame(data.game);
   // a resumed hot-seat game starts on the pass screen like any hand-over
   await next(resumed);
 }
@@ -378,7 +380,7 @@ async function showSeat(seat) {
   const s = data.status;
   const mine = !s.done && s.waiting.includes(seat);
   try {
-    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i, then) => act(seat, i, then), onUndo: s.undo === seat ? () => undo(seat) : null, locked: !mine, waiting: s.waiting, final: s.done ? s.final : null });
+    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i, then) => act(seat, i, then), onUndo: s.undo === seat ? () => undo(seat) : null, locked: !mine, waiting: s.waiting, history: data.history, final: s.done ? s.final : null });
   } catch (e) {
     console.error(e);
     $("board").innerHTML = `<div class="error-box">Renderer error: ${esc(e.message || e)}</div>`;
