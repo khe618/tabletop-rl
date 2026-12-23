@@ -1,4 +1,4 @@
-// Shared by the public pages (home, games, a game's hub, how it learns).
+// Shared by the public pages (home, games, a game's hub, blog).
 // Everything about a game comes from /api/games, so a new game appears on
 // each page as soon as its plugin has an `about`.
 

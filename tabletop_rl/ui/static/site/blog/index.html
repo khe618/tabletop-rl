@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blog: tabletop-rl</title>
+  <meta name="description" content="What we learn from training bots on board games: how the training works, and what the bots have found out about the games.">
+  <meta property="og:title" content="Blog">
+  <meta property="og:description" content="What we learn from training bots on board games: how the training works, and what the bots have found out about the games.">
+  <meta property="og:type" content="website">
+  <link rel="canonical" href="/blog">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..600&family=IBM+Plex+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="/static/site.css">
+  <link rel="stylesheet" href="/static/pages.css">
+  <link rel="stylesheet" href="/static/blog/blog.css">
+</head>
+<body>
+  <header class="page mast">
+    <a class="name" href="/">tabletop-rl</a>
+    <nav aria-label="Site">
+      <a href="/games">Games</a>
+      <a href="/watch">Watch</a>
+      <a href="/blog" aria-current="page">Blog</a>
+      <a href="/developers">Developers</a>
+    </nav>
+    <a class="s-act main small" href="/play#play">Play</a>
+  </header>
+
+  <main class="page">
+    <div class="b-index">
+      <h1>Blog</h1>
+      <p class="stand">What we learn from training bots on board games.</p>
+      <ol class="b-list">
+        <li><a href="/blog/seven-wonders-three-players">
+          <svg viewBox="0 0 300 160" aria-hidden="true"><rect x="24.0" y="106.8" width="16" height="39.2" rx="3" fill="#c9700a"/><rect x="45.4" y="123.1" width="16" height="22.9" rx="3" fill="#c9700a"/><rect x="66.8" y="121.6" width="16" height="24.4" rx="3" fill="#c9700a"/><rect x="88.2" y="118.1" width="16" height="27.9" rx="3" fill="#c9700a"/><rect x="109.6" y="113.4" width="16" height="32.6" rx="3" fill="#c9700a"/><rect x="131.0" y="114.5" width="16" height="31.5" rx="3" fill="#c9700a"/><rect x="152.4" y="108.5" width="16" height="37.5" rx="3" fill="#c9700a"/><rect x="173.8" y="104.4" width="16" height="41.6" rx="3" fill="#c9700a"/><rect x="195.2" y="89.6" width="16" height="56.4" rx="3" fill="#0e7a5a"/><rect x="216.6" y="71.5" width="16" height="74.5" rx="3" fill="#0e7a5a"/><rect x="238.0" y="49.5" width="16" height="96.5" rx="3" fill="#0e7a5a"/><rect x="259.4" y="35.2" width="16" height="110.8" rx="3" fill="#0e7a5a"/></svg>
+          <div><h2>What a self-taught bot says about three-player 7 Wonders</h2><p>Two million games of self-play, changed one thing at a time: why Babylon belongs on your right, why to wait with your wonder, and what we found inside the network.</p><time datetime="2026-12-23">23 December 2026</time></div>
+        </a></li>
+        <li><a href="/blog/introducing-tabletop-rl">
+          <svg viewBox="0 0 300 160" aria-hidden="true"><circle cx="38.0" cy="44" r="13" fill="#0e7a5a"/><circle cx="75.4" cy="44" r="13" fill="#0e7a5a"/><circle cx="112.8" cy="44" r="13" fill="#0e7a5a"/><circle cx="150.2" cy="44" r="13" fill="#c9700a"/><circle cx="187.6" cy="44" r="13" fill="#0e7a5a"/><circle cx="225.0" cy="44" r="13" fill="#0e7a5a"/><circle cx="262.4" cy="44" r="13" fill="#0e7a5a"/><circle cx="38.0" cy="80" r="13" fill="#c9700a"/><circle cx="75.4" cy="80" r="13" fill="#0e7a5a"/><circle cx="112.8" cy="80" r="13" fill="#0e7a5a"/><circle cx="150.2" cy="80" r="13" fill="#0e7a5a"/><circle cx="187.6" cy="80" r="13" fill="#c9700a"/><circle cx="225.0" cy="80" r="13" fill="#0e7a5a"/><circle cx="262.4" cy="80" r="13" fill="#0e7a5a"/><circle cx="38.0" cy="116" r="13" fill="#0e7a5a"/><circle cx="75.4" cy="116" r="13" fill="#c9700a"/><circle cx="112.8" cy="116" r="13" fill="#0e7a5a"/><circle cx="150.2" cy="116" r="13" fill="#0e7a5a"/><circle cx="187.6" cy="116" r="13" fill="#0e7a5a"/><circle cx="225.0" cy="116" r="13" fill="#c9700a"/><circle cx="262.4" cy="116" r="13" fill="#0e7a5a"/></svg>
+          <div><h2>Introducing tabletop-rl</h2><p>Why we train bots on modern board games, how a program learns a game by playing itself, and a small one you can train in the page.</p><time datetime="2026-12-23">23 December 2026</time></div>
+        </a></li>
+      </ol>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <div class="page">
+      <div>
+        <p>tabletop-rl is a personal research project, open source under the MIT licence.</p>
+      </div>
+      <nav aria-label="More">
+        <a href="https://github.com/khe618/tabletop-rl" rel="noopener">GitHub</a>
+        <a href="/docs">API reference</a>
+        <a href="https://github.com/khe618/tabletop-rl/blob/main/docs/adding-a-game.md" rel="noopener">Add a game</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/llms.txt">llms.txt</a>
+      </nav>
+    </div>
+  </footer>
+  <script type="module" src="/static/account.js"></script>
+</body>
+</html>

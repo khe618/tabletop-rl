@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Introducing tabletop-rl: tabletop-rl</title>
+  <meta name="description" content="Train a bot to play a game of stones in your browser, then see what we tried when our 7 Wonders bot stopped improving.">
+  <meta property="og:title" content="Introducing tabletop-rl">
+  <meta property="og:description" content="Train a bot to play a game of stones in your browser, then see what we tried when our 7 Wonders bot stopped improving.">
+  <meta property="og:type" content="article">
+  <link rel="canonical" href="/blog/introducing-tabletop-rl">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..600&family=IBM+Plex+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="/static/site.css">
+  <link rel="stylesheet" href="/static/pages.css">
+  <link rel="stylesheet" href="/static/blog/blog.css">
+</head>
+<body>
+  <header class="page mast">
+    <a class="name" href="/">tabletop-rl</a>
+    <nav aria-label="Site">
+      <a href="/games">Games</a>
+      <a href="/watch">Watch</a>
+      <a href="/blog" aria-current="true">Blog</a>
+      <a href="/developers">Developers</a>
+    </nav>
+    <a class="s-act main small" href="/play#play">Play</a>
+  </header>
+
+  <main class="page">
+    <article class="b-post">
+      <h1>Introducing tabletop-rl</h1>
+      <p class="stand">We train bots by having them play board games against copies of themselves. Our first game is three-player 7 Wonders.</p>
+      <p class="b-date"><time datetime="2026-12-23">23 December 2026</time></p>
+
+      <p>Suppose we're building a wonder stage in Age III. The player on our left already has four science symbols. If we bury a green card instead of passing it on, how much does that help us? How much does it help the player on our right?</p>
+      <p>At the table we only get to see how one of those choices works out. With a bot in each seat we can play the same deal twice and change which card goes under the wonder.</p>
+
+      <h2>Learning to play with 21 stones</h2>
+      <p>Take turns removing one, two or three stones from a pile. Whoever takes the last stone wins. When you play, you start with 21 stones.</p>
+      <p>The bot plays both sides in practice. It keeps a table of moves, with a row for each possible pile size. After each game it raises the ratings of the winner's moves and lowers those of the loser's. This way of learning from the outcome is called reinforcement learning.</p>
+
+      <figure class="fig">
+        <h3>Train it yourself</h3>
+        <p class="note">Practice games start with a random number of stones between 1 and 21.</p>
+        <div id="stones"></div>
+      </figure>
+
+      <p>Watch what the bot takes when there are five stones left. Taking one leaves four. Whatever the other player takes, we can take the rest. Once the bot reliably takes the last few stones, its rating for leaving four should rise. The same reasoning works for eight, twelve and every other multiple of four.</p>
+
+      <h2>How we rate a hand in 7 Wonders</h2>
+      <p>A table like that would need a row for every combination of hand and cities the bot could see. Almost every row would be blank. We use a neural network, a computer model that learns to recognise patterns across games. It takes the information available to one player and assigns each legal move a probability.</p>
+
+      <figure class="fig">
+        <h3>One decision by the 7 Wonders bot</h3>
+        <div id="decision"></div>
+      </figure>
+
+      <p>At the end of the game we tell the bot where it finished and by what margin. We never tell it whether it was right to take Press on the first turn. Most games are against copies of the current bot. We include older versions so it still has to cope with strategies it rarely plays now.</p>
+
+      <figure class="fig">
+        <h3>How often each version finished first</h3>
+        <p class="note">We picked two opponents at random from the saved versions. An equal share of first places is 33%.</p>
+        <div id="curve"></div>
+        <figcaption>The later versions won about 45% of their games against this mix of opponents.</figcaption>
+      </figure>
+
+      <h2>What we tried when the bot stopped improving</h2>
+      <p>We thought the bot might need more steps to work through a decision. We also wondered whether seeing the other hands during training would help it judge how well a game was going.</p>
+
+      <figure class="fig">
+        <div class="b-scroll"><table class="b-table">
+          <thead><tr><th>What we changed</th><th>What we measured</th><th>What happened</th></tr></thead>
+          <tbody>
+            <tr><td>Added more layers of calculations</td><td>First places against two copies of our best bot with fewer layers</td><td>33.5%, about an even share, at roughly twice the running cost</td></tr>
+            <tr><td>Let a separate model see all three hands during training</td><td>How far its predictions missed the final result on fresh games</td><td>Average squared error fell from 0.5171 to 0.5155</td></tr>
+            <tr><td>Made smaller changes to the bot and used four times as many games to decide each change</td><td>First places against two copies of an older bot</td><td>Up from 33.5% to 38.6%</td></tr>
+          </tbody>
+        </table></div>
+        <figcaption>We squared each prediction error before averaging, so large misses counted more. The model that saw all three hands cut the original model's error by 0.3%. Training for longer with just one hand got almost as close (0.5166), so we dropped the idea. We didn't test whether the small gain in accuracy would help the bot win more games.</figcaption>
+      </figure>
+
+      <p>We also tried playing out several promising moves before choosing one. Since we don't know the other hands, we deal the unseen cards several ways and play each game to the end. First we trained the bot to favour moves that did well in these replays. Then we let it try out moves during play.</p>
+
+      <figure class="fig">
+        <h3>What made the 7 Wonders bot stronger</h3>
+        <p class="note">Each version played two copies of the same older opponent.</p>
+        <div id="gains"></div>
+        <figcaption>The last bar shows the bot trying eight possible deals per move. It finished first in 51.6% of 4,500 games, with a margin of error of 1.5 percentage points.</figcaption>
+      </figure>
+
+      <h2>What we'll try next</h2>
+      <p>We've trained a bot for just one board game so far. For each new game we'll choose the training method and the design of the network to suit the decisions players face.</p>
+      <p>We haven't yet tested the 7 Wonders bot against strong human players. In our first study we used it in all three seats to see who benefits when we bury that green card.</p>
+      <p class="b-next"><a class="s-link" href="/blog/seven-wonders-three-players">What a self-taught bot says about three-player 7 Wonders</a><br><a class="s-link" href="/play#play">Play against the bot</a></p>
+    </article>
+  </main>
+
+  <footer class="foot">
+    <div class="page">
+      <div>
+        <p>tabletop-rl is a personal research project, open source under the MIT licence.</p>
+        <p>7 Wonders is a game by Antoine Bauza, published by Repos Production. This is an unofficial fan project; card names and rules belong to their owners. <a href="https://rprod.com/en/games/7-wonders" rel="noopener">Official rules</a></p>
+      </div>
+      <nav aria-label="More">
+        <a href="https://github.com/khe618/tabletop-rl" rel="noopener">GitHub</a>
+        <a href="/docs">API reference</a>
+        <a href="https://github.com/khe618/tabletop-rl/blob/main/docs/adding-a-game.md" rel="noopener">Add a game</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/llms.txt">llms.txt</a>
+      </nav>
+    </div>
+  </footer>
+  <script type="module" src="/static/blog/intro.js"></script>
+  <script type="module" src="/static/account.js"></script>
+</body>
+</html>

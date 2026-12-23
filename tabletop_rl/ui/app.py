@@ -81,9 +81,11 @@ runs) it is the socket peer.
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import logging
 import os
+import re
 import secrets
 import threading
 import time
@@ -989,9 +991,23 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     def privacy_page() -> FileResponse:
         return _page("site/privacy.html")
 
+    # A blog post is a page in static/site/blog/, served at /blog/<file name>;
+    # index.html there lists them by hand (tests check that it lists them all).
+    posts = {f.stem: f for f in sorted((STATIC_DIR / "site" / "blog").glob("*.html")) if f.stem != "index"}
+
+    @app.get("/blog", include_in_schema=False)
+    def blog() -> FileResponse:
+        return _page("site/blog/index.html")
+
+    @app.get("/blog/{slug}", include_in_schema=False)
+    def blog_post(slug: str) -> FileResponse:
+        if slug not in posts:
+            raise HTTPException(404, f"no blog post {slug!r}")
+        return _page(f"site/blog/{slug}.html")
+
     @app.get("/how-it-learns", include_in_schema=False)
-    def how_it_learns() -> FileResponse:
-        return _page("site/how-it-learns.html")
+    def how_it_learns() -> RedirectResponse:        # the page the blog replaced
+        return RedirectResponse("/blog/introducing-tabletop-rl", status_code=301)
 
     @app.get("/games/{name}", include_in_schema=False)
     def hub(name: str) -> FileResponse:
@@ -1011,13 +1027,15 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
                           + (f" Rules: {base}/rules/{p.name}" if _rules_file(p) else "")
                           for p in registry.plugins if _listed(p))
         text = (STATIC_DIR / "site" / "llms.txt").read_text(encoding="utf-8")
-        return PlainTextResponse(text.replace("{base}", base).replace("{games}", games),
+        titles = {s: html.unescape(re.search(r"<h1[^>]*>(.*?)</h1>", f.read_text(encoding="utf-8"), re.S)[1]) for s, f in posts.items()}
+        blog_list = "\n".join(f"- [{t}]({base}/blog/{s})" for s, t in titles.items())
+        return PlainTextResponse(text.replace("{base}", base).replace("{games}", games).replace("{posts}", blog_list),
                                  media_type="text/markdown; charset=utf-8")
 
     @app.get("/sitemap.xml", include_in_schema=False)
     def sitemap(request: Request) -> PlainTextResponse:
         base = _origin(request)
-        paths = ["/", "/games", "/watch", "/how-it-learns", "/developers", "/privacy"]
+        paths = ["/", "/games", "/watch", "/blog", *(f"/blog/{s}" for s in posts), "/developers", "/privacy"]
         for p in registry.plugins:
             if _listed(p):
                 paths.append(f"/games/{p.name}")

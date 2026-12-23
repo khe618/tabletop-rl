@@ -18,7 +18,7 @@
     <nav aria-label="Site">
       <a href="/games">Games</a>
       <a href="/watch">Watch</a>
-      <a href="/how-it-learns">How it learns</a>
+      <a href="/blog">Blog</a>
       <a href="/developers" aria-current="page">Developers</a>
     </nav>
     <a class="s-act main small" href="/play#play">Play</a>
@@ -137,7 +137,7 @@ python -m tabletop_rl.rl.evaluate --agent runs/mine/latest.npz --vs ckpt:models/
 python -m tabletop_rl.rl.curves runs/mine          <span class="c"># writes runs/mine/curves.html</span></code></pre>
           <p>The 7&nbsp;Wonders engine is fastest built from Rust (<code>maturin develop --release -m rust/wonders_core/Cargo.toml</code>); the trainer uses it when it's built (<code>--vec-env auto</code>). <code>evaluate --save-logs</code> writes annotated games the viewer can open.</p>
         </div>
-        <p class="note">The reward is the final placing (+1, 0, −1) plus a small term for the score margin, given only at the end of the game. <a href="/how-it-learns">How the bots learn</a> explains the method.</p>
+        <p class="note">The reward is the final placing (+1, 0, −1) plus a small term for the score margin, given only at the end of the game. <a href="/blog/introducing-tabletop-rl">Introducing tabletop-rl</a> explains the method.</p>
       </div>
     </section>
 
