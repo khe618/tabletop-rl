@@ -1,6 +1,6 @@
 // The account's own page: its games on any device, and how they went.
 
-import { $, esc, myLogs } from "./common.js";
+import { $, esc } from "./common.js";
 import { account, change, signInHref } from "./account.js";
 import { drawReplays, listedGames } from "./site.js";
 
@@ -47,7 +47,7 @@ function page(user) {
     onName((name) => { if (next) { location.replace(next); return; } user.name = name; page(user); });
     return;
   }
-  box.innerHTML = `<section class="head"><h1>Your games</h1><div id="numbers"></div><div id="add"></div></section>
+  box.innerHTML = `<section class="head"><h1>Your games</h1><div id="numbers"></div></section>
     <div id="replays"><p class="note">Loading your games…</p></div>
     <section class="me-account"><h2>Account</h2>
       ${askName(user.name)}
@@ -64,8 +64,7 @@ function page(user) {
 }
 
 async function fetchGames(before) {
-  const q = new URLSearchParams(before ? { before } : { mine: myLogs().join(",") });
-  const r = await fetch(`/api/me/games?${q}`);
+  const r = await fetch(`/api/me/games${before ? `?${new URLSearchParams({ before })}` : ""}`);
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
@@ -79,9 +78,6 @@ async function loadGames() {
   const { played, won, agreed, decisions } = d.numbers;
   $("numbers").innerHTML = played ? `<dl class="me-numbers"><div><dt>Played</dt><dd>${played}</dd></div><div><dt>Won</dt><dd>${won}</dd></div>
     ${decisions ? `<div><dt>Same move as the bot</dt><dd>${Math.round((100 * agreed) / decisions)}%</dd></div>` : ""}</dl>` : "";
-  $("add").innerHTML = d.addable ? `<p>${d.addable === 1 ? "1 game" : `${d.addable} games`} played in this browser ${d.addable === 1 ? "isn't" : "aren't"} in your account.
-    <button class="s-act small" id="add-them">Add ${d.addable === 1 ? "it" : "them"}</button></p><p class="note">Added games are listed below but not counted in your numbers.</p>` : "";
-  if (d.addable) $("add-them").onclick = () => change("add", { paths: myLogs().slice(0, 50) }).then(loadGames, say);
   let games = d.games;
   const draw = () => {
     if (!games.length) { $("replays").innerHTML = `<p class="note">Games you finish while signed in show up here. <a href="/play#play">Play one</a></p>`; return; }

@@ -8,7 +8,7 @@ http://localhost:8077/ in a browser.
 
 ``--samples DIR`` adds the logs under DIR to the list (as ``@samples/...``).
 ``--public`` is for a server on the internet: the log list then shows only the
-samples, the newest games and the games the visiting browser played itself.
+newest finished games (samples still open from their links).
 
 With a Postgres URL in the ``DATABASE_URL`` environment variable, finished
 games are kept there too and outlive this machine's disk (``saved.py``). With
@@ -29,9 +29,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--logs", default="logs", help="directory searched for *.json game logs")
     ap.add_argument("--runs", default="runs", help="training runs (agent checkpoints for play mode)")
-    ap.add_argument("--samples", default=None, help="directory of sample logs, always listed")
+    ap.add_argument("--samples", default=None, help="directory of sample logs")
     ap.add_argument("--public", action="store_true",
-                    help="internet-facing: list only samples + the browser's own games")
+                    help="internet-facing: list only the newest finished games")
     args = ap.parse_args(argv)
 
     # before numpy loads: its many threads only slow down the bots' small networks,

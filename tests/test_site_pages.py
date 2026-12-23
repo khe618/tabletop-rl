@@ -97,6 +97,7 @@ def test_game_page_assets_exist(client):
     assert all(len(s["rate"]) == len(t["games"]) and 0 <= min(s["rate"]) and max(s["rate"]) <= 1 for s in t["series"])
     s = client.get(about["strategy"]).json()
     assert len(s["rows"]) == 14 and len(s["average"]) == len(s["parts"])     # 7 wonders, 2 sides
+    assert [r["won"] for r in s["rows"]] == sorted((r["won"] for r in s["rows"]), reverse=True)
     assert all(len(r["parts"]) == len(s["parts"]) and 0 < r["won"] < 1 and r["more"] for r in s["rows"])
 
 

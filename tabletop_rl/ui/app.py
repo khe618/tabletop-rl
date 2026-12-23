@@ -14,9 +14,9 @@ Endpoints
                              + ``about`` / ``hub`` when the plugin lists itself publicly)
 ``GET /api/games/{n}/reference``  the plugin's static reference data (``plugin.reference()``)
 ``GET /rules/{name}``        the plugin's rules page (``plugin.rules_page``, under ui/static)
-``GET /api/logs?mine=a,b``   the log list: every log under the logs directory
+``GET /api/logs``            the log list: every log under the logs directory
                              (recursive) plus the samples directory; with
-                             ``public`` only the samples plus the ``mine`` paths
+                             ``public`` only the newest finished games
 ``GET /api/logs/{path}``     one log: meta, views, final, annotations, review
                              (``review.py``; None unless a person played), context
                              (samples live under ``@samples/``)
@@ -96,7 +96,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import HTTPConnection
 
-from .accounts import (MAX_ADD, SESSION_COOKIE, SESSION_SECONDS, SIGNIN_COOKIE, SIGNIN_SECONDS, Accounts,
+from .accounts import (SESSION_COOKIE, SESSION_SECONDS, SIGNIN_COOKIE, SIGNIN_SECONDS, Accounts,
                        SignInFailed, User)
 from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
@@ -207,11 +207,10 @@ class RevalidatedStatic(StaticFiles):
         resp.headers["Cache-Control"] = "no-cache"
         return resp
 SAMPLES_PREFIX = "@samples/"   # URL prefix of the samples directory's logs
-MAX_MINE = 50                  # ``mine`` paths honoured per listing request
 UNKNOWN_FOR = 600.0            # seconds to remember that the database lacks a path
 MAX_UNKNOWN = 5000
 ACCOUNTS_DOWN = "accounts can't be reached right now; try again in a minute"
-LATEST = 12                    # newest games listed on a public server
+LATEST = 12                    # newest finished games marked ``latest``
 
 
 class LogStore:
@@ -323,34 +322,21 @@ class LogStore:
         raw = json.loads(path.read_text(encoding="utf-8"))
         return self.registry.for_raw(raw), raw
 
-    def listing(self, public: bool = False, mine: list[str] | None = None) -> list[dict]:
-        """Samples first, then the logs directory: all of it, or with
-        ``public`` only the newest games people finished (``latest``: true)
-        and the ``mine`` paths that name logs inside it."""
-        found: list[tuple[Path, str]] = []
-        latest: list[str] = []
-        if self.samples is not None and self.samples.is_dir():
-            found += [(p, SAMPLES_PREFIX + p.relative_to(self.samples).as_posix())
-                      for p in sorted(self.samples.rglob("*.json"))]
+    def listing(self, public: bool = False) -> list[dict]:
+        """With ``public`` the newest games people finished, newest first;
+        otherwise the samples, then the whole logs directory. Those newest
+        games are marked ``latest``: true either way."""
+        latest = self.latest()
+        found = [(self.root / rel, rel) for rel in latest]
         if not public:
+            found = []
+            if self.samples is not None and self.samples.is_dir():
+                found += [(p, SAMPLES_PREFIX + p.relative_to(self.samples).as_posix())
+                          for p in sorted(self.samples.rglob("*.json"))]
             if self.root.is_dir():
                 found += [(p, p.relative_to(self.root).as_posix())
                           for p in sorted(self.root.rglob("*.json"))
                           if not p.relative_to(self.root).as_posix().startswith("@samples")]
-        else:
-            latest = self.latest()
-            found += [(self.root / rel, rel) for rel in latest]
-            seen = {p for p, _ in found}
-            with suppress(Unavailable):      # list what is here
-                self._restore((mine or [])[:MAX_MINE])
-            for rel in (mine or [])[:MAX_MINE]:
-                if rel.startswith("@samples"):
-                    continue
-                p = self._inside(self.root, rel)
-                if p is None or p in seen:
-                    continue
-                seen.add(p)
-                found.append((p, p.relative_to(self.root).as_posix()))
         out = []
         for path, rel in found:
             entry = self._listed(path, rel)
@@ -477,7 +463,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
                samples_dir: str | Path | None = None, saved: SavedGames | None = None,
                accounts: Accounts | None = None) -> FastAPI:
     """``public``: the server faces the internet, so the log list shows only
-    the samples, the newest games and the logs a browser names as its own (``?mine=``). ``saved``: also keep
+    the newest finished games. ``saved``: also keep
     finished games there; the app closes it when it stops. ``accounts``:
     offer signing in."""
     registry = Registry(discover() if plugins is None else plugins)
@@ -624,9 +610,9 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return _private({"available": True, "user": {"name": user.name, **({"suggested": first} if first else {})}})
 
     @app.get("/api/me/games", include_in_schema=False)
-    def my_games(request: Request, before: str | None = None, mine: str = "") -> JSONResponse:
+    def my_games(request: Request, before: str | None = None) -> JSONResponse:
         user = _me(request, change=False)
-        data = _db(accounts.games, user, before, [m for m in mine.split(",") if m])
+        data = _db(accounts.games, user, before)
         # a game just finished may still be on its way to the database
         entries = _db(store.entries, [g["path"] for g in data["games"]])
         data["last"] = data["games"][-1]["path"] if data["games"] else None
@@ -639,13 +625,6 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         name = _play(clean_name, body.get("name"))
         _db(accounts.set_name, user, name)
         return _private({"name": name})
-
-    @app.post("/api/me/add", include_in_schema=False)
-    def my_add(request: Request, body: dict = Body(...)) -> JSONResponse:
-        user, paths = _me(request), body.get("paths")
-        if not isinstance(paths, list) or len(paths) > MAX_ADD:
-            raise HTTPException(400, f"paths must be a list of at most {MAX_ADD}")
-        return _private({"added": _db(accounts.add, user, paths)})
 
     @app.post("/api/me/signout", include_in_schema=False)
     def sign_out(request: Request) -> JSONResponse:
@@ -934,9 +913,8 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return FileResponse(path, media_type="text/html")
 
     @app.get("/api/logs")
-    def list_logs(mine: str = "") -> list[dict]:
-        paths = [m.strip() for m in mine.split(",") if m.strip()] if public else []
-        return store.listing(public=public, mine=paths)
+    def list_logs() -> list[dict]:
+        return store.listing(public=public)
 
     @app.get("/api/logs/{rel:path}")
     def get_log(rel: str) -> dict:

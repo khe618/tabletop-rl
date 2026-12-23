@@ -95,8 +95,8 @@ export function strategyChart(box, s) {
   box.className = "st";
   box.innerHTML = `<div>
       <div class="legend st-key">${s.parts.map((p) => `<span style="--c:${p.color}"><i></i>${esc(p.name)}</span>`).join("")}</div>
-      <div class="st-rows">${s.rows.map((r, i) => `<button type="button" data-row="${i}" aria-label="${esc(`${r.name}: ${s.parts.map((p, k) => `${p.name} ${r.parts[k]}`).join(", ")}`)}">
-        <span>${esc(r.name)}</span><span class="st-bar" style="width:${((total(r) / top) * 100).toFixed(1)}%">${r.parts.map((v, k) => (v <= 0 ? "" :
+      <div class="st-rows"><div class="st-head" aria-hidden="true"><span></span><span>Wins</span><span>Points</span></div>${s.rows.map((r, i) => `<button type="button" data-row="${i}" aria-label="${esc(`${r.name}: wins ${pct(r.won)}, ${s.parts.map((p, k) => `${p.name} ${r.parts[k]}`).join(", ")}`)}">
+        <span>${esc(r.name)}</span><span class="st-won">${pct(r.won)}</span><span class="st-bar" style="width:${((total(r) / top) * 100).toFixed(1)}%">${r.parts.map((v, k) => (v <= 0 ? "" :
           `<i style="flex-grow:${v};background:${s.parts[k].color}">${v >= 5 ? Math.round(v) : ""}</i>`)).join("")}</span></button>`).join("")}</div>
     </div>
     <div class="st-more" aria-live="polite"></div>`;

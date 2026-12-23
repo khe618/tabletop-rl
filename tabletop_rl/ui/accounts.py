@@ -35,7 +35,7 @@ from typing import Any, Callable
 
 from .play import GONE_NAME, PlayError
 from .rooms import clean_name
-from .saved import PATH, SavedGames
+from .saved import SavedGames
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +49,6 @@ CACHE_FOR = 300.0
 MAX_CACHED = 5000
 ATTEMPTS, ATTEMPT_WINDOW = 20, 600.0    # sign-ins per address
 PAGE = 20                      # games per request
-MAX_ADD = 50                   # as many as a browser remembers
 
 _TOKEN = re.compile(r"([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})")
 _NEXT = re.compile(r"/(?![/\\])[^\\\x00-\x20\x7f]{0,400}")
@@ -244,12 +243,10 @@ class Accounts:
         self._forget(user.id)
 
     # ------------------------------------------------------------- games
-    def games(self, user: User, before: str | None = None, mine: list[str] = ()) -> dict:
-        """A page of the account's games, newest first, its numbers, and how
-        many of ``mine`` (a browser's list) could be added to it. The numbers
-        leave out added games, which anyone could claim, and seats taken over
-        part-way."""
-        mine = [p for p in mine if PATH.fullmatch(p)][:MAX_ADD]
+    def games(self, user: User, before: str | None = None) -> dict:
+        """A page of the account's games, newest first, and its numbers.
+        Those leave out seats taken over part-way and games once added from a
+        browser's list (``played`` false), which anyone could have claimed."""
 
         def read(con) -> dict:
             rows = con.execute(
@@ -259,21 +256,9 @@ class Accounts:
                 "SELECT count(*), count(*) FILTER (WHERE place = 1), coalesce(sum(agreed), 0), "
                 "coalesce(sum(decisions), 0) FROM user_games WHERE user_id = %s AND played AND place IS NOT NULL",
                 (user.id,)).fetchone()
-            (new,) = con.execute(
-                "SELECT count(*) FROM saved_games g WHERE path = ANY(%s) AND NOT EXISTS "
-                "(SELECT 1 FROM user_games u WHERE u.user_id = %s AND u.path = g.path)", (mine, user.id)).fetchone()
             return {"games": [{"path": p, "seat": s} for p, s in rows[:PAGE]], "more": len(rows) > PAGE,
-                    "numbers": {"played": played, "won": won, "agreed": int(agreed), "decisions": int(decisions)},
-                    "addable": new}
+                    "numbers": {"played": played, "won": won, "agreed": int(agreed), "decisions": int(decisions)}}
         return self.db.run(read)
-
-    def add(self, user: User, paths: list[str]) -> int:
-        """List a browser's games in the account. Finished games are public, so
-        a path proves nothing: these never count in the numbers."""
-        paths = [p for p in paths if isinstance(p, str) and PATH.fullmatch(p)][:MAX_ADD]
-        return self.db.run(lambda con: con.execute(
-            "INSERT INTO user_games (user_id, path, played) SELECT %s, path, false FROM saved_games "
-            "WHERE path = ANY(%s) ON CONFLICT DO NOTHING", (user.id, paths)).rowcount)
 
     # ------------------------------------------------------------- deleting
     def delete(self, user: User, rename: Callable[[dict, list[str]], None]) -> dict[str, str]:

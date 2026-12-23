@@ -79,7 +79,10 @@ p { margin: 0 0 14px; max-width: 66ch; text-wrap: pretty; }
 .legend[hidden] { display: none; }
 .st { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px 48px; align-items: start; }
 .st-key i { width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; }
-.st-rows button { display: grid; grid-template-columns: 158px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; padding: 3px 8px; margin-left: -8px; border: 0; border-radius: 8px; background: none; font: 400 15px/1.3 var(--font); color: var(--ink-2); text-align: left; cursor: pointer; }
+.st-rows button, .st-head { display: grid; grid-template-columns: 158px 40px minmax(0, 1fr); gap: 12px; align-items: center; }
+.st-head { padding: 0 0 4px; font-size: 14px; color: var(--ink-3); }
+.st-won { font-variant-numeric: tabular-nums; }
+.st-rows button { width: 100%; padding: 3px 8px; margin-left: -8px; border: 0; border-radius: 8px; background: none; font: 400 15px/1.3 var(--font); color: var(--ink-2); text-align: left; cursor: pointer; }
 .st-rows button[aria-pressed="true"] { background: var(--paper-2); color: var(--ink); }
 .st-bar { display: flex; gap: 2px; height: 22px; }
 .st-bar i { flex: 1 1 0; min-width: 0; overflow: hidden; font: 500 12px/22px var(--font); color: #fff; text-align: center; }
@@ -135,5 +138,5 @@ pre .c { color: #94b3a5; }
   .foot .page { grid-template-columns: minmax(0, 1fr); }
   .fig { padding: 20px 18px; }
   .mv li { grid-template-columns: minmax(0, 150px) minmax(0, 1fr) 40px; gap: 10px; }
-  .st-rows button { grid-template-columns: 112px minmax(0, 1fr); gap: 8px; font-size: 13px; }
+  .st-rows button, .st-head { grid-template-columns: 112px 34px minmax(0, 1fr); gap: 8px; font-size: 13px; }
 }

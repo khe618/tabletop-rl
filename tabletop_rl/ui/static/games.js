@@ -16,7 +16,7 @@ const item = (g) => {
       </div>
       <p class="g-links">
         <a href="${esc(g.hub)}">About this game</a>
-        ${a.sample ? `<a href="/watch">Watch bots play</a>` : ""}
+        ${a.sample ? `<a href="/watch">Watch games</a>` : ""}
         ${g.rules ? `<a href="${esc(g.rules)}">Rules</a>` : ""}
       </p>
     </div>

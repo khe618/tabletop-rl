@@ -73,7 +73,6 @@
 .me-numbers dt { color: var(--ink-3); font-size: 15px; }
 .me-numbers dd { margin: 0; font-size: 34px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .me-problem:empty { display: none; }
-#add:not(:empty) { margin-top: 28px; }
 #more { margin-top: 16px; }
 .me-account { padding: 72px 0 0; }
 .me-name { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 20px 0; }

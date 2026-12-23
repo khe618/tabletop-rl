@@ -290,7 +290,7 @@ def test_renderer_is_a_table():
 
 
 # --------------------------------------------------------------------------- #
-# Public mode: the log list shows samples + the browser's own games only
+# Public mode: the log list shows only the newest finished games
 # --------------------------------------------------------------------------- #
 SAMPLES = ROOT / "samples"
 BUNDLED = "@samples/seven_wonders/v1-agent-selfplay_seed2026.json"
@@ -315,25 +315,18 @@ def test_bundled_sample_is_an_annotated_agent_game():
     assert log.n_players == 3 and log.annotations and len(log.annotations) == len(log.actions)
 
 
-def test_public_listing_shows_samples_and_mine_only(public_dirs, tmp_path):
+def test_public_listing_shows_only_finished_games(public_dirs, tmp_path):
     c = TestClient(create_app(public_dirs, public=True, samples_dir=SAMPLES))
-    paths = lambda **q: [e["path"] for e in c.get("/api/logs", params=q).json()]  # noqa: E731
-    assert paths() == ALL_SAMPLES
-    entry = c.get("/api/logs").json()[0]
-    assert entry["dir"] == "samples" and entry["annotated"]
+    assert c.get("/api/logs").json() == []        # neither samples nor files that aren't a finished game's
+    raw = json.loads((public_dirs / "play/a.json").read_text(encoding="utf-8"))
+    rel = "play/20260101-000000_A_seed5_0123abcd.json"
+    (public_dirs / rel).write_text(json.dumps({**raw, "public": True}), encoding="utf-8")
+    (entry,) = c.get("/api/logs").json()
+    assert entry["path"] == rel and entry["latest"] and entry["annotated"]
     # the decision shown beside each listed replay: the one a bot was least sure of
     close = entry["closest"]
-    assert entry["note"] and 0 <= close["step"] < entry["decisions"] and len(close["moves"]) == 3
+    assert 0 <= close["step"] < entry["decisions"] and len(close["moves"]) == 3
     assert close["moves"][0]["p"] < 0.7
-    assert paths(mine="play/a.json") == [*ALL_SAMPLES, "play/a.json"]
-    assert paths(mine="play/b.json, eval/d.json,play/b.json") == [*ALL_SAMPLES, "play/b.json", "eval/d.json"]
-    # anything that is not an existing .json inside the logs directory is ignored
-    bad = ["../outside.json", str(tmp_path / "outside.json"), (tmp_path / "outside.json").as_posix(),
-           "play/../../outside.json", "@samples/../logs/play/a.json", "@samples/seven_wonders/../../x.json",
-           "play/notes.txt", "play/missing.json", "play", "", "..", "/", "C:/Windows/win.ini"]
-    assert paths(mine=",".join(bad)) == ALL_SAMPLES
-    # at most 50 paths are looked at
-    assert paths(mine=",".join(["play/missing.json"] * 50 + ["play/a.json"])) == ALL_SAMPLES
     # every log still opens from its link, samples included
     assert c.get("/api/logs/play/b.json").status_code == 200
     d = c.get(f"/api/logs/{BUNDLED}").json()
@@ -351,7 +344,7 @@ def test_public_listing_shows_samples_and_mine_only(public_dirs, tmp_path):
 
 def test_private_listing_lists_everything_plus_samples(public_dirs):
     c = TestClient(create_app(public_dirs, samples_dir=SAMPLES))
-    listed = [e["path"] for e in c.get("/api/logs", params={"mine": "play/a.json"}).json()]
+    listed = [e["path"] for e in c.get("/api/logs").json()]
     assert listed == [*ALL_SAMPLES, "eval/d.json", "play/a.json", "play/b.json", "samples/c.json"]
     # a "samples/" folder in the logs directory is not the samples directory
     assert c.get("/api/logs/samples/c.json").json()["path"] == "samples/c.json"

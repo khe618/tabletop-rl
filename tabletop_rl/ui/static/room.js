@@ -18,7 +18,7 @@
 // socket is down the page polls every 3 s and reconnects with backoff
 // (1 s doubling to 15 s), showing a "Reconnecting…" pill.
 
-import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, rememberLog, reviewLink, SAVED_NOTE, showOverDialog, toast } from "./common.js";
+import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, reviewLink, SAVED_NOTE, showOverDialog, toast } from "./common.js";
 import { accountName } from "./account.js";
 let signedInAs = "";
 accountName().then((name) => { signedInAs = name; });
@@ -93,7 +93,7 @@ const fresh = () => ({
   down: false, syncing: false, again: false, gone: false,
   mode: null,          // what the board shows: "lobby" | "game" | "gone"
   renderer: null, ctx: null, ctxKey: "", view: null, viewVersion: null,
-  busy: false, overDismissed: false, overWaiting: false, remembered: false,
+  busy: false, overDismissed: false, overWaiting: false, listed: false,
   confirm: null,       // seat whose "remove / free" is awaiting its confirm click
   floatHtml: "",
 });
@@ -649,9 +649,8 @@ function paintGame() {
   document.title = mine ? `Your move · ${PAGE_TITLE}` : PAGE_TITLE;
   setDrawer({ events: d.history, final: s.done ? s.final : null, done: s.done, logPath: s.log_path, reviewed: s.reviewed, seat: you });
   if (s.done) {
-    if (!R.remembered && s.log_path && you != null) {
-      rememberLog(s.log_path);
-      R.remembered = true;
+    if (!R.listed && s.log_path && you != null) {
+      R.listed = true;
       shell.refreshLogs();
     }
     if (!R.overDismissed && !R.overWaiting && !board.querySelector(":scope > .play-over")) {
