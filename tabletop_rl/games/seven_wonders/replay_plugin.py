@@ -272,7 +272,7 @@ class SevenWondersPlugin:
         "tagline": "Draft cards over three ages to build a city and one of the seven wonders.",
         "players": "3 players",
         "length": "18 picks over three ages",
-        "sample": "@samples/seven_wonders/v2-agent-selfplay_seed2026.json",
+        "sample": "@samples/seven_wonders/v2-agent-selfplay_seed2044.json",
         "review": "@samples/seven_wonders/review-example_seed33.json",   # scripts/make_review_sample.py
         "credit": ("7 Wonders is a game by Antoine Bauza, published by Repos Production. This is an "
                    "unofficial fan project; card names and rules belong to their owners."),

@@ -2,13 +2,13 @@
 
     python scripts/add_analysis.py samples/seven_wonders/*.json
 
-    python scripts/add_analysis.py --seat 0 samples/seven_wonders/v2-agent-selfplay_seed2026.json
+    python scripts/add_analysis.py --seat 0 samples/seven_wonders/v2-agent-selfplay_seed2044.json
 
 ``--seat`` measures that seat's moves in a game nobody asked to have reviewed (the home page's
 demo): its four likeliest at each decision, however unlikely, on ``--deals`` deals each, played
 out by ``--agent``. It leaves the rest of the log's analysis alone.
 
-    python scripts/add_analysis.py --looks 200 samples/seven_wonders/v2-agent-selfplay_seed2026.json
+    python scripts/add_analysis.py --looks 200 samples/seven_wonders/v2-agent-selfplay_seed2044.json
 
 ``--looks`` replaces the frequencies in a game between bots, which come from the one quick
 look-ahead behind each move, with how often the bot picks each move over that many of them.
