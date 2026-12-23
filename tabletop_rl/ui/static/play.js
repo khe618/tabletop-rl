@@ -6,7 +6,7 @@
 //
 // With two or more humans a "pass the device" screen comes between them, so
 // nobody sees another human's hand. Bots move on the server as soon as they
-// are pending. A finished game is saved as a log and opens in replay mode.
+// are pending. A finished game is saved as a log, to watch at /watch/game.
 //
 // The server gives each game a secret token when it is created; seat views
 // and moves need it (header X-Play-Token). It is kept in localStorage under
@@ -16,7 +16,7 @@ import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, reviewLi
 import { accountName } from "./account.js";
 import { createRoom, roomName } from "./room.js";
 
-let shell = null;    // hooks into the replay shell (see initPlay)
+let shell = null;    // hooks into the shell (see initPlay)
 const st = {
   active: false,
   id: null,
@@ -73,8 +73,8 @@ function setDrawer({ events = null, thinking = "", final = null } = {}) {
     ? events.slice().reverse().map((e) => `<li>${esc(e)}</li>`).join("")
     : `<li class="muted">Nothing yet.</li>`;
   $("annotations").innerHTML = thinking;
-  $("final").innerHTML = final ? finalTableHtml(final) : `<p class="muted">The score table appears when the game ends.</p>`;
-  if (final) $("final-section").open = true;
+  $("final").innerHTML = final ? finalTableHtml(final) : "";
+  $("final-section").hidden = !final;
 }
 
 // ------------------------------------------------------------------ setup
@@ -113,7 +113,7 @@ function openForm(title) {
   document.body.classList.add("mode-setup");
   $("step-title").textContent = title;
   $("log-meta").textContent = "";
-  setDrawer({ thinking: `<p class="muted">Bot thinking is shown in replay after a game.</p>` });
+  setDrawer();
   $("board").innerHTML = `<p class="muted">Loading…</p>`;
 }
 
@@ -325,8 +325,7 @@ async function startWith(data, resumed = false) {
   st.renderer = await loadGame(data);
   document.body.classList.remove("mode-setup");
   history.replaceState(null, "", `#play=${encodeURIComponent(data.id)}`);
-  const names = data.seats.map((s, i) => `P${i + 1} ${s.name}`).join(" · ");
-  $("log-meta").innerHTML = `<b>${esc(data.game_title)}</b>${data.seed != null ? ` · seed ${esc(data.seed)}` : ""} · ${esc(names)}`;
+  $("log-meta").textContent = data.game_title;
   // a resumed hot-seat game starts on the pass screen like any hand-over
   await next(resumed);
 }
@@ -361,16 +360,9 @@ function showPass(seat) {
       <button class="primary" id="pass-reveal">I'm ${esc(name)}: show my hand</button>
     </div></div>`;
   $("step-title").textContent = `Pass to ${name}`;
-  setDrawer({ thinking: thinkingNote() });
+  setDrawer();
   $("pass-reveal").addEventListener("click", () => { st.shown = seat; showSeat(seat); });
   $("pass-reveal").focus();
-}
-
-function thinkingNote() {
-  if (st.status?.done && st.status.log_path) {
-    return reviewLink(st.status, st.shown);
-  }
-  return `<p class="muted">Hidden while you play: the bots' thinking would show their hands. When the game ends you can see it, along with what the bot would have done in your place.</p>`;
 }
 
 async function showSeat(seat) {
@@ -386,7 +378,7 @@ async function showSeat(seat) {
   const s = data.status;
   const mine = !s.done && s.waiting.includes(seat);
   try {
-    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i) => act(seat, i), locked: !mine, waiting: s.waiting });
+    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i) => act(seat, i), locked: !mine, waiting: s.waiting, final: s.done ? s.final : null });
   } catch (e) {
     console.error(e);
     $("board").innerHTML = `<div class="error-box">Renderer error: ${esc(e.message || e)}</div>`;
@@ -396,9 +388,8 @@ async function showSeat(seat) {
   $("step-title").textContent = s.done ? "Game over"
     : mine ? `${data.view.title || ""} · your move, ${seatName(seat)}`
       : `Waiting for ${others.join(", ") || "the others"}`;
-  setDrawer({ events: data.history, thinking: thinkingNote(), final: s.done ? s.final : null });
+  setDrawer({ events: data.history, thinking: s.done && s.log_path ? reviewLink(s, seat) : "", final: s.done ? s.final : null });
   if (s.done) {
-    shell.refreshLogs();
     if (!st.overDismissed) showOver();
   }
 }

@@ -34,6 +34,19 @@ def test_landing_and_app_routes(client):
     assert app.status_code == 200 and 'id="board"' in app.text
 
 
+def test_replays_live_under_watch(client):
+    """Playing and watching are separate pages; old replay links still work."""
+    app = client.get("/play").text
+    assert 'id="log-list"' not in app and 'id="scrubber"' not in app
+    assert 'location.replace("/watch/game" + location.hash)' in app
+    replay = client.get("/watch/game")
+    assert replay.status_code == 200 and replay.headers["cache-control"] == "no-cache"
+    assert 'id="scrubber"' in replay.text and "/static/replay.js" in replay.text and 'href="/watch"' in replay.text
+    static = ROOT / "tabletop_rl" / "ui" / "static"
+    for f in static.glob("*.js"):
+        assert "/play#log=" not in f.read_text(encoding="utf-8"), f.name
+
+
 def test_listed_games_get_a_hub(client):
     games = client.get("/api/games").json()
     sw = next(g for g in games if g["name"] == "seven_wonders")

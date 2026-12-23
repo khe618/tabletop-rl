@@ -5,11 +5,17 @@
 //     view: one decision point (tabletop_rl/games/seven_wonders/replay_plugin.py)
 //     ctx:  static per-log data: ctx.cards (catalog), ctx.colors, ctx.seats
 //
-// The board is a top-down table on a fixed 1280×760 design stage that is
-// zoomed to fit the container. The perspective seat sits at the bottom with
-// its hand fanned below its city; its LEFT neighbour ((p+1)%n) is top-left,
-// its RIGHT neighbour ((p-1)%n) top-right; any further seats (4+ players)
-// sit small along the far edge.
+// The table always fills its container. It is laid out in "stage" pixels
+// (about 1280×760 and up, see fit()) that are zoomed to real ones, so type
+// grows with the window; layout() shares the height out:
+//   .sw-bar    age, turn, passing direction, discard pile
+//   .sw-opps   the other seats side by side in table order, the LEFT
+//              neighbour ((p+1)%n) first and the RIGHT one ((p-1)%n) last
+//   .sw-seat.role-me   the perspective seat
+//   .sw-hand   its hand (always room for seven cards, so they never change
+//              size during an Age) and, in play, the panel with the actions
+// Every seat is the same panel: numbers on top, wonder, buildings, and a
+// line saying what that seat did last (its space is always kept).
 //
 // ---------------------------------------------------------------- components
 // Every component returns an HTML string; none touches the DOM, so a play
@@ -25,40 +31,39 @@
 //       focusable, data-action-card) — clicks are routed by onClick().
 //   renderChip(id, ctx)                    a built card in a city: colour
 //                                          strip with effect icon + name.
-//   stagePlate(stage, i, {built, isNext})  one wonder-stage slot.
+//   stagePlate(stage, i, {built, isNext})  one wonder-stage slot (rules page).
 //   attachTips(root, getCtx)               styled hover / focus / tap
 //                                          tooltip for [data-tip-card] and
 //                                          [data-tip-stage] elements.
 //   renderBack(age, {cls, attrs})          a card back of Age `age`.
 //   renderTab(id, ctx, {cls})              the top strip of a card held in an
 //                                          opponent's hand (show-all-hands).
-//   renderBoard(seat, pl, view, ctx, {role})  wonder board + stage slots +
-//                                          coins / VP / shields / science /
-//                                          military tokens.
-//   renderCity(p, view, ctx, {role})       built-card strips over the board, the
-//                                          seat's hand strip, "this step" badge
-//                                          and its pending-decision tray.
-//   renderHand(p, view, ctx, {interactive}) the perspective seat's fanned hand.
-//   renderChooser(p, view, ctx, {interactive}) action chooser slot: Build /
-//                                          Wonder stage / Discard + payment.
-//   renderCentre(view, ctx)                age token, passing arrow, deck,
-//                                          discard pile.
+//   renderWonder(seat, pl, view, ctx, {role})  wonder board, tucked cards under it.
+//   renderCity(p, view, ctx, {role})       one seat's panel.
+//   renderHand(p, view, ctx, {interactive}) the perspective seat's hand; under
+//                                          each card its price (play) or the
+//                                          bot's odds of playing it (replay).
+//   renderChooser(p, view, ctx, {interactive}) play: the selected card in
+//                                          words and Build / Wonder stage /
+//                                          Discard, or the payment splits.
+//   renderStatus(view, ctx)                the bar.
 //   renderTable(view, ctx, opts)           the whole stage.
 //
 // Play mode: the generic shell calls
-//   renderPlay(container, view, ctx, {seat, onAct, locked, waiting})
+//   renderPlay(container, view, ctx, {seat, onAct, locked, waiting, final})
 // with a play view (replay_plugin.py play_view: other seats' hands, held
 // picks, tucked cards and discard faces are already removed server-side).
 // Hand cards become selectable (click / Enter); the chooser then offers the
 // card's legal moves from view.players[seat].legal (Build with its price,
 // Build free, Wonder stage, Discard +3; impossible ones disabled with the
 // reason from .blocked); a pay decision shows the payment splits
-// (.pay_options, cheapest first); Halikarnassos picks from the discard
-// options by its board. Each choice calls onAct(action_index).
+// (.pay_options, cheapest first); for Halikarnassos the discard options take
+// the hand's place. Each choice calls onAct(action_index). Keys: 1-7 select
+// a card, B / W / D (or Enter: build) play it.
 // seat null = spectator: the public view (no hands, no choices), locked,
 // with a "view from" switch.
 //
-// Phone: below PHONE_W (720 px) container width the stage is replaced by a
+// Phone: below PHONE_W (820 px) container width the stage is replaced by a
 // vertical layout (renderPhone, see "phone layout" below) for replay, play
 // and spectating alike; the switch follows the container's ResizeObserver.
 
@@ -68,9 +73,9 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
 const ROMAN = ["I", "II", "III", "IV", "V"];
 const STAGE_W = 1280;
 const STAGE_H = 760;
-const STAGE_H_MAX = 900;
 const DEMO_PHONE_W = 560;
-const PHONE_W = 720;   // below this container width: the vertical phone layout
+const MIN_H = 720;      // the least height the rows fit in, in stage pixels
+const PHONE_W = 820;   // below this container width: the vertical phone layout
 const COLOR_NAMES = {
   brown: "raw material", grey: "manufactured good", blue: "civilian", yellow: "commercial",
   red: "military", green: "science", purple: "guild", wonder_stages: "wonder stage",
@@ -95,6 +100,11 @@ const ui = {
   view: null,
   ctx: null,
   zoom: 1,
+  w: STAGE_W,         // the stage's size in its own pixels, see fit()
+  h: STAGE_H,
+  final: null,        // the score table once the game is over (from the shell)
+  odds: null,         // replay: this step's annotation rows, shown under the hand
+  sent: null,         // play: the move just sent, until the server's next view
   ro: null,
   spectator: false,   // play: watching a room without a seat (view has no hand)
   phone: false,       // container narrower than PHONE_W: vertical layout
@@ -277,15 +287,16 @@ function costTag(cost) {
 
 const noTitles = (html) => html.replace(/ title="[^"]*"/g, "");
 
+// tip: hover / tap for the card in words (off where a panel says it already).
 export function renderCard(id, ctx, opts = {}) { return noTitles(cardFace(id, ctx, opts)); }
 
-function cardFace(id, ctx, { size = "city", cls = "", tag = "", odds = null, interactive = false, attrs = "" } = {}) {
+function cardFace(id, ctx, { size = "city", cls = "", tag = "", odds = null, interactive = false, tip: hasTip = true, attrs = "" } = {}) {
   const c = cardInfo(ctx, id);
   const chainIn = (c.chain_in || []).map((s) => chainTok(s, "in")).join("");
   const chainOut = (c.chain_out || []).map((s) => chainTok(s, "out")).join("");
   const nEff = (c.effects || []).length;
   const nm = c.name.length;
-  return `<div class="card k-${c.color} sz-${size}${interactive ? " is-interactive" : ""} ${cls}" data-card="${esc(id)}" data-tip-card="${esc(id)}"
+  return `<div class="card k-${c.color} sz-${size}${interactive ? " is-interactive" : ""} ${cls}" data-card="${esc(id)}" ${hasTip ? `data-tip-card="${esc(id)}"` : ""}
       ${interactive ? `tabindex="0" role="button" data-action-card="${esc(id)}" aria-label="${esc(`${c.name}: ${c.label}`)}"` : `aria-label="${esc(`${c.name}: ${c.label}`)}"`} ${attrs}>
     <div class="c-head${nm > 15 ? " xlong" : nm > 11 ? " long" : ""}"><span class="c-name">${esc(c.name)}</span><span class="c-age">${ROMAN[(c.age || 1) - 1]}</span></div>
     ${costTag(c.cost_data)}
@@ -585,12 +596,12 @@ const SCENES = {
   }),
 };
 
-function boardArt(wid) {
+function boardArt(wid, box = "0 0 400 120", fit = "xMidYMin slice") {
   const sc = SCENES[wid];
   if (!sc) return "";
   const { art, glow } = sc();
-  return `<svg class="wb-art" viewBox="0 0 400 120" preserveAspectRatio="xMidYMin slice" aria-hidden="true">${art}</svg>
-    <svg class="wb-glow" viewBox="0 0 400 120" preserveAspectRatio="xMidYMin slice" aria-hidden="true">${glow}</svg>`;
+  return `<svg class="wb-art" viewBox="${box}" preserveAspectRatio="${fit}" aria-hidden="true">${art}</svg>
+    <svg class="wb-glow" viewBox="${box}" preserveAspectRatio="${fit}" aria-hidden="true">${glow}</svg>`;
 }
 
 // One stage slot: numeral, cost, reward icons + words, built state.
@@ -609,10 +620,6 @@ export function stagePlate(st, i, { built = false, isNext = false, tuckedAge = n
   </div>`);
 }
 
-function stageSlot(st, i, built, tuckedAge, seatIdx, isNext) {
-  return stagePlate(st, i, { built, isNext, tuckedAge, attrs: `data-tip-stage="${seatIdx},${i}" tabindex="0"` });
-}
-
 function militaryTokens(list) {
   return list.map((t) => `<span class="mtok ${t > 0 ? "win" : "loss"}" title="${t > 0 ? `Victory, +${t}` : "Defeat, −1"}">${t > 0 ? `+${t}` : "−1"}</span>`).join("");
 }
@@ -624,34 +631,62 @@ function scienceTally(sci) {
   return parts.join("");
 }
 
-export function renderBoard(seat, pl, view, ctx, { role = "me", rank = null, seatIdx = 0 } = {}) {
+// One seat's wonder board: the scene, its stages along the bottom edge (cost,
+// reward), and under each built stage the card that was tucked to build it,
+// showing its back. DOM order is not depth: see .wcard in the .css.
+export function renderWonder(seat, pl, view, ctx, { role = "me", seatIdx = 0 } = {}) {
   const wid = seat.wonder_id || seat.wonder.toLowerCase();
-  const nextStage = pl.next && pl.next.card_kind === "wonder" ? pl.stages_built : -1;
+  const next = pl.next && pl.next.card_kind === "wonder" && (role === "me" || ui.showHands) ? pl.stages_built : -1;
   const stages = seat.stages.map((st, i) => {
+    const built = i < pl.stages_built;
     const tucked = pl.wonder_cards?.[i];
     const age = pl.wonder_ages?.[i] ?? (tucked ? cardInfo(ctx, tucked).age : view.age);
-    return stageSlot(st, i, i < pl.stages_built, age, seatIdx, i === nextStage && (role === "me" || ui.showHands));
+    const state = built ? "Built" : i === next ? "Building now" : "Not built";
+    return `<div class="ws${built ? " built" : ""}${i === next ? " next" : ""}" data-stage="${i}" data-tip-stage="${seatIdx},${i}" tabindex="0"
+        aria-label="Stage ${ROMAN[i]}, ${state}: costs ${esc(st.cost)}; ${esc(st.label)}">
+      ${built ? renderBack(age, { cls: "tucked" }) : ""}
+      <div class="ws-plate"><span class="ws-cost">${built ? icon("check") : costIcons(st.cost_data) || "free"}</span>${stageReward(st.label)}</div></div>`;
   }).join("");
-  const delta = pl.coins_delta || 0;
-  const day = seat.side === "day";
-  return `<div class="wboard w-${esc(wid)} side-${seat.side} n${seat.stages.length}">
-    ${boardArt(wid)}
-    <div class="wb-head">
-      <span class="seatpill" title="${esc(`${seat.label} ${seat.bot}`)}">${esc(seat.label)}<span class="bot">${esc(seat.bot)}</span></span>
-      <span class="wb-name${seat.wonder.length > 9 ? " long" : ""}">${esc(seat.wonder)}</span>
-      <span class="wb-side">${icon(day ? "sun" : "moon")}${day ? "Day" : "Night"}</span>
-      <span class="wb-res" title="Starting resource: produces 1 ${esc(seat.resource)} every turn">${icon(seat.resource)}${esc(RES_NAME[seat.resource] || seat.resource)}</span>
-    </div>
-    <div class="wb-stats">
-      <span class="stat" title="Coins">${coin(pl.coins, "purse")}${
-        delta ? `<i class="delta ${delta > 0 ? "up" : "down"}">${delta > 0 ? "+" : "−"}${Math.abs(delta)}</i>` : ""}</span>
-      <span class="stat" title="Victory points if the game ended now">${laurel(pl.vp, "vp")}</span>
-      <span class="stat shields-stat" title="Shields">${icon("shield")}<b>${pl.shields}</b></span>
-      ${scienceTally(pl.science)}
-    </div>
-    <div class="wb-mil" title="Military tokens (${pl.military_points >= 0 ? "+" : ""}${pl.military_points})">${militaryTokens(pl.military)}</div>
-    <div class="wb-stages">${stages}</div>
-  </div>`;
+  const res = RES_NAME[seat.resource] || seat.resource;
+  return noTitles(`<div class="wcard w-${esc(wid)} side-${seat.side} n${seat.stages.length}">
+    <div class="wc-board">${boardArt(wid, "0 0 350 120", "xMidYMin slice")}</div>
+    <span class="wc-name">${esc(seat.wonder)}</span>
+    <span class="wc-res" role="img" aria-label="Produces ${esc(res)}">${icon(seat.resource)}</span>
+    <div class="wc-stages">${stages}</div></div>`);
+}
+
+// A stage's reward: points, coins and shields as their symbols, powers in a
+// few words (the full text is in the tooltip).
+const SHORT = [[" (yours only)", ""], ["Build from the discard, free", "Build from discard"],
+  ["First card of each colour free", "First of each colour free"], [" card of each Age free", " card each Age free"],
+  ["Any manufactured good", "Any grey good"]];
+function stageReward(label) {
+  let words = "", signs = "";
+  for (const part of String(label || "").split(" + ")) {
+    const m = /^\+?(\d+) (VP|coins?|Shields?)$/i.exec(part.trim());
+    if (!m) words += (words ? ", " : "") + SHORT.reduce((t, [x, y]) => t.replace(x, y), part);
+    else if (m[2] === "VP") signs += laurel(Number(m[1]));
+    else signs += /^c/i.test(m[2]) ? coin(Number(m[1])) : icon("shield").repeat(Number(m[1]));
+  }
+  return `<span class="ws-rew">${words ? `<span class="ws-words">${esc(words)}</span>` : ""}${signs}</span>`;
+}
+
+const signedMil = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
+
+// The seat's numbers. The hand (backs and a count) is here too, unless it is
+// shown elsewhere: fanned below (your own) or as open tabs.
+function seatStats(p, view, ctx, { role, hand }) {
+  const pl = view.players[p];
+  const d = pl.coins_delta || 0;
+  const mil = pl.military_points;
+  const word = (one, many, n) => (role === "me" ? `<small>${n === 1 ? one : many}</small>` : "");
+  return `<span class="sh-stats">
+    <span class="st" title="Coins">${coin(pl.coins, "purse")}${word("coin", "coins", pl.coins)}${
+      d ? `<i class="delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${Math.abs(d)}</i>` : ""}</span>
+    <span class="st" title="Points if the game ended now">${laurel(pl.vp, "vp")}${word("point", "points", pl.vp)}</span>
+    <span class="st" title="Shields">${icon("shield")}<b>${pl.shields}</b>${word("shield", "shields", pl.shields)}</span>
+    <span class="st ph-milpts${mil < 0 ? " neg" : ""}" title="Points from battles so far">${signedMil(mil)}<small>war</small></span>
+    ${scienceTally(pl.science)}${hand ? handStrip(p, pl, view, ctx) : ""}</span>`;
 }
 
 // A wonder side on its own (rules page): head and stage slots, no player state.
@@ -674,24 +709,18 @@ export const chainToken = (sym, kind) => chainTok(sym, kind);
 
 // ---------------------------------------------------------------- city
 // Built cards as strips in colour order (brown, grey, blue, yellow, red,
-// green, purple), filling columns top to bottom, bottom-aligned on the board.
-// Neighbours use two wide columns until they run out of rows, then three.
+// green, purple), filling columns top to bottom.
+// Neighbours use two wide columns until they run out of rows, then three;
+// your own city is wide and uses six.
 const CITY_ORDER = ["brown", "grey", "blue", "yellow", "red", "green", "purple"];
 function cityGrid(pl, ctx, maxH, role) {
   const ids = CITY_ORDER.flatMap((c) => pl.city[c] || []);
   if (!ids.length) return `<div class="cgrid empty"><span>No buildings yet</span></div>`;
-  const cols = role === "me" || ids.length > 14 ? 3 : 2;
-  const rows = Math.max(1, Math.ceil(ids.length / cols));
-  const h = Math.min(25, Math.floor((maxH - (rows - 1) * 2) / rows));
-  // a gap marks where one colour ends and the next begins within a column
-  let prev = null;
-  const chips = ids.map((id) => {
-    const col = cardInfo(ctx, id).color;
-    const first = prev !== null && col !== prev;
-    prev = col;
-    return renderChip(id, ctx, { cls: first ? "newk" : "" });
-  }).join("");
-  return `<div class="cgrid c${cols}" style="--rows:${rows};--cols:${cols};--ch:${h}px">${chips}</div>`;
+  const cols = role === "me" ? 6 : ids.length > 8 ? 3 : 2;
+  const rows = Math.max(role === "me" ? 3 : 4, Math.ceil(ids.length / cols));
+  const most = !ui.spectator ? 34 : cols === 3 ? 38 : 46;    // no hand: room for bigger ones
+  const h = Math.max(17, Math.min(most, Math.floor((maxH - (rows - 1) * 4) / rows)));
+  return `<div class="cgrid c${cols}${h >= 28 ? " tall" : ""}" style="--rows:${rows};--cols:${cols};--ch:${h}px">${ids.map((id) => renderChip(id, ctx)).join("")}</div>`;
 }
 
 function badgeHtml(p, pl, view, ctx) {
@@ -727,7 +756,7 @@ function badgeHtml(p, pl, view, ctx) {
   const d = pl.coins_delta;
   return `<div class="badge-step" title="${esc(pl.events.join("\n"))}">
     ${lines.map((l) => `<div>${l}</div>`).join("")}
-    ${d ? `<div class="gain ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${Math.abs(d)} coin${Math.abs(d) === 1 ? "" : "s"} this step</div>` : ""}
+    ${d ? `<div class="gain ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${Math.abs(d)} coin${Math.abs(d) === 1 ? "" : "s"}</div>` : ""}
   </div>`;
 }
 
@@ -743,13 +772,6 @@ function pendingTray(p, pl, view, ctx, role) {
       ${payChips(pl)}</div>`;
   }
   if (kind === "discard_build" && pl.discard_options) {
-    const live = ui.mode === "play" && role === "me" && !ui.locked;
-    if (live) {
-      return `<div class="tray wide"><span class="tray-h">Pick a card to build free</span>
-        <div class="tray-cards">${pl.discard_options.map((id) => renderCard(id, ctx, {
-          size: "mini", interactive: true, cls: ui.selected === id ? "selected" : "",
-          attrs: "data-option" })).join("")}</div></div>`;
-    }
     return `<div class="tray wide"><span class="tray-h">Builds one from the discard, free</span>
       <div class="tray-cards">${pl.discard_options.map((id) => renderCard(id, ctx, {
         size: "mini", cls: pl.next && pl.next.card === id ? "chosen" : "dim", tag: pl.next && pl.next.card === id ? "Build free" : "",
@@ -789,44 +811,102 @@ function handStrip(p, pl, view, ctx) {
     <b>${k}</b></div>`;
 }
 
+// What a seat is busy with, when it isn't the usual pick.
+function busyText(pl, kind) {
+  if (!pl.pending) return "";
+  return { pay: "Choosing how to pay", discard_build: "Picking a card from the discard pile", seventh: "Playing a seventh card" }[kind] || "";
+}
+
 export function renderCity(p, view, ctx, { role = "me", rank = null } = {}) {
   const pl = view.players[p];
   const seat = ctx.seats[p];
-  const acting = view.decision.players.includes(p) && view.decision.kind !== "done";
-  const maxH = role === "me" ? 172 : 180;
-  const waiting = view.decision.kind !== "pick" && view.decision.kind !== "done" && !acting;
-  return `<section class="city role-${role}${acting ? " acting" : ""}${waiting ? " waiting" : ""}" data-seat="${p}">
-    <header class="plate">${role !== "me" ? handStrip(p, pl, view, ctx) : ""}</header>
-    <div class="cols">${cityGrid(pl, ctx, maxH, role)}</div>
-    ${renderBoard(seat, pl, view, ctx, { role, rank, seatIdx: p })}
-    <div class="aside">${badgeHtml(p, pl, view, ctx)}${pendingTray(p, pl, view, ctx, role)}</div>
+  const kind = view.decision.kind;
+  const special = kind !== "pick" && kind !== "done";
+  const acting = special && view.decision.players.includes(p);
+  const lay = layout();
+  const mine = role === "me";
+  const open = !mine && ui.showHands && ui.mode !== "play";
+  const busy = busyText(pl, kind);
+  const did = busy ? `<span class="busy">${busy}</span>` : badgeHtml(p, pl, view, ctx);
+  const below = ui.spectator && !mine;     // no hand on screen: room for a line of its own
+  const last = `<div class="sw-last">${did}</div>`;
+  const rel = { left: "on your left", right: "on your right" }[role] || "";
+  return `<section class="sw-seat role-${role}${acting ? " acting" : ""}" data-seat="${p}">
+    <header class="sh">
+      <span class="seatpill">${esc(seat.label)}</span><b class="sh-name">${esc(seat.bot)}</b>
+      ${rank ? `<span class="sh-rank">${["1st", "2nd", "3rd"][rank - 1] || `${rank}th`}</span>` : rel && (below || !did) ? `<span class="sh-rel">${rel}</span>` : ""}
+      ${below ? "" : last}
+      ${seatStats(p, view, ctx, { role, hand: !open && (!mine || ui.spectator) })}
+    </header>
+    ${open ? handStrip(p, pl, view, ctx) : ""}
+    <div class="sw-body">
+      ${renderWonder(seat, pl, view, ctx, { role, seatIdx: p })}
+      ${cityGrid(pl, ctx, mine ? lay.meBody : lay.oppBody - (open ? 34 : 0), role)}
+    </div>
+    ${below ? last : ""}
   </section>`;
 }
 
 // ---------------------------------------------------------------- hand & chooser
+const PLAYS = { build: "Builds", build_free: "Builds", wonder: "Wonder stage", discard: "Discards" };
+const USES = { build: "Build", build_free: "Build", wonder: "Wonder", discard: "Discard" };
+const pct = (p) => (p > 0.99 ? ">99%" : p < 0.01 ? "<1%" : `${Math.round(p * 100)}%`);
+
+// Under a hand card. Play: what building it takes. Replay: what the player
+// does with it and, when the log has them, the bot's odds of playing it.
+function cardStrip(id, pl, { live, hit, mark, row }) {
+  if (live) {
+    const e = (pl.legal || []).find((x) => x.card === id && x.kind === "build");
+    const free = (pl.legal || []).find((x) => x.card === id && x.kind === "build_free");
+    if (e) {
+      const cost = e.pay[0] + e.pay[1] + e.pay[2];
+      return cost ? `<span class="hs pay">${coin(cost, "small")}to build</span>` : `<span class="hs ok">Free to build</span>`;
+    }
+    if (free) return `<span class="hs ok">Free, first or last card</span>`;
+    const why = pl.blocked?.[id]?.build;
+    return `<span class="hs no">${esc(why ? why[0].toUpperCase() + why.slice(1) : "Can't build")}</span>`;
+  }
+  const uses = row ? row.moves.filter((m) => m.card === id) : [];
+  const top = uses.length ? uses.reduce((a, b) => (b.p > a.p ? b : a)) : null;
+  if (hit) {
+    const own = uses.find((m) => m.chosen) || uses.find((m) => m.kind === mark.card_kind);
+    return `<span class="hs chosen">${PLAYS[mark.card_kind] || "Plays"}${own ? ` <b>${pct(own.p)}</b>` : ""}</span>`;
+  }
+  if (!top) return `<span class="hs"></span>`;
+  const best = row.review && row.moves.every((m) => m.p <= top.p);
+  return `<span class="hs odds${best ? " best" : ""}" style="--p:${top.p.toFixed(3)}">${best ? "Bot: " : ""}${top.p < 0.01 ? "" : `${USES[top.kind] || ""} `}<b>${pct(top.p)}</b></span>`;
+}
+
+// The Halikarnassos pick: the discard pile's cards stand where the hand was.
+const discardOptions = (pl, view) => (view.decision.kind === "discard_build" && pl.pending && !ui.spectator && pl.discard_options) || null;
+
 export function renderHand(p, view, ctx, { interactive = false } = {}) {
   const pl = view.players[p];
-  if (ui.spectator) return `<div class="hand spect" data-hand="${p}">${handStrip(p, pl, view, ctx)}</div>`;
-  const k = pl.hand.length;
-  const row = ui.demo?.odds?.find((r) => r.seat === p && r.moves.some((m) => m.card));
-  const mark = pl.pending === "discard_build" || (row && !ui.demo.reveal) ? null : (pl.held_card || pl.next);
+  if (ui.spectator) return "";
+  const options = ui.demo ? null : discardOptions(pl, view);
+  const ids = options || pl.hand;
+  const row = (ui.demo ? ui.demo.odds : ui.odds)?.find((r) => r.seat === p && r.moves.some((m) => m.card));
+  const mark = !options && pl.pending === "discard_build" ? null : ui.demo && row && !ui.demo.reveal ? null
+    : ui.sent ? { card: ui.sent.card, card_kind: ui.sent.kind } : (pl.held_card || pl.next);
+  const live = interactive && !!pl.pending && view.decision.kind !== "pay";
   let marked = false;
-  const cards = pl.hand.map((id, i) => {
-    const hit = mark && !marked && mark.card === id;
+  const cards = ids.map((id) => {
+    const hit = !!mark && !marked && mark.card === id;
     if (hit) marked = true;
-    const sel = interactive && ui.selected === id;
-    const cant = interactive && pl.blocked?.[id]?.build ? " cant" : "";
-    const a = (i - (k - 1) / 2);
-    const style = `--rot:${(a * 3.2).toFixed(2)}deg;--dy:${(a * a * 1.2).toFixed(1)}px`;
-    return renderCard(id, ctx, {
-      size: "hand", interactive: interactive || ui.mode !== "play",
-      cls: `${hit ? "chosen" : ""}${sel ? " selected" : ""}${mark && !hit ? " dim" : ""}${cant}`,
-      tag: hit && !row ? KIND_TAG[mark.card_kind] : "",
-      odds: row && cardOdds(row, id),
-      attrs: `style="${style}"`,
+    const cant = live && pl.blocked?.[id]?.build ? " cant" : "";
+    const card = renderCard(id, ctx, {
+      size: "hand", interactive: live, tip: !live || ui.phone,
+      cls: `${hit ? "chosen" : ""}${live && ui.selected === id ? " selected" : ""}${mark && !hit ? " dim" : ""}${cant}`,
+      tag: ui.demo && hit && !row ? KIND_TAG[mark.card_kind] : "",
+      odds: ui.demo && row && cardOdds(row, id),
+      attrs: options ? "data-option" : "",
     });
+    return ui.demo ? card : `<div class="hc">${card}${options && live ? `<span class="hs ok">Free to build</span>` : cardStrip(id, pl, { live, hit, mark, row })}</div>`;
   }).join("");
-  return `<div class="hand${interactive ? "" : " replay"}" data-hand="${p}" aria-label="Your hand">${cards || `<span class="hand-empty">No cards in hand</span>`}</div>`;
+  // more discards than a hand has cards: smaller, so they stay in one row
+  const lay = layout();
+  const cw = ids.length > 7 ? `--cw:${Math.max(96, Math.floor((lay.handW - (ids.length - 1) * 8) / ids.length))}px` : "";
+  return `<div class="hand" ${ui.phone ? "" : `style="${cw}"`} data-hand="${p}" aria-label="${options ? "Discard pile" : "Your hand"}">${cards || `<span class="hand-empty">No cards in hand</span>`}</div>`;
 }
 
 // Demo: the odds of the likeliest use of this card, named when it isn't
@@ -859,122 +939,105 @@ function priceHtml(e, p, view, ctx) {
   if (r) parts.push(`${r} to ${R} (right)`);
   if (b) parts.push(`${b} to the bank`);
   const many = e.options > 1;
+  // one payee: say who; two or three: how much each gets
+  if (parts.length === 1) return `<small title="${esc((many ? "Cheapest: " : "Pay ") + parts[0])}">${coin(tot, "small")}to ${l ? "your left" : r ? "your right" : "the bank"}${many ? ", or choose" : ""}</small>`;
   return `<small title="${esc((many ? "Cheapest: " : "Pay ") + parts.join(", "))}">${coin(tot, "small")}${
-    l ? ` ${icon("arrowL", "dir")}${l}` : ""}${r ? ` ${r}${icon("arrowR", "dir")}` : ""}${b ? ` ${b} bank` : ""}${many ? " · choose split" : ""}</small>`;
+    l ? ` ${icon("arrowL", "dir")}${l}` : ""}${r ? ` ${r}${icon("arrowR", "dir")}` : ""}${b ? ` ${b} bank` : ""}${many ? ", or choose" : ""}</small>`;
 }
+
+const keyHint = (k) => (ui.phone ? "" : `<kbd>${k}</kbd>`);
 
 function playChooser(p, view, ctx) {
   const pl = view.players[p];
   const kind = view.decision.kind;
+  if (ui.sent) {
+    const c = ui.sent.card && cardInfo(ctx, ui.sent.card).name;
+    const doing = { build: "Building", build_free: "Building", wonder: "Building a wonder stage with", discard: "Discarding" }[ui.sent.kind];
+    return `<div class="chooser idle" role="status"><span class="ch-h">${doing && c ? `${doing} <b>${esc(c)}</b>` : "Paying"}</span><span class="ch-note">The others are choosing.</span></div>`;
+  }
   const acting = pl.pending && view.decision.players.includes(p) && !ui.locked && !ui.spectator;
   if (!acting) {
     // who still has to choose: the shell's status knows who already has
-    const still = ui.mode === "play" && ui.waiting ? ui.waiting : view.decision.players;
-    const others = still.filter((q) => ui.spectator || q !== p).map((q) => ctx.seats[q].label);
-    return `<div class="chooser idle"><span class="ch-h">${others.length ? `Waiting for ${esc(others.join(", "))}` : "Waiting for the others"}</span></div>`;
+    const still = ui.waiting || view.decision.players;
+    const others = still.filter((q) => ui.spectator || q !== p).map((q) => ctx.seats[q].bot || ctx.seats[q].label);
+    return `<div class="chooser idle" role="status"><span class="ch-h">Waiting for ${others.length ? esc(others.join(" and ")) : "the others"}</span></div>`;
   }
   if (kind === "pay") {
     const held = pl.held_card;
     return `<div class="chooser live">
-      <span class="ch-h">How to pay for ${held ? `<b>${esc(cardInfo(ctx, held.card).name)}</b> <small class="ch-kind">(${esc(KIND_TAG[held.card_kind] || held.card_kind)})</small>` : "your pick"}</span>
-      <span class="ch-note">Coins to your left / right neighbour, cheapest first.</span>
+      <span class="ch-h">Pay for <b>${held ? esc(held.card_kind === "wonder" ? "the wonder stage" : cardInfo(ctx, held.card).name) : "your pick"}</b></span>
+      <span class="ch-note">Coins to the neighbour on your left and on your right. Cheapest first.</span>
       ${payChips(pl, true, neighbourNames(p, view, ctx))}
     </div>`;
   }
   const legal = pl.legal || [];
   const pickId = ui.selected;
-  const name = pickId ? cardInfo(ctx, pickId).name : null;
-  if (kind === "discard_build") {
-    const e = pickId && legal.find((x) => x.card === pickId);
-    return `<div class="chooser live"><span class="ch-h">Build from the discard pile, free${name ? `: <b>${esc(name)}</b>` : ""}</span>
-      ${e ? `<div class="acts"><button class="act" data-act="build">Build ${esc(name)}<small>free</small></button></div>`
-        : `<span class="ch-note">Pick one of the cards beside your city.</span>`}</div>`;
+  const c = pickId ? cardInfo(ctx, pickId) : null;
+  const searching = kind === "discard_build";
+  if (!c) {
+    return `<div class="chooser live">
+      <span class="ch-h big">${searching ? "Build one of these for free" : kind === "seventh" ? "Play your seventh card too" : "Your turn"}</span>
+      <span class="ch-note">${searching ? "These cards were discarded. Pick one." : "Pick a card to see what it does and what you can do with it."}</span>
+      ${ui.phone || searching ? "" : `<span class="ch-keys"><span><kbd>1</kbd> to <kbd>7</kbd> pick a card</span><span><kbd>B</kbd> build</span><span><kbd>W</kbd> wonder stage</span><span><kbd>D</kbd> discard</span></span>`}</div>`;
   }
-  const blocked = (pickId && pl.blocked?.[pickId]) || {};
-  const btn = (k, label, fallbackWhy) => {
-    const e = pickId && legal.find((x) => x.card === pickId && x.kind === k);
-    const why = !pickId ? "" : e ? "" : (blocked[k] || fallbackWhy);
-    const sub = e ? (k === "discard" ? `<small>+3 coins</small>` : priceHtml(e, p, view, ctx)) : (why ? `<small class="why">${esc(why)}</small>` : "<small>&nbsp;</small>");
-    return `<button class="act" data-act="${k}" ${e ? "" : "disabled"}${why ? ` title="${esc(why)}"` : ""}>${label}${sub}</button>`;
+  const blocked = pl.blocked?.[pickId] || {};
+  const btn = (k, label, key, fallbackWhy = "not possible") => {
+    const e = legal.find((x) => x.card === pickId && x.kind === k);
+    const why = e ? "" : (blocked[k] || fallbackWhy);
+    const sub = !e ? `<small class="why">${esc(why)}</small>` : k === "discard" ? `<small>+3 coins</small>` : priceHtml(e, p, view, ctx);
+    return `<button class="act act-${k}" data-act="${k}" ${e ? "" : "disabled"}><span>${label}${e && key ? keyHint(key) : ""}</span>${sub}</button>`;
   };
-  const olympia = pickId && legal.some((x) => x.card === pickId && x.kind === "build_free");
+  const olympia = legal.some((x) => x.card === pickId && x.kind === "build_free");
+  const n = pl.stages_built;
+  const stages = ctx.seats[p].stages;
+  const words = ui.phone ? `<span class="ch-note ch-label">${esc(c.label)}</span>`
+    : `<div class="ch-text">${(c.text || []).map((t) => `<p>${esc(t)}</p>`).join("")}${chainLines(c)}</div>`;
   return `<div class="chooser live">
-    <span class="ch-h">${kind === "seventh" ? "Seventh card" : "Play"} ${name ? `<b>${esc(name)}</b>` : `<i>${ui.phone ? "tap a card in your hand" : "select a card from your hand"}</i>`}${
-      ui.phone && name ? `<button class="ph-x" data-deselect aria-label="Put the card back">×</button>` : ""}</span>
-    ${ui.phone && name ? `<span class="ch-note ch-label">${esc(cardInfo(ctx, pickId).label)}</span>` : ""}
+    <span class="ch-h">${kind === "seventh" ? "Seventh card: " : ""}<b>${esc(c.name)}</b><button class="ph-x" data-deselect aria-label="Put the card back">×</button></span>
+    ${words}
     <div class="acts">
-      ${btn("build", "Build", "not possible")}
+      ${btn("build", "Build", "B")}
       ${olympia ? btn("build_free", "Build free", "") : ""}
-      ${btn("wonder", "Wonder stage", "not possible")}
-      ${btn("discard", "Discard", "")}
+      ${searching ? "" : btn("wonder", n < stages.length ? `Wonder stage ${ROMAN[n]}` : "Wonder stage", "W") + btn("discard", "Discard", "D")}
     </div>
   </div>`;
 }
 
+// Replay: what is played shows on the hand itself, and ways to pay above it
+// (on a phone, here).
 export function renderChooser(p, view, ctx, { interactive = false } = {}) {
   const pl = view.players[p];
   const kind = view.decision.kind;
   if (kind === "done" || ui.demo) return "";
   if (ui.mode === "play") return playChooser(p, view, ctx);
-  const acting = pl.pending && view.decision.players.includes(p);
-  if (!acting) return `<div class="chooser idle"><span class="ch-h">Waiting for the others</span></div>`;
-  if (kind === "discard_build") {
-    return `<div class="chooser"><span class="ch-h">Build one card from the discard pile for free</span>
-      <span class="ch-note">The options are shown ${ui.phone ? "with the city" : "by the discard pile"}.</span></div>`;
-  }
-  const pickId = interactive ? ui.selected : (pl.held_card?.card || pl.next?.card);
-  const chosenKind = interactive ? null : (pl.held_card?.card_kind || pl.next?.card_kind);
-  const name = pickId ? cardInfo(ctx, pickId).name : null;
-  const btn = (k, label, sub) => {
-    const on = chosenKind === k || (k === "build" && chosenKind === "build_free");
-    return `<button class="act${on ? " chosen" : ""}" data-act="${k}" ${interactive && pickId ? "" : "disabled"}>${label}${sub ? `<small>${sub}</small>` : ""}</button>`;
-  };
-  return `<div class="chooser${interactive ? "" : " replay"}">
-    <span class="ch-h">${kind === "pay" ? "Pay neighbours for" : kind === "seventh" ? "Seventh card" : "Play"} ${name ? `<b>${esc(name)}</b>` : `<i>select a card</i>`}</span>
-    <div class="acts">
-      ${btn("build", chosenKind === "build_free" ? "Build free" : "Build", "")}
-      ${btn("wonder", "Wonder stage", "")}
-      ${btn("discard", "Discard", "+3 coins")}
-    </div>
-    ${kind === "pay" ? payChips(pl, interactive) : ""}
-  </div>`;
+  if (!ui.phone || kind !== "pay" || !pl.pending || !pl.pay_options) return "";
+  return `<div class="chooser replay"><span class="ch-h">Ways to pay</span>${payChips(pl, interactive)}</div>`;
 }
 
-// ---------------------------------------------------------------- centre
-function passArrow(dir) {
-  // pass left = to the seat on your left (top-left): clockwise on screen
-  const cw = dir === "left";
-  const path = "M 60 14 A 46 46 0 1 1 18 40";
-  return `<svg class="pass ${cw ? "cw" : "ccw"}" viewBox="0 0 120 120" aria-hidden="true">
-    <g transform="${cw ? "" : "translate(120 0) scale(-1 1)"}">
-      <path d="${path}" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray="1 10"/>
-      <path d="${path}" fill="none" stroke="currentColor" stroke-width="3" opacity=".55"/>
-      <path d="M 60 4 72 14 60 24z" fill="currentColor" transform="rotate(${cw ? 0 : 0} 60 14)"/>
-    </g></svg>`;
-}
-
-export function renderCentre(view, ctx) {
+// ---------------------------------------------------------------- status bar
+export function renderStatus(view, ctx) {
   const done = view.decision.kind === "done";
   const n = view.discard_count ?? view.discard.length;
   const ages = view.discard_ages || view.discard.map((id) => cardInfo(ctx, id).age);
   const faces = view.discard.length;   // play: the faces are known only while searching the pile
-  const pile = n ? Array.from({ length: Math.min(n, 6) }, (_, i) =>
-    `<span class="pile-card" style="--i:${i}">${renderBack(ages[Math.max(0, n - Math.min(n, 6) + i)] || 1)}</span>`).join("") : "";
-  const decks = [1, 2, 3].filter((a) => a > view.age && !done).map((a) =>
-    `<div class="deck" title="Age ${ROMAN[a - 1]} cards, dealt when Age ${ROMAN[a - 2]} ends">
-      ${renderBack(a, { cls: "d1" })}${renderBack(a, { cls: "d2" })}${renderBack(a, { cls: "d3" })}</div>`).join("");
-  const dirText = view.pass === "left" ? "Hands pass to the left this Age" : "Hands pass to the right this Age";
-  return `<div class="centre">
-    <div class="decks">${decks}</div>
-    <div class="agewrap" title="${done ? "Game over" : dirText}">
-      ${done ? "" : passArrow(view.pass)}
-      <div class="age-token age-${view.age}${done ? " over" : ""}"><span class="age-l">${done ? "Final" : "Age"}</span><b>${done ? "✦" : ROMAN[view.age - 1]}</b></div>
-      ${done ? "" : `<div class="turn">Turn <b>${view.turn}</b> of 6</div>`}
-    </div>
-    <button class="discard-pile${ui.discardOpen ? " open" : ""}" data-discard title="Discard pile: ${n} card${n === 1 ? "" : "s"}.${faces ? " Click to look through it." : " Face down."}" ${faces ? "" : "disabled"}>
-      <span class="pile">${pile || `<span class="pile-empty"></span>`}</span>
-      <span class="pile-count"><b>${n}</b> discarded</span>
-    </button>
+  const k = Math.min(n, 3);
+  const pile = Array.from({ length: k }, (_, i) =>
+    `<span class="pile-card" style="--i:${i}">${renderBack(ages[n - k + i] || 1)}</span>`).join("");
+  const segs = view.players.map((_, i) => `<button class="seg${i === ui.viewAs ? " on" : ""}" data-viewas="${i}"
+     aria-pressed="${i === ui.viewAs}" title="${esc(ctx.seats[i].label)}">${esc(ctx.seats[i].bot || ctx.seats[i].label)}</button>`).join("");
+  const seats = ui.mode !== "play" || ui.spectator
+    ? `<span class="tb"><span class="tb-l">Seen from</span><span class="segs" role="group" aria-label="Seen from">${segs}</span></span>` : "";
+  const hands = ui.mode !== "play"
+    ? `<label class="tb-hands"><input type="checkbox" data-showhands ${ui.showHands ? "checked" : ""}> Show all hands</label>` : "";
+  return `<div class="sw-bar">
+    <span class="age-token age-${view.age}${done ? " over" : ""}">${done ? "✦" : ROMAN[view.age - 1]}</span>
+    ${done ? `<b class="sb-age">Game over</b>` : `<b class="sb-age">Age ${ROMAN[view.age - 1]}</b>
+    <span class="sb-turn">Turn ${view.turn} of 6<span class="pips" aria-hidden="true">${Array.from({ length: 6 }, (_, i) =>
+      `<i class="${i + 1 < view.turn ? "past" : i + 1 === view.turn ? "now" : ""}"></i>`).join("")}</span></span>
+    <span class="sb-pass agewrap">${view.pass === "left" ? icon("arrowL") : ""}Hands pass ${view.pass === "left" ? "left" : "right"}${view.pass === "left" ? "" : icon("arrowR")}</span>`}
+    <span class="sb-right">${ui.demo ? "" : seats + hands}
+      <button class="discard-pile${ui.discardOpen ? " open" : ""}" data-discard ${faces ? "" : "disabled"}>
+        <span class="pile">${pile || `<span class="pile-empty"></span>`}</span><span><b>${n}</b> discarded</span></button></span>
   </div>`;
 }
 
@@ -1011,36 +1074,56 @@ export function renderTable(view, ctx, { interactive = false } = {}) {
   if (ui.viewAs >= n) ui.viewAs = 0;
   const r = roles(n, ui.viewAs);
   const rk = ranks(view);
-  const seatBtns = view.players.map((_, i) => `<button class="seg${i === ui.viewAs ? " on" : ""}" data-viewas="${i}"
-     aria-pressed="${i === ui.viewAs}" title="Sit at ${esc(ctx.seats[i].label)}'s place (${esc(ctx.seats[i].bot)})">${esc(ctx.seats[i].label)}</button>`).join("");
-  const far = r.far.length ? `<div class="far">${r.far.map((p) => renderCity(p, view, ctx, { role: "far", rank: rk[p] })).join("")}</div>` : "";
-  if (ui.mode === "play") {
-    const s = ctx.seats[ui.viewAs];
-    const head = ui.spectator
-      ? `<div class="tablebar"><b class="tb-me">Watching</b><span class="tb-l">· view from</span><span class="segs" role="group" aria-label="View from">${seatBtns}</span></div>`
-      : `<div class="tablebar"><span class="tb-l">Playing as</span> <b class="tb-me">${esc(s.label)} ${esc(s.bot)}</b>
-      <span class="tb-l">· ${esc(s.wonder)} (${esc(s.side)})</span></div>`;
-    return `${head}${far}
-    ${n > 1 ? renderCity(r.left, view, ctx, { role: "left", rank: rk[r.left] }) : ""}
-    ${n > 2 ? renderCity(r.right, view, ctx, { role: "right", rank: rk[r.right] }) : ""}
-    ${renderCentre(view, ctx)}
+  const lay = layout();
+  const others = [[r.left, "left"], ...r.far.map((p) => [p, "far"]), ...(n > 2 ? [[r.right, "right"]] : [])].slice(0, n - 1);
+  const hand = renderHand(r.me, view, ctx, { interactive });
+  const chooser = renderChooser(r.me, view, ctx, { interactive });
+  const odds = !ui.demo && ui.mode !== "play" && ui.odds?.find((x) => x.seat === r.me && x.moves.some((m) => m.card));
+  const payer = ui.mode !== "play" && view.decision.kind === "pay" && view.players[r.me].pending ? view.players[r.me] : null;
+  const cap = !lay.cap ? "" : `<div class="sw-cap">${payer?.pay_options ? `Ways to pay ${payChips(payer)}` : !odds ? "" : odds.review
+    ? "The odds under each card: how likely the bot was to play it here"
+    : `The odds under each card: how likely ${esc(ctx.seats[r.me].bot)} was to play it`}</div>`;
+  return `<div class="sw-grid${ui.spectator ? " roomy" : ""}" style="--opp:${lay.opp}px;--me:${lay.me}px;--cw:${lay.cw}px">
+    ${renderStatus(view, ctx)}
+    <div class="sw-opps">${others.map(([p, role]) => renderCity(p, view, ctx, { role, rank: rk[p] })).join("")}</div>
     ${renderCity(r.me, view, ctx, { role: "me", rank: rk[r.me] })}
-    ${renderHand(r.me, view, ctx, { interactive })}
-    ${renderChooser(r.me, view, ctx, { interactive })}
-    ${discardPopover(view, ctx)}`;
-  }
-  return `<div class="tablebar"${ui.demo ? " hidden" : ""}>
-      <span class="tb-l">View as</span><span class="segs" role="group" aria-label="View as">${seatBtns}</span>
-      <label class="tb-hands"><input type="checkbox" data-showhands ${ui.showHands ? "checked" : ""}> Show all hands</label>
-    </div>
-    ${far}
-    ${n > 1 ? renderCity(r.left, view, ctx, { role: "left", rank: rk[r.left] }) : ""}
-    ${n > 2 ? renderCity(r.right, view, ctx, { role: "right", rank: rk[r.right] }) : ""}
-    ${renderCentre(view, ctx)}
-    ${renderCity(r.me, view, ctx, { role: "me", rank: rk[r.me] })}
-    ${renderHand(r.me, view, ctx, { interactive })}
-    ${renderChooser(r.me, view, ctx, { interactive })}
-    ${discardPopover(view, ctx)}`;
+    ${view.decision.kind === "done" ? scoreSheet(ctx) : lay.hasHand ? `<div class="sw-hand">${cap}${hand}${chooser}</div>` : ""}
+    ${discardPopover(view, ctx)}
+  </div>`;
+}
+
+// The final score, a line per player, winner first. final: the shell's score
+// table {players, rows: [{label, values, total?}], placing}.
+function scoreSheet(ctx) {
+  const f = ui.final;
+  if (!f?.rows?.length) return "";
+  const order = f.placing?.length ? f.placing : f.players.map((_, i) => i);
+  const rows = f.rows.filter((x) => x.label !== "Place");
+  return `<div class="sw-score"><table>
+    <thead><tr><th></th>${rows.map((x) => `<th${x.total ? ' class="total"' : ""}>${esc(x.label)}</th>`).join("")}</tr></thead>
+    <tbody>${order.map((p, k) => `<tr class="${k ? "" : "won"}"><th><span class="seatpill">${esc(ctx.seats[p].label)}</span> ${esc(ctx.seats[p].bot)}</th>${
+      rows.map((x) => `<td${x.total ? ' class="total"' : ""}>${esc(x.values[p])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+// Shares the stage's height between the rows, in stage px. The hand gets as
+// much as seven cards side by side can use; the seats take the rest.
+const PANEL_W = 316;
+const BOARD_H = 202;     // a seat with a wonder board tall enough to show its scene
+function layout() {
+  const pad = 12;
+  const gap = 10;
+  const play = ui.mode === "play";
+  // when the game is over the score sheet takes the hand's place
+  const hasHand = ui.view?.decision.kind === "done" ? !!ui.final : !ui.spectator;
+  const cap = play || ui.demo ? 0 : 22;
+  const under = ui.demo ? 0 : 28;           // the strip under a card
+  const free = ui.h - 2 * pad - 36 - gap * (hasHand ? 3 : 2);
+  const handW = ui.w - 2 * pad - (play ? PANEL_W + gap : 0);
+  const cw = Math.floor(clamp(Math.min((handW - 12 - 6 * 8) / 7, (free - 2 * BOARD_H - cap - under) / 1.48), 96, 190));
+  const rest = free - (hasHand ? Math.ceil(cw * 1.48) + under + cap + 4 : 0);
+  const opp = Math.round(rest * (ui.spectator ? 0.54 : 0.5));
+  const me = rest - opp;
+  return { cw, opp, me, cap, hasHand, handW, oppBody: opp - (ui.spectator ? 84 : 54), meBody: me - 54 };
 }
 
 // ---------------------------------------------------------------- phone layout
@@ -1068,19 +1151,17 @@ function phoneChips(pl, ctx) {
   return `<div class="ph-chips">${ids.map((id) => renderChip(id, ctx)).join("")}</div>`;
 }
 
-function searchingDiscard(p, view) {
-  const pl = view.players[p];
-  return ui.mode === "play" && !ui.locked && !ui.spectator && view.decision.kind === "discard_build"
-    && pl.pending && view.decision.players.includes(p);
-}
-
 function phoneCityBody(p, view, ctx, role, rank) {
   const pl = view.players[p];
-  const tray = role === "me" && searchingDiscard(p, view) ? "" : pendingTray(p, pl, view, ctx, role);
-  const hand = role !== "me" || ui.spectator ? handStrip(p, pl, view, ctx) : "";
+  const tray = role === "me" ? "" : pendingTray(p, pl, view, ctx, role);
+  const seat = ctx.seats[p];
+  const mine = role === "me" && !ui.spectator;
+  const hand = mine ? "" : handStrip(p, pl, view, ctx);
   return `<div class="ph-body">
     ${hand ? `<div class="ph-hstrip">${hand}</div>` : ""}
-    ${renderBoard(ctx.seats[p], pl, view, ctx, { role, rank, seatIdx: p })}
+    ${mine ? `<header class="sh"><span class="seatpill">${esc(seat.label)}</span><b class="sh-name">${esc(seat.bot)}</b>${
+      rank ? `<span class="ph-rank">#${rank}</span>` : ""}${seatStats(p, view, ctx, { role: "me", hand: false })}</header>` : ""}
+    ${renderWonder(seat, pl, view, ctx, { role, seatIdx: p })}
     ${phoneChips(pl, ctx)}
     ${badgeHtml(p, pl, view, ctx)}${tray}
   </div>`;
@@ -1114,7 +1195,7 @@ function phoneSeat(p, view, ctx, { role, rank }) {
       <span class="ph-row ph-stats">
         ${coin(pl.coins, "purse")}${laurel(pl.vp, "vp")}
         <span class="ph-st" title="Shields">${icon("shield")}<b>${pl.shields}</b></span>
-        <span class="ph-st ph-milpts" title="Military points">${mil >= 0 ? "+" : "−"}${Math.abs(mil)}<small>mil</small></span>
+        <span class="ph-st ph-milpts" title="Points from battles so far">${signedMil(mil)}<small>war</small></span>
         <span class="ph-st ph-pips" title="Wonder: ${pl.stages_built} of ${seat.stages.length} stages built">${icon("stage")}${pips}</span>
         <span class="ph-st ph-hn" title="${k} card${k === 1 ? "" : "s"} in hand">${icon("card")}<b>${k}</b></span>
       </span>
@@ -1132,14 +1213,13 @@ function phoneBar(view, ctx) {
      aria-pressed="${i === ui.viewAs}">${esc(ctx.seats[i].label)}</button>`).join("");
   let row2;
   if (ui.mode !== "play") {
-    row2 = `<span class="tb-l">View as</span><span class="segs" role="group" aria-label="View as">${segs}</span>
+    row2 = `<span class="tb-l">Seen from</span><span class="segs" role="group" aria-label="Seen from">${segs}</span>
       <label class="tb-hands"><input type="checkbox" data-showhands ${ui.showHands ? "checked" : ""}> All hands</label>`;
   } else if (ui.spectator) {
     const wait = view.decision.players.map((q) => ctx.seats[q].label);
     row2 = `<b class="tb-me">Watching</b>${!done && wait.length ? `<span class="tb-l">· waiting for ${esc(wait.join(", "))}</span>` : ""}`;
   } else {
-    const s = ctx.seats[ui.viewAs];
-    row2 = `<span class="tb-l">Playing as</span> <b class="tb-me">${esc(s.label)}</b><span class="tb-l">· ${esc(s.wonder)} (${esc(s.side)})</span>`;
+    row2 = "";
   }
   return `<div class="ph-bar">
     <div class="ph-bar-row">
@@ -1151,7 +1231,7 @@ function phoneBar(view, ctx) {
         aria-label="Discard pile: ${n} card${n === 1 ? "" : "s"}${faces ? "" : ", face down"}">
         ${renderBack(view.discard_ages?.[n - 1] || view.age, { cls: "mini" })}<b>${n}</b> discarded</button>
     </div>
-    ${ui.demo ? "" : `<div class="ph-bar-row second">${row2}</div>`}
+    ${ui.demo || !row2 ? "" : `<div class="ph-bar-row second">${row2}</div>`}
   </div>`;
 }
 
@@ -1161,13 +1241,7 @@ function phoneDock(view, ctx, interactive) {
   const pl = view.players[p];
   const done = view.decision.kind === "done";
   if (done && !pl.hand.length) return "";
-  let row;
-  if (searchingDiscard(p, view)) {
-    row = `<div class="hand ph-options" data-hand="${p}" aria-label="Discard pile options">${(pl.discard_options || []).map((id) =>
-      renderCard(id, ctx, { size: "hand", interactive: true, cls: ui.selected === id ? "selected" : "", attrs: "data-option" })).join("")}</div>`;
-  } else {
-    row = renderHand(p, view, ctx, { interactive });
-  }
+  const row = renderHand(p, view, ctx, { interactive });
   const chooser = done ? "" : renderChooser(p, view, ctx, { interactive });
   return `<div class="ph-dock">
     ${chooser ? `<div class="ph-sheet">${chooser}</div>` : ""}
@@ -1234,15 +1308,23 @@ function fit(initial = false) {
     c.querySelector(".sw-viewport").classList.toggle("phone", phone);
     if (changed && !initial) rerender();
   }
-  if (phone) return;
-  let z = Math.min(w / STAGE_W, h / STAGE_H);
+  if (phone || !w || !h) return;
+  // a short window first gives up spare height (down to MIN_H), then text size
+  let z = Math.min(w / STAGE_W, Math.max(h / STAGE_H, Math.min(0.74, h / MIN_H)));
   // too small to read: keep a floor and let the viewport scroll
   // (a demo is a picture of the table: always all of it)
-  if (!ui.demo) z = Math.max(z, Math.min(0.62, w / STAGE_W * 1.6));
-  ui.zoom = z;
+  if (!ui.demo) z = clamp(z, 0.62, 1.9);
+  const sw = Math.max(1060, Math.floor(w / z));
+  const sh = Math.max(ui.demo ? 0 : MIN_H, Math.floor(h / z));
+  // scroll only when the floor makes the table larger than its container,
+  // not for a fraction of a pixel
+  c.querySelector(".sw-viewport").classList.toggle("scrolls", sw * z > w + 2 || sh * z > h + 2);
+  const moved = sw !== ui.w || sh !== ui.h;
+  Object.assign(ui, { zoom: z, w: sw, h: sh });
   stage.style.zoom = z;
-  // spare height goes to the table (cities grow apart), up to a limit
-  stage.style.height = `${Math.round(Math.min(STAGE_H_MAX, Math.max(STAGE_H, h / z - 2)))}px`;
+  stage.style.width = `${sw}px`;
+  stage.style.height = `${sh}px`;
+  if (moved && !initial) rerender();
 }
 
 const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1262,8 +1344,10 @@ function draw(view, ctx, prev) {
   hideTip();
   finishMotion();
   const sources = prev && !reduceMotion() ? captureSources(view) : null;
+  const at = document.activeElement?.closest?.("[data-action-card]")?.dataset.actionCard;
   if (ui.phone) drawPhone(view, ctx);
-  else ui.container.querySelector(".sw-table").innerHTML = renderTable(view, ctx, { interactive: ui.mode === "play" && !ui.locked });
+  else ui.container.querySelector(".sw-table").innerHTML = renderTable(view, ctx, { interactive: ui.mode === "play" && !ui.locked && !ui.sent });
+  if (at) root().querySelector(`[data-action-card="${at}"]`)?.focus({ preventScroll: true });
   ui.drawnAs = perspective();
   if (!prev) return;
   if (sources) choreograph(prev, view, ctx, sources);
@@ -1276,7 +1360,7 @@ function drawPhone(view, ctx) {
   const ph = ui.container.querySelector(".sw-ph");
   const top = ph.querySelector(".ph-scroll")?.scrollTop || 0;
   const left = ph.querySelector(".ph-handrow")?.scrollLeft || 0;
-  ph.innerHTML = renderPhone(view, ctx, { interactive: ui.mode === "play" && !ui.locked && !ui.spectator });
+  ph.innerHTML = renderPhone(view, ctx, { interactive: ui.mode === "play" && !ui.locked && !ui.sent && !ui.spectator });
   const sc = ph.querySelector(".ph-scroll");
   if (sc) sc.scrollTop = top;
   const row = ph.querySelector(".ph-handrow");
@@ -1295,9 +1379,14 @@ function drawPhone(view, ctx) {
 // demo (optional): the table as a showcase, without its controls, seen from
 // seat 0. `odds` is this view's annotation rows: each card in the hand shows
 // how likely the bot was to use it. `reveal` then marks the card it chose.
+// odds (optional): the same rows for the replay viewer, shown under the hand.
+// final (optional): the score table, shown once the game is over.
 // seat (optional): sit at that player's place; without it the viewer stays put.
-export function render(container, view, ctx, { demo = null, seat = null } = {}) {
+export function render(container, view, ctx, { demo = null, seat = null, odds = null, final = null } = {}) {
   ui.demo = demo;
+  ui.final = final;
+  ui.odds = odds;
+  ui.sent = null;
   if (seat != null) ui.viewAs = seat;
   if (demo) { ui.viewAs = 0; ui.showHands = false; }
   motion.deferId++;
@@ -1334,8 +1423,11 @@ export function renderPlay(container, view, ctx, opts = {}) {
   playNow(container, view, ctx, opts);
 }
 
-function playNow(container, view, ctx, { seat = null, onAct, locked = false, waiting = null } = {}) {
+function playNow(container, view, ctx, { seat = null, onAct, locked = false, waiting = null, final = null } = {}) {
   ui.demo = null;
+  ui.final = final;
+  ui.odds = null;
+  ui.sent = null;
   const spectator = seat === null || seat === undefined;
   const pl = spectator ? null : view.players[seat];
   const sameDecision = ui.mode === "play" && ui.ctx === ctx && ui.view && ui.view.step === view.step
@@ -1353,7 +1445,11 @@ function playNow(container, view, ctx, { seat = null, onAct, locked = false, wai
     let e = null;
     if (a.kind === "pay") e = (pl.pay_options || []).find((o) => o.left === a.left && o.right === a.right);
     else e = (pl.legal || []).find((x) => x.kind === a.kind && x.card === a.card);
-    if (e && onAct) onAct(e.index);
+    if (!e || !onAct) return;
+    // show the choice at once; the next view (or a refusal's redraw) clears it
+    ui.sent = { kind: a.kind, card: a.card || null };
+    rerender();
+    onAct(e.index);
   };
   show(container, view, ctx);
 }
@@ -1389,7 +1485,7 @@ function show(container, view, ctx) {
 // At the end of an Age: after 1 and 2, the military moment: a panel compares
 // shields between every pair of neighbours, the winner highlighted, holds
 // ~2.6 s (click / tap / Enter / Space / Escape skips), then the victory and
-// defeat tokens fly to each seat's military row, and the next Age's hands
+// defeat tokens fly to each seat's battle points, and the next Age's hands
 // are dealt from the age token. whenIdle() lets the replay autoplay wait for
 // this moment. Reduced motion: no flights; the military panel is shown as a
 // static notice until dismissed (or ~6 s). Backward steps and jumps snap.
@@ -1642,7 +1738,7 @@ function cardDest(p, m, ctx) {
     return { el: city?.querySelector(`.ph-cc.k-${cardInfo(ctx, m.card).color}`) || city, land: false };
   }
   if (m.dst === "wonder") {
-    const st = city?.querySelector(`.stage[data-stage="${m.stage}"]`);
+    const st = city?.querySelector(`[data-stage="${m.stage}"]`);
     if (visible(st)) return { el: st.querySelector(".tucked") || st, land: true, stage: st };
     return { el: city?.querySelectorAll(".ph-pips .pip")[m.stage] || city, land: false };
   }
@@ -1821,27 +1917,18 @@ function skippable(panel) {
   onCleanup(() => document.removeEventListener("keydown", onKey, true));
 }
 
-function milTarget(p) {
-  const city = seatEl(p);
-  const row = [...(city?.querySelectorAll(".wb-mil") || [])].find(visible);
-  return row || city?.querySelector(".ph-milpts") || city;
-}
+const milTarget = (p) => seatEl(p)?.querySelector(".ph-milpts") || seatEl(p);
 
 function militaryPhase(prev, view, ctx, start) {
   // the new tokens and point totals show as the tokens arrive
   const reveals = view.players.map((pl, p) => {
     const k = (pl.military_new || []).length;
     const fns = [];
-    if (k) {
-      for (const row of seatEl(p)?.querySelectorAll(".wb-mil") || []) {
-        [...row.querySelectorAll(".mtok")].slice(-k).forEach((t) => fns.push(hideEl(t)));
-      }
-    }
     const pts = seatEl(p)?.querySelector(".ph-milpts");
     if (pts && k) {
       const html = pts.innerHTML;
       const old = pl.military_points - pl.military_new.reduce((x, y) => x + y, 0);
-      pts.innerHTML = `${old >= 0 ? "+" : "−"}${Math.abs(old)}<small>mil</small>`;
+      pts.innerHTML = `${signedMil(old)}<small>war</small>`;
       const back = onCleanup(() => { pts.innerHTML = html; });
       fns.push(() => { back(); flash(pts, "sw-bump-up"); });
     }
@@ -1902,7 +1989,7 @@ function onClick(e) {
   if (t.closest("[data-deselect]")) { ui.selected = null; rerender(); return; }
   if (ui.mode !== "play") return;   // replay: hand / chooser are inert
   const card = t.closest("[data-action-card]");
-  if (card) { ui.selected = card.dataset.actionCard; rerender(); return; }
+  if (card) { select(card.dataset.actionCard); return; }
   const act = t.closest("[data-act]");
   if (act && ui.selected && ui.onAction) { ui.onAction({ kind: act.dataset.act, card: ui.selected }); return; }
   const pay = t.closest("[data-pay]");
@@ -1911,6 +1998,28 @@ function onClick(e) {
     ui.onAction({ kind: "pay", left, right });
   }
 }
+
+// Picking the selected card again puts it back.
+function select(id) {
+  ui.selected = ui.selected === id ? null : id;
+  rerender();
+}
+
+// Play from the keyboard, wherever the focus is on the page.
+document.addEventListener("keydown", (e) => {
+  if (ui.mode !== "play" || ui.locked || ui.sent || motion.holding || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const c = ui.container;
+  if (!c?.isConnected || !c.querySelector(":scope > .sw-viewport") || c.querySelector(":scope > .play-over")) return;
+  if (e.target.closest?.("input, select, textarea")) return;
+  const pl = ui.view?.players[ui.viewAs];
+  if (!pl?.pending || ui.view.decision.kind === "pay") return;
+  const ids = discardOptions(pl, ui.view) || pl.hand;
+  if (/^[1-9]$/.test(e.key) && ids[e.key - 1]) { ui.selected = ids[e.key - 1]; rerender(); return; }
+  if (e.key === "Escape" && ui.selected) { select(ui.selected); return; }
+  const kind = { b: "build", w: "wonder", d: "discard" }[e.key.toLowerCase()]
+    || (e.key === "Enter" && !e.target.closest?.("button, a, summary, [role=button]") ? "build" : null);
+  if (kind && ui.selected) ui.onAction?.({ kind, card: ui.selected });
+});
 
 function onChange(e) {
   if (e.target.matches("[data-showhands]")) { ui.showHands = e.target.checked; e.target.blur(); rerender(); }

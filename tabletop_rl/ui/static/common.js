@@ -5,6 +5,11 @@ export const $ = (id) => document.getElementById(id);
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// A finished game on the replay page. seat: go over that player's game with the bot.
+// Without a step a review opens at the first difference, any other replay at the start.
+export const replayHref = (path, { step = null, seat = null, auto = false } = {}) =>
+  `/watch/game#log=${encodeURIComponent(path)}${step == null ? "" : `&step=${step}`}${seat == null ? "" : `&review=${seat}`}${auto ? "&auto" : ""}`;
+
 // A bot from /api/play/bots in words, and grouped <option>s for a select.
 export function botLabel(b) {
   if (b.kind === "agent") return `Self-taught bot ${b.run}${b.file === "latest" ? "" : ` (${b.file})`}`;
@@ -94,7 +99,7 @@ export function showOverDialog(container, { final, log_path, reviewed }, { seat 
     <h2>Game over${winner ? `: ${esc(winner.split(" · ")[0])} wins` : ""}</h2>
     ${final ? finalTableHtml(final) : `<p class="muted">No score table.</p>`}
     <div class="over-actions">
-      ${log_path ? `<a class="btn primary" href="#log=${encodeURIComponent(log_path)}&step=0${reviewed?.includes(seat) ? `&review=${seat}">Review your game` : `">Watch the replay`}</a>` : ""}
+      ${log_path ? `<a class="btn primary" href="${esc(replayHref(log_path, { seat: reviewed?.includes(seat) ? seat : null }))}">${reviewed?.includes(seat) ? "Review your game" : "Watch the replay"}</a>` : ""}
       <a class="btn" href="${esc(newHref)}">${esc(newLabel)}</a>
       <button class="btn" data-over-close>Look at the table</button>
     </div></div>`;
@@ -108,5 +113,5 @@ export function showOverDialog(container, { final, log_path, reviewed }, { seat 
 export function reviewLink({ log_path, reviewed }, seat) {
   const mine = reviewed?.includes(seat);
   return `<p class="muted">${mine ? "See each of your moves next to the one the bot would have made." : "See what the bots were thinking at every move."}</p>
-    <a class="link-btn" href="#log=${encodeURIComponent(log_path)}&step=0${mine ? `&review=${seat}` : ""}">${mine ? "Review your game" : "Watch the replay"}</a>`;
+    <a class="link-btn" href="${esc(replayHref(log_path, { seat: mine ? seat : null }))}">${mine ? "Review your game" : "Watch the replay"}</a>`;
 }

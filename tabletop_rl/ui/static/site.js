@@ -2,7 +2,7 @@
 // Everything about a game comes from /api/games, so a new game appears on
 // each page as soon as its plugin has an `about`.
 
-import { $, esc, fetchLogs } from "./common.js";
+import { $, esc, fetchLogs, replayHref } from "./common.js";
 import { movesHtml } from "./chart.js";
 
 export async function getJSON(url) {
@@ -14,8 +14,8 @@ export async function getJSON(url) {
 export const shortTitle = (g) => g.title.replace(/\s*\(.*\)$/, "");
 export const playHref = (g) => `/play#new=${encodeURIComponent(g.name)}`;          // deals a game at once
 export const friendsHref = (g) => `/play#friends=${encodeURIComponent(g.name)}`;   // online room form
-export const logHref = (path) => `/play#log=${encodeURIComponent(path)}&step=0&auto`;
-export const reviewHref = (path, seat, step = 0) => `/play#log=${encodeURIComponent(path)}&step=${step}&review=${seat}`;
+export const logHref = (path) => replayHref(path, { auto: true });
+export const reviewHref = (path, seat, step = null) => replayHref(path, { step, seat });
 export const getLog = (path) => getJSON(`/api/logs/${path.split("/").map(encodeURIComponent).join("/")}`);
 export const sampleLog = (g) => getLog(g.about.sample);
 export const stepName = (view) => String(view.title || "").split(" · ").slice(0, 2).join(", ");
@@ -36,9 +36,8 @@ export function creditHtml({ about }) {
 }
 
 // The newest finished games, newest first (a path starts with the time the game ended).
-export async function latestGames() {
-  return (await fetchLogs()).filter((l) => l.latest).sort((a, b) => (a.path < b.path ? 1 : -1));
-}
+export const newest = (logs) => logs.filter((l) => l.latest).sort((a, b) => (a.path < b.path ? 1 : -1));
+export const latestGames = async () => newest(await fetchLogs());
 
 // A list of replays, each with its closest call: the decision a bot was least sure of.
 export function drawReplays(box, logs) {

@@ -10,7 +10,7 @@
 .h-names[hidden], .h-show[hidden] { display: none; }
 .h-names button { font: inherit; color: var(--ink-3); background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 0; cursor: pointer; white-space: nowrap; }
 .h-names button[aria-pressed="true"] { color: var(--ink); border-color: var(--brand); }
-.h-board { position: relative; overflow: hidden; width: 100%; aspect-ratio: 1280 / 760; border-radius: 16px; background: #38220f;
+.h-board { position: relative; overflow: hidden; width: 100%; aspect-ratio: 1280 / 760; border-radius: 16px; background: #80532f;
   box-shadow: 0 30px 60px -32px rgba(16, 35, 29, .55); }
 .h-board * { scrollbar-width: none; }
 .h-show { width: min(100%, calc((100svh - 265px) * 1.684)); min-width: min(100%, 640px); justify-self: end; }

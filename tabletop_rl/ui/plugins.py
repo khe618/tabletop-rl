@@ -24,8 +24,11 @@ without controls. ``odds`` is the view's annotation rows, to draw on the
 game's own pieces; ``reveal`` is false while the bot is still choosing and
 true once its move should be marked. A renderer may ignore it.
 
-The replay viewer may pass ``{seat}`` to ``render`` instead: show the table
-from that player's place (a game review opens at the reviewed player's).
+The replay viewer (``/watch/game``) passes ``{seat, odds, final}`` to
+``render`` instead: ``seat``, show the table from that player's place (a game
+review opens at the reviewed player's); ``odds``, the view's annotation rows;
+``final``, the score table, on the last step only. Any may be None, and a
+renderer may ignore the last two.
 
 Play contract (optional; a plugin with ``play_view`` can be played, see
 ``play.py``). The game's ``GameEnv`` (``tabletop_rl.rl.env.make_env(plugin.name)``)
@@ -46,7 +49,8 @@ runs the game; the plugin only renders it:
   None: what a spectator saw, public events only).
 
 The renderer module exports ``renderPlay(container, view, context, {seat,
-onAct, locked})``; ``onAct(action_index)`` sends a move.
+onAct, locked, final})``; ``onAct(action_index)`` sends a move, and ``final``
+is the score table once the game is over.
 
 ``rename(raw, names)`` replaces the players' names in a saved log: deleting an
 account takes its name out of the games it played (``accounts.py``). A game
