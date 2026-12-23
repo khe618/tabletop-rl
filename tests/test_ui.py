@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -22,6 +23,7 @@ from tabletop_rl.games.seven_wonders.engine.scoring import CATEGORIES  # noqa: E
 from tabletop_rl.games.seven_wonders import PLUGIN  # noqa: E402
 from tabletop_rl.games.seven_wonders.sim import run_game  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
+from tabletop_rl.ui.plugins import discover  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE = "samples/greedy-random-random_seed1.json"
@@ -299,6 +301,31 @@ def test_renderer_is_a_table():
     for name in ("renderCard", "renderCity", "renderHand", "renderTable", "renderChooser", "setInteraction"):
         assert f"export function {name}" in js
     assert "<img" not in js and "url(" not in js   # our own inline SVG, no image assets
+
+
+def _style_selectors(css: str) -> list[str]:
+    """Every selector of the style rules in ``css``, @media blocks included."""
+    css = re.sub(r'/\*.*?\*/|"[^"]*"', "", css, flags=re.S)
+    out, opened = [], []
+    for before, mark in re.findall(r"([^{};]*)([{};])", css):
+        if mark == "{":
+            opened.append(before.strip())
+            if not before.strip().startswith("@") and not any(o.startswith("@keyframes") for o in opened):
+                # commas inside :is(...) don't separate selectors
+                out += [s.strip() for s in re.split(r",(?![^(]*\))", re.sub(r"\([^()]*\([^()]*\)[^()]*\)", "()", before))]
+        elif mark == "}":
+            opened.pop()
+    assert not opened
+    return out
+
+
+@pytest.mark.parametrize("plugin", [p for p in discover() if p.stylesheet], ids=lambda p: p.name)
+def test_game_styles_stay_under_the_games_root_class(plugin):
+    static = UI_DIR / "static"
+    selectors = _style_selectors((static / plugin.stylesheet).read_text(encoding="utf-8"))
+    assert selectors
+    assert [s for s in selectors if not s.startswith(f":where(.game-{plugin.name})")] == []
+    assert f"game-{plugin.name}" in (static / plugin.renderer).read_text(encoding="utf-8")
 
 
 # --------------------------------------------------------------------------- #

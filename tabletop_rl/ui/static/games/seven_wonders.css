@@ -4,8 +4,14 @@
    fit() and layout() in the .js). Palette: walnut table, pale player
    areas on it (dark text there, light text on the wood),
    parchment #efdcb6, ink #2a1a0e; brass only marks what is chosen or can be
-   done now; card frames by type below. */
-.sw-viewport {
+   done now; card frames by type below.
+
+   Every selector starts with :where(.game-seven_wonders), the class the
+   renderer puts on what it draws (and the rules page on its body), so nothing
+   here reaches another game or the page around the table. :where() adds no
+   specificity: a rule weighs what it would without it. Without a space after
+   it, the rule is for the element that has the class (the table, the tooltip). */
+:where(.game-seven_wonders).sw-viewport {
   --ink: #2a1a0e;
   --parch: #efdcb6;
   --parch-2: #e2c99a;
@@ -29,77 +35,77 @@
   font-family: var(--sans); color: var(--text); background: var(--wood), var(--felt);
 }
 /* straight on the wood: light text */
-.sw-bar, .sw-hand, .ph-seat > .badge-step {
+:where(.game-seven_wonders) .sw-bar, :where(.game-seven_wonders) .sw-hand, :where(.game-seven_wonders) .ph-seat > .badge-step {
   --text: #fff8ea; --soft: #f3e2c6; --edge: rgba(255, 236, 200, .4); --mark: #ffd980; --up: #d9f5c0; --down: #ffc9b8; --pill: #fbf1da; --pill-t: #2a1806;
 }
-.sw-hand .chooser, .sw-score, .sw-bar .pop {
+:where(.game-seven_wonders) .sw-hand .chooser, :where(.game-seven_wonders) .sw-score, :where(.game-seven_wonders) .sw-bar .pop {
   --text: #10231d; --soft: #3f544b; --edge: rgba(16, 35, 29, .2); --mark: #0e5a45; --up: #3a6b22; --down: #a8321f;
 }
-.sw-viewport.scrolls { overflow: auto; }
-.sw-stage { position: relative; overflow: clip; }
-.sw-table { position: absolute; inset: 0; }
-.sw-fly { position: absolute; inset: 0; pointer-events: none; z-index: 50; }
-.sw-fly .ghost { position: absolute; will-change: transform; filter: drop-shadow(0 10px 14px rgba(16, 35, 29, .32)); }
-.sw-fly .ghost > .card, .sw-fly .ghost > .back { width: 100% !important; height: 100% !important; }
+:where(.game-seven_wonders).sw-viewport.scrolls { overflow: auto; }
+:where(.game-seven_wonders) .sw-stage { position: relative; overflow: clip; }
+:where(.game-seven_wonders) .sw-table { position: absolute; inset: 0; }
+:where(.game-seven_wonders) .sw-fly { position: absolute; inset: 0; pointer-events: none; z-index: 50; }
+:where(.game-seven_wonders) .sw-fly .ghost { position: absolute; will-change: transform; filter: drop-shadow(0 10px 14px rgba(16, 35, 29, .32)); }
+:where(.game-seven_wonders) .sw-fly .ghost > .card, :where(.game-seven_wonders) .sw-fly .ghost > .back { width: 100% !important; height: 100% !important; }
 
 /* ---------------------------------------------------------------- icons */
-.ic { width: var(--s, 1.2em); height: var(--s, 1.2em); display: inline-block; vertical-align: middle; flex: none; }
-.res { display: inline-flex; flex: none; }
-.res > .ic { width: var(--s, 1.2em); height: var(--s, 1.2em); }
+:where(.game-seven_wonders) .ic { width: var(--s, 1.2em); height: var(--s, 1.2em); display: inline-block; vertical-align: middle; flex: none; }
+:where(.game-seven_wonders) .res { display: inline-flex; flex: none; }
+:where(.game-seven_wonders) .res > .ic { width: var(--s, 1.2em); height: var(--s, 1.2em); }
 /* size modifiers outrank each token's own default --s */
-:is(.ic, .res, .coin, .laurel).big { --s: 2.3em; }
-:is(.ic, .res, .coin, .laurel).big2 { --s: 2.05em; }
-:is(.ic, .res, .coin, .laurel).mid { --s: 1.75em; }
-:is(.ic, .res, .coin, .laurel).small { --s: 1.3em; }
-:is(.ic, .res, .coin, .laurel).tiny { --s: 1.05em; }
-.laurel.big { --s: 2.7em; }
-.laurel.mid { --s: 2.1em; }
-.ic.dir { --s: .9em; color: #485e55; }
-.c-plaque .eg.prod .res.mid { --s: 1.4em; }
-.ic.ok { --s: 1em; color: #3f8a2e; margin-left: -.5em; align-self: flex-end; }
-.ic.hide { display: none; }
-.or { font-style: normal; font-weight: 700; color: #3a2613; font-size: 1.1em; margin: 0 .05em; }
-.coin {
+:where(.game-seven_wonders) :is(.ic, .res, .coin, .laurel).big { --s: 2.3em; }
+:where(.game-seven_wonders) :is(.ic, .res, .coin, .laurel).big2 { --s: 2.05em; }
+:where(.game-seven_wonders) :is(.ic, .res, .coin, .laurel).mid { --s: 1.75em; }
+:where(.game-seven_wonders) :is(.ic, .res, .coin, .laurel).small { --s: 1.3em; }
+:where(.game-seven_wonders) :is(.ic, .res, .coin, .laurel).tiny { --s: 1.05em; }
+:where(.game-seven_wonders) .laurel.big { --s: 2.7em; }
+:where(.game-seven_wonders) .laurel.mid { --s: 2.1em; }
+:where(.game-seven_wonders) .ic.dir { --s: .9em; color: #485e55; }
+:where(.game-seven_wonders) .c-plaque .eg.prod .res.mid { --s: 1.4em; }
+:where(.game-seven_wonders) .ic.ok { --s: 1em; color: #3f8a2e; margin-left: -.5em; align-self: flex-end; }
+:where(.game-seven_wonders) .ic.hide { display: none; }
+:where(.game-seven_wonders) .or { font-style: normal; font-weight: 700; color: #3a2613; font-size: 1.1em; margin: 0 .05em; }
+:where(.game-seven_wonders) .coin {
   --s: 1.3em; width: var(--s); height: var(--s); border-radius: 50%; flex: none;
   display: inline-grid; place-items: center; vertical-align: middle;
   background: radial-gradient(circle at 35% 30%, #fff0b0, var(--gold) 45%, #a8741c 100%);
   box-shadow: inset 0 0 0 .08em #8a5c12, inset 0 0 0 .18em rgba(255, 240, 190, .5), 0 .06em .12em rgba(0, 0, 0, .45);
 }
-.coin b { font: 700 calc(var(--s) * .62)/1 var(--sans); color: #4a2e06; }
-.laurel { --s: 1.6em; position: relative; width: var(--s); height: var(--s); display: inline-grid; place-items: center; flex: none; vertical-align: middle; }
-.laurel > .ic { position: absolute; inset: 0; width: 100%; height: 100%; }
-.laurel b { position: relative; font: 700 calc(var(--s) * .44)/1 var(--sans); color: var(--ink); }
-.cchip {
+:where(.game-seven_wonders) .coin b { font: 700 calc(var(--s) * .62)/1 var(--sans); color: #4a2e06; }
+:where(.game-seven_wonders) .laurel { --s: 1.6em; position: relative; width: var(--s); height: var(--s); display: inline-grid; place-items: center; flex: none; vertical-align: middle; }
+:where(.game-seven_wonders) .laurel > .ic { position: absolute; inset: 0; width: 100%; height: 100%; }
+:where(.game-seven_wonders) .laurel b { position: relative; font: 700 calc(var(--s) * .44)/1 var(--sans); color: var(--ink); }
+:where(.game-seven_wonders) .cchip {
   display: inline-block; width: 1.05em; height: 1.45em; border-radius: .15em; flex: none;
   background: var(--k); box-shadow: inset 0 0 0 .1em rgba(255, 255, 255, .35), 0 0 0 .08em rgba(0, 0, 0, .5);
 }
-.ic.of-stage { --s: 1.5em; }
-.chn {
+:where(.game-seven_wonders) .ic.of-stage { --s: 1.5em; }
+:where(.game-seven_wonders) .chn {
   width: 1.4em; height: 1.4em; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
 }
-.chn .ic { --s: .95em; }
-.chn-out { background: #f6ead0; color: #3a2613; box-shadow: 0 0 0 .08em rgba(0, 0, 0, .55); }
-.chn-in { background: rgba(0, 0, 0, .28); color: #f6ead0; box-shadow: inset 0 0 0 .1em #f6ead0; }
+:where(.game-seven_wonders) .chn .ic { --s: .95em; }
+:where(.game-seven_wonders) .chn-out { background: #f6ead0; color: #3a2613; box-shadow: 0 0 0 .08em rgba(0, 0, 0, .55); }
+:where(.game-seven_wonders) .chn-in { background: rgba(0, 0, 0, .28); color: #f6ead0; box-shadow: inset 0 0 0 .1em #f6ead0; }
 
 /* ---------------------------------------------------------------- cards */
-.k-brown { --k: #8a4a22; --k2: #5a2d10; --kt: #fff4e4; }
-.k-grey { --k: #7f8790; --k2: #4f555c; --kt: #fff; }
-.k-blue { --k: #2a6fb2; --k2: #17466f; --kt: #fff; }
-.k-yellow { --k: #e0a41e; --k2: #a86f08; --kt: #2a1806; }
-.k-red { --k: #b8332a; --k2: #761811; --kt: #fff; }
-.k-green { --k: #2f8545; --k2: #18542a; --kt: #fff; }
-.k-purple { --k: #6c4299; --k2: #3f2465; --kt: #fff; }
+:where(.game-seven_wonders) .k-brown { --k: #8a4a22; --k2: #5a2d10; --kt: #fff4e4; }
+:where(.game-seven_wonders) .k-grey { --k: #7f8790; --k2: #4f555c; --kt: #fff; }
+:where(.game-seven_wonders) .k-blue { --k: #2a6fb2; --k2: #17466f; --kt: #fff; }
+:where(.game-seven_wonders) .k-yellow { --k: #e0a41e; --k2: #a86f08; --kt: #2a1806; }
+:where(.game-seven_wonders) .k-red { --k: #b8332a; --k2: #761811; --kt: #fff; }
+:where(.game-seven_wonders) .k-green { --k: #2f8545; --k2: #18542a; --kt: #fff; }
+:where(.game-seven_wonders) .k-purple { --k: #6c4299; --k2: #3f2465; --kt: #fff; }
 /* our own woven motif per type, drawn into the frame */
-.k-brown { --motif: repeating-linear-gradient(160deg, rgba(255, 220, 170, .10) 0 .25em, transparent .25em .9em); }
-.k-grey { --motif: repeating-linear-gradient(0deg, rgba(255, 255, 255, .09) 0 .1em, transparent .1em .7em), repeating-linear-gradient(90deg, rgba(255, 255, 255, .09) 0 .1em, transparent .1em .7em); }
-.k-blue { --motif: repeating-linear-gradient(90deg, rgba(255, 255, 255, .12) 0 .3em, transparent .3em .8em); }
-.k-yellow { --motif: repeating-radial-gradient(circle at 50% 130%, rgba(255, 255, 255, .10) 0 .15em, transparent .15em 1em); }
-.k-red { --motif: repeating-linear-gradient(45deg, rgba(0, 0, 0, .12) 0 .3em, transparent .3em .8em), repeating-linear-gradient(-45deg, rgba(0, 0, 0, .12) 0 .3em, transparent .3em .8em); }
-.k-green { --motif: radial-gradient(circle, rgba(255, 255, 255, .16) .14em, transparent .16em) 0 0 / .8em .8em; }
-.k-purple { --motif: repeating-linear-gradient(60deg, rgba(255, 255, 255, .10) 0 .15em, transparent .15em .75em), repeating-linear-gradient(-60deg, rgba(255, 255, 255, .10) 0 .15em, transparent .15em .75em); }
+:where(.game-seven_wonders) .k-brown { --motif: repeating-linear-gradient(160deg, rgba(255, 220, 170, .10) 0 .25em, transparent .25em .9em); }
+:where(.game-seven_wonders) .k-grey { --motif: repeating-linear-gradient(0deg, rgba(255, 255, 255, .09) 0 .1em, transparent .1em .7em), repeating-linear-gradient(90deg, rgba(255, 255, 255, .09) 0 .1em, transparent .1em .7em); }
+:where(.game-seven_wonders) .k-blue { --motif: repeating-linear-gradient(90deg, rgba(255, 255, 255, .12) 0 .3em, transparent .3em .8em); }
+:where(.game-seven_wonders) .k-yellow { --motif: repeating-radial-gradient(circle at 50% 130%, rgba(255, 255, 255, .10) 0 .15em, transparent .15em 1em); }
+:where(.game-seven_wonders) .k-red { --motif: repeating-linear-gradient(45deg, rgba(0, 0, 0, .12) 0 .3em, transparent .3em .8em), repeating-linear-gradient(-45deg, rgba(0, 0, 0, .12) 0 .3em, transparent .3em .8em); }
+:where(.game-seven_wonders) .k-green { --motif: radial-gradient(circle, rgba(255, 255, 255, .16) .14em, transparent .16em) 0 0 / .8em .8em; }
+:where(.game-seven_wonders) .k-purple { --motif: repeating-linear-gradient(60deg, rgba(255, 255, 255, .10) 0 .15em, transparent .15em .75em), repeating-linear-gradient(-60deg, rgba(255, 255, 255, .10) 0 .15em, transparent .15em .75em); }
 
 /* Card face. Sizes scale with --cw (width); everything inside is in em. */
-.card {
+:where(.game-seven_wonders) .card {
   --cw: 108px;
   position: relative; flex: none; width: var(--cw); height: calc(var(--cw) * 1.48);
   font-size: calc(var(--cw) * .1); border-radius: .7em; overflow: hidden;
@@ -108,123 +114,123 @@
   box-shadow: inset 0 0 0 .12em rgba(0, 0, 0, .5), 0 .15em .35em rgba(0, 0, 0, .5);
   color: var(--ink); user-select: none; isolation: isolate;
 }
-.c-head {
+:where(.game-seven_wonders) .c-head {
   margin: 0 -.45em; height: 2.3em; flex: none; padding: 0 .55em;
   display: flex; align-items: center; justify-content: space-between; gap: .3em;
   background: rgba(0, 0, 0, .22); border-bottom: .1em solid rgba(255, 255, 255, .22);
 }
-.c-name {
+:where(.game-seven_wonders) .c-name {
   font: 1.2em/1.05 var(--serif); color: var(--kt); letter-spacing: .01em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
   text-shadow: 0 .06em 0 rgba(0, 0, 0, .35);
 }
-.k-yellow .c-name { text-shadow: none; }
-.k-yellow .c-head { background: rgba(255, 248, 225, .38); border-bottom-color: rgba(90, 55, 10, .3); }
-.c-head.long .c-name { font-size: 1.08em; }
-.c-head.xlong .c-name { font-size: .98em; letter-spacing: 0; }
-.c-age { font: 700 .75em var(--sans); color: var(--kt); opacity: .7; flex: none; }
-.c-cost {
+:where(.game-seven_wonders) .k-yellow .c-name { text-shadow: none; }
+:where(.game-seven_wonders) .k-yellow .c-head { background: rgba(255, 248, 225, .38); border-bottom-color: rgba(90, 55, 10, .3); }
+:where(.game-seven_wonders) .c-head.long .c-name { font-size: 1.08em; }
+:where(.game-seven_wonders) .c-head.xlong .c-name { font-size: .98em; letter-spacing: 0; }
+:where(.game-seven_wonders) .c-age { font: 700 .75em var(--sans); color: var(--kt); opacity: .7; flex: none; }
+:where(.game-seven_wonders) .c-cost {
   align-self: flex-start; margin-top: .4em; display: inline-flex; align-items: center; flex-wrap: wrap; gap: .12em;
   padding: .18em .32em; border-radius: .5em; min-height: 1.75em;
   background: #f6ead0; box-shadow: 0 .06em .18em rgba(0, 0, 0, .45);
 }
-.c-cost .res, .c-cost .coin { --s: 1.35em; }
-.c-cost.free { font: 600 .95em/1 var(--sans); color: #6a4a26; padding: .3em .5em; min-height: 0; }
-.c-plaque {
+:where(.game-seven_wonders) .c-cost .res, :where(.game-seven_wonders) .c-cost .coin { --s: 1.35em; }
+:where(.game-seven_wonders) .c-cost.free { font: 600 .95em/1 var(--sans); color: #6a4a26; padding: .3em .5em; min-height: 0; }
+:where(.game-seven_wonders) .c-plaque {
   flex: 1 1 auto; min-height: 0; margin-top: .4em; border-radius: .55em; padding: .35em .3em .3em;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3em;
   background: linear-gradient(180deg, #fbf3e0, #eedcb4); box-shadow: inset 0 0 0 .08em rgba(60, 30, 10, .35);
 }
-.c-eff { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: .15em .25em; font-size: 1.3em; }
-.c-eff.n2, .c-eff.n3, .c-eff:has(.trade), .c-eff:has(.res.small) { font-size: 1.08em; }
-.c-eff.n2, .c-eff.n3 { flex-direction: column; flex-wrap: nowrap; align-items: center; }
-.c-label {
+:where(.game-seven_wonders) .c-eff { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: .15em .25em; font-size: 1.3em; }
+:where(.game-seven_wonders) .c-eff.n2, :where(.game-seven_wonders) .c-eff.n3, :where(.game-seven_wonders) .c-eff:has(.trade), :where(.game-seven_wonders) .c-eff:has(.res.small) { font-size: 1.08em; }
+:where(.game-seven_wonders) .c-eff.n2, :where(.game-seven_wonders) .c-eff.n3 { flex-direction: column; flex-wrap: nowrap; align-items: center; }
+:where(.game-seven_wonders) .c-label {
   font: 600 .98em/1.12 var(--sans); color: #3a2410; text-align: center;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
-.c-foot { flex: none; display: flex; justify-content: space-between; margin-top: .35em; min-height: 1.5em; }
-.c-foot > span { display: flex; gap: .2em; }
-.eg { display: inline-flex; align-items: center; justify-content: center; gap: .12em; flex-wrap: wrap; }
-.eg.shields .ic { --s: 1.8em; margin: 0 -.12em; }
-.eg.per { gap: .05em; }
-.eg.trade { flex-direction: column; gap: .15em; }
-.trade-top, .trade-res { display: inline-flex; align-items: center; gap: .1em; }
-.eg.prod.untradable { padding: .15em .25em; border-radius: .6em; background: rgba(150, 100, 20, .12); box-shadow: inset 0 0 0 .08em rgba(150, 100, 20, .45); }
-.eg .fl { font: 700 .9em var(--sans); color: #3a2613; margin-left: .1em; }
-.eg .rainbow { width: .5em; height: 1.8em; border-radius: .2em; margin-left: .15em; flex-shrink: 0;
+:where(.game-seven_wonders) .c-foot { flex: none; display: flex; justify-content: space-between; margin-top: .35em; min-height: 1.5em; }
+:where(.game-seven_wonders) .c-foot > span { display: flex; gap: .2em; }
+:where(.game-seven_wonders) .eg { display: inline-flex; align-items: center; justify-content: center; gap: .12em; flex-wrap: wrap; }
+:where(.game-seven_wonders) .eg.shields .ic { --s: 1.8em; margin: 0 -.12em; }
+:where(.game-seven_wonders) .eg.per { gap: .05em; }
+:where(.game-seven_wonders) .eg.trade { flex-direction: column; gap: .15em; }
+:where(.game-seven_wonders) .trade-top, :where(.game-seven_wonders) .trade-res { display: inline-flex; align-items: center; gap: .1em; }
+:where(.game-seven_wonders) .eg.prod.untradable { padding: .15em .25em; border-radius: .6em; background: rgba(150, 100, 20, .12); box-shadow: inset 0 0 0 .08em rgba(150, 100, 20, .45); }
+:where(.game-seven_wonders) .eg .fl { font: 700 .9em var(--sans); color: #3a2613; margin-left: .1em; }
+:where(.game-seven_wonders) .eg .rainbow { width: .5em; height: 1.8em; border-radius: .2em; margin-left: .15em; flex-shrink: 0;
   background: linear-gradient(#8a4b22, #8d939a, #2b78b8, #d9a020, #b8352a, #3c8a45, #6a4596); }
 /* on parchment, the white helpers switch to ink */
-:is(.c-plaque, .chip-eff, .stage-plate, .tip-face) .ic.dir { color: #3a2613; filter: none; }
-:is(.c-plaque, .chip-eff, .stage-plate) .or { color: #3a2613; text-shadow: none; }
-.c-tag {
+:where(.game-seven_wonders) :is(.c-plaque, .chip-eff, .stage-plate, .tip-face) .ic.dir { color: #3a2613; filter: none; }
+:where(.game-seven_wonders) :is(.c-plaque, .chip-eff, .stage-plate) .or { color: #3a2613; text-shadow: none; }
+:where(.game-seven_wonders) .c-tag {
   position: absolute; left: 0; right: 0; top: 2.3em; z-index: 3; text-align: center;
   font: 700 1.05em/1.6em var(--sans); color: #2a1806;
   background: linear-gradient(180deg, var(--brass-2), var(--brass)); box-shadow: 0 .1em .25em rgba(0, 0, 0, .5);
 }
-.sz-hand .c-plaque { padding: .2em .25em; gap: .2em; }
-.sz-hand .c-eff.n2, .sz-hand .c-eff.n3 { font-size: .98em; gap: .1em; }
-.card.dim { filter: saturate(.6) brightness(.74); }
+:where(.game-seven_wonders) .sz-hand .c-plaque { padding: .2em .25em; gap: .2em; }
+:where(.game-seven_wonders) .sz-hand .c-eff.n2, :where(.game-seven_wonders) .sz-hand .c-eff.n3 { font-size: .98em; gap: .1em; }
+:where(.game-seven_wonders) .card.dim { filter: saturate(.6) brightness(.74); }
 /* demo: the bot's odds, over the cost; the likelier the card, the brighter */
-.c-odds {
+:where(.game-seven_wonders) .c-odds {
   position: absolute; left: 0; right: 0; top: 2.3em; z-index: 3; display: flex; flex-direction: column; align-items: center;
   padding: .3em 0 .35em; color: #2a1806; line-height: 1;
   background: color-mix(in srgb, var(--brass-2) calc(45% + 55% * var(--p)), #6b4a24); box-shadow: 0 .1em .25em rgba(0, 0, 0, .5);
 }
-.c-odds b { font: 700 2.3em/1 var(--sans); }
-.c-odds small { margin-top: .15em; font: 600 1.02em/1.1 var(--sans); }
-.c-odds.ev { background: #f4d9cf; color: #7c2413; }
-.c-odds.ev.best { background: #cbe7d6; color: #0b4a35; }
-.c-odds.ev b { font-size: 1.95em; }
-.c-odds.nil { background: rgba(22, 21, 19, .82); color: #d9c39a; }
-.c-odds.nil b { font-size: 1.5em; font-weight: 600; }
-.tablebar[hidden] { display: none; }
-.card.chosen { box-shadow: inset 0 0 0 .12em rgba(0, 0, 0, .5), 0 0 0 .22em var(--mark, var(--brass-2)), 0 0 1.2em .2em rgba(255, 205, 110, .55); }
+:where(.game-seven_wonders) .c-odds b { font: 700 2.3em/1 var(--sans); }
+:where(.game-seven_wonders) .c-odds small { margin-top: .15em; font: 600 1.02em/1.1 var(--sans); }
+:where(.game-seven_wonders) .c-odds.ev { background: #f4d9cf; color: #7c2413; }
+:where(.game-seven_wonders) .c-odds.ev.best { background: #cbe7d6; color: #0b4a35; }
+:where(.game-seven_wonders) .c-odds.ev b { font-size: 1.95em; }
+:where(.game-seven_wonders) .c-odds.nil { background: rgba(22, 21, 19, .82); color: #d9c39a; }
+:where(.game-seven_wonders) .c-odds.nil b { font-size: 1.5em; font-weight: 600; }
+:where(.game-seven_wonders) .tablebar[hidden] { display: none; }
+:where(.game-seven_wonders) .card.chosen { box-shadow: inset 0 0 0 .12em rgba(0, 0, 0, .5), 0 0 0 .22em var(--mark, var(--brass-2)), 0 0 1.2em .2em rgba(255, 205, 110, .55); }
 /* small faces (trays): caption and footer give way to the icons */
-.card.sz-mini { --cw: 84px; }
-.card.sz-mini .c-label { -webkit-line-clamp: 2; font-size: 1.05em; }
-.card.sz-mini .c-foot { display: none; }
-.card.sz-pop { --cw: 100px; }
-.card.sz-tip { --cw: 156px; }
+:where(.game-seven_wonders) .card.sz-mini { --cw: 84px; }
+:where(.game-seven_wonders) .card.sz-mini .c-label { -webkit-line-clamp: 2; font-size: 1.05em; }
+:where(.game-seven_wonders) .card.sz-mini .c-foot { display: none; }
+:where(.game-seven_wonders) .card.sz-pop { --cw: 100px; }
+:where(.game-seven_wonders) .card.sz-tip { --cw: 156px; }
 
 /* city strip: one built card */
-.chip {
+:where(.game-seven_wonders) .chip {
   position: relative; display: flex; align-items: center; gap: 5px; height: var(--ch, 24px); min-width: 0;
   border-radius: 4px; padding: 0 6px 0 2px; overflow: hidden;
   background: var(--motif), linear-gradient(180deg, var(--k), var(--k2));
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45), 0 1px 2px rgba(0, 0, 0, .45);
   font-size: 9px; cursor: default; outline-offset: 1px;
 }
-.chip-eff {
+:where(.game-seven_wonders) .chip-eff {
   flex: none; height: calc(100% - 4px); min-width: calc(var(--ch, 24px) - 2px); padding: 0 3px; border-radius: 3px;
   display: inline-flex; align-items: center; justify-content: center; gap: 1px;
   background: #f6ead0; font-size: calc(var(--ch, 24px) * .36);
 }
-.chip-eff .eg { flex-wrap: nowrap; gap: 0; }
-.chip-eff .eg + .eg { margin-left: 2px; }
-.chip-eff .eg.trade { flex-direction: row; }
-.chip-eff .trade-res { display: none; }
-.chip-eff .eg.shields .ic { margin: 0 -.25em; }
-.chip-eff .ic.dir { display: none; }
+:where(.game-seven_wonders) .chip-eff .eg { flex-wrap: nowrap; gap: 0; }
+:where(.game-seven_wonders) .chip-eff .eg + .eg { margin-left: 2px; }
+:where(.game-seven_wonders) .chip-eff .eg.trade { flex-direction: row; }
+:where(.game-seven_wonders) .chip-eff .trade-res { display: none; }
+:where(.game-seven_wonders) .chip-eff .eg.shields .ic { margin: 0 -.25em; }
+:where(.game-seven_wonders) .chip-eff .ic.dir { display: none; }
 /* a choice of three or four: small, two by two; points per something: its coins are already paid */
-.chip-eff .eg:not(.trade):has(.small, .sci.mid) { flex-wrap: wrap; width: 2.9em; padding: 0; gap: 1px; box-shadow: none; background: none; }
-.chip-eff .eg:not(.trade):has(.small, .sci.mid) .or { display: none; }
-.chip-eff .eg :is(.res.small, .sci.mid) { --s: 1.35em; }
-.chip-eff .eg.per + .eg .coin { display: none; }
-.chip-eff .laurel.big, .chip-eff .laurel.mid { --s: 2.2em; }
-.chip-name {
+:where(.game-seven_wonders) .chip-eff .eg:not(.trade):has(.small, .sci.mid) { flex-wrap: wrap; width: 2.9em; padding: 0; gap: 1px; box-shadow: none; background: none; }
+:where(.game-seven_wonders) .chip-eff .eg:not(.trade):has(.small, .sci.mid) .or { display: none; }
+:where(.game-seven_wonders) .chip-eff .eg :is(.res.small, .sci.mid) { --s: 1.35em; }
+:where(.game-seven_wonders) .chip-eff .eg.per + .eg .coin { display: none; }
+:where(.game-seven_wonders) .chip-eff .laurel.big, :where(.game-seven_wonders) .chip-eff .laurel.mid { --s: 2.2em; }
+:where(.game-seven_wonders) .chip-name {
   font: 600 clamp(13px, calc(var(--ch, 24px) * .54), 16px)/1.1 var(--sans); color: var(--kt); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
   text-shadow: 0 1px 0 rgba(0, 0, 0, .3);
 }
-.k-yellow .chip-name { text-shadow: none; }
-.chip-name.long { letter-spacing: -.01em; }
+:where(.game-seven_wonders) .k-yellow .chip-name { text-shadow: none; }
+:where(.game-seven_wonders) .chip-name.long { letter-spacing: -.01em; }
 /* room for two lines */
-.tall .chip-name { white-space: normal; line-height: .98; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.c3 .chip-name, .tall .chip-name.long { font-size: 14.5px; }
-.c3 .chip { gap: 4px; padding-right: 3px; }
-.chip:hover, .chip:focus-visible { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45), 0 0 0 2px var(--mark, var(--brass-2)); }
+:where(.game-seven_wonders) .tall .chip-name { white-space: normal; line-height: .98; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+:where(.game-seven_wonders) .c3 .chip-name, :where(.game-seven_wonders) .tall .chip-name.long { font-size: 14.5px; }
+:where(.game-seven_wonders) .c3 .chip { gap: 4px; padding-right: 3px; }
+:where(.game-seven_wonders) .chip:hover, :where(.game-seven_wonders) .chip:focus-visible { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45), 0 0 0 2px var(--mark, var(--brass-2)); }
 
 
-.back {
+:where(.game-seven_wonders) .back {
   --bk: #9a5b2c; --bk2: #5c3216;
   position: relative; width: 100%; height: 100%; border-radius: .5em; flex: none; display: grid; place-items: center;
   background:
@@ -234,167 +240,167 @@
   box-shadow: inset 0 0 0 2px rgba(255, 230, 180, .35), 0 1px 3px rgba(0, 0, 0, .5);
   font: 13px var(--serif); color: rgba(255, 238, 200, .85);
 }
-.back.age-2 { --bk: #3f6d8e; --bk2: #1f3a50; }
-.back.age-3 { --bk: #6e4384; --bk2: #3a1f4a; }
+:where(.game-seven_wonders) .back.age-2 { --bk: #3f6d8e; --bk2: #1f3a50; }
+:where(.game-seven_wonders) .back.age-3 { --bk: #6e4384; --bk2: #3a1f4a; }
 
 /* ---------------------------------------------------------------- table */
-.sw-grid {
+:where(.game-seven_wonders) .sw-grid {
   position: absolute; inset: 12px; display: grid; gap: 10px;
   grid-template: 36px var(--opp) var(--me) minmax(0, 1fr) / minmax(0, 1fr);
 }
 
 /* status bar */
-.sw-bar { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 16px; color: var(--soft); white-space: nowrap; }
-.age-token {
+:where(.game-seven_wonders) .sw-bar { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 16px; color: var(--soft); white-space: nowrap; }
+:where(.game-seven_wonders) .age-token {
   flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
   font: 17px/1 var(--serif); color: #fff6e2; background: #a5622f; box-shadow: 0 0 0 2px #f3e4c4;
 }
-.age-token.age-2 { background: #3f7599; }
-.age-token.age-3 { background: #78509a; }
-.age-token.over { background: #c9942f; }
-.sb-age { font: 400 22px/1 var(--serif); color: var(--text); }
-.sb-turn { display: inline-flex; align-items: center; gap: 9px; margin-left: 6px; }
-.pips { display: inline-flex; gap: 4px; }
-.pips i { width: 16px; height: 6px; border-radius: 3px; background: rgba(255, 240, 214, .3); }
-.pips i.past { background: rgba(255, 240, 214, .8); }
-.pips i.now { background: var(--brass-2); }
-.sb-pass { display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 4px 10px; border-radius: 8px; transition: background .2s, color .2s; }
-.sb-pass .ic { --s: 15px; }
-.sb-pass.passing { background: var(--brass-2); color: #2a1806; }
-.sb-right { margin-left: auto; display: flex; align-items: center; gap: 18px; }
-.tb { display: inline-flex; align-items: center; gap: 8px; }
-.tb-l { color: var(--soft); }
-.segs { display: inline-flex; border-radius: 8px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--edge); }
-.seg { background: transparent; border: 0; padding: 5px 12px; cursor: pointer; color: var(--text); font: 600 15px var(--sans); max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
-.seg.on { background: var(--pill); color: var(--pill-t); }
-.seg:hover:not(.on) { background: rgba(255, 240, 214, .2); }
-.tb-hands { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text); }
-.tb-hands input { accent-color: var(--brass); margin: 0; width: 15px; height: 15px; }
-.discard-pile { display: inline-flex; align-items: center; gap: 9px; padding: 3px 4px; background: none; border: 0; border-radius: 6px; color: var(--soft); font: 16px var(--sans); cursor: pointer; }
-.discard-pile:disabled { cursor: default; }
-.discard-pile b { color: var(--text); }
-.discard-pile:hover:not(:disabled), .discard-pile.open { color: var(--mark); }
-.pile { position: relative; width: 20px; height: 28px; }
-.pile-card { position: absolute; inset: 0; transform: translate(calc(var(--i) * -3px), 0); }
-.pile-card .back { font-size: 0; border-radius: 3px; }
-.pile-empty { position: absolute; inset: 0; border-radius: 3px; border: 1.5px dashed rgba(255, 240, 214, .6); }
+:where(.game-seven_wonders) .age-token.age-2 { background: #3f7599; }
+:where(.game-seven_wonders) .age-token.age-3 { background: #78509a; }
+:where(.game-seven_wonders) .age-token.over { background: #c9942f; }
+:where(.game-seven_wonders) .sb-age { font: 400 22px/1 var(--serif); color: var(--text); }
+:where(.game-seven_wonders) .sb-turn { display: inline-flex; align-items: center; gap: 9px; margin-left: 6px; }
+:where(.game-seven_wonders) .pips { display: inline-flex; gap: 4px; }
+:where(.game-seven_wonders) .pips i { width: 16px; height: 6px; border-radius: 3px; background: rgba(255, 240, 214, .3); }
+:where(.game-seven_wonders) .pips i.past { background: rgba(255, 240, 214, .8); }
+:where(.game-seven_wonders) .pips i.now { background: var(--brass-2); }
+:where(.game-seven_wonders) .sb-pass { display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 4px 10px; border-radius: 8px; transition: background .2s, color .2s; }
+:where(.game-seven_wonders) .sb-pass .ic { --s: 15px; }
+:where(.game-seven_wonders) .sb-pass.passing { background: var(--brass-2); color: #2a1806; }
+:where(.game-seven_wonders) .sb-right { margin-left: auto; display: flex; align-items: center; gap: 18px; }
+:where(.game-seven_wonders) .tb { display: inline-flex; align-items: center; gap: 8px; }
+:where(.game-seven_wonders) .tb-l { color: var(--soft); }
+:where(.game-seven_wonders) .segs { display: inline-flex; border-radius: 8px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--edge); }
+:where(.game-seven_wonders) .seg { background: transparent; border: 0; padding: 5px 12px; cursor: pointer; color: var(--text); font: 600 15px var(--sans); max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+:where(.game-seven_wonders) .seg.on { background: var(--pill); color: var(--pill-t); }
+:where(.game-seven_wonders) .seg:hover:not(.on) { background: rgba(255, 240, 214, .2); }
+:where(.game-seven_wonders) .tb-hands { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text); }
+:where(.game-seven_wonders) .tb-hands input { accent-color: var(--brass); margin: 0; width: 15px; height: 15px; }
+:where(.game-seven_wonders) .discard-pile { display: inline-flex; align-items: center; gap: 9px; padding: 3px 4px; background: none; border: 0; border-radius: 6px; color: var(--soft); font: 16px var(--sans); cursor: pointer; }
+:where(.game-seven_wonders) .discard-pile:disabled { cursor: default; }
+:where(.game-seven_wonders) .discard-pile b { color: var(--text); }
+:where(.game-seven_wonders) .discard-pile:hover:not(:disabled), :where(.game-seven_wonders) .discard-pile.open { color: var(--mark); }
+:where(.game-seven_wonders) .pile { position: relative; width: 20px; height: 28px; }
+:where(.game-seven_wonders) .pile-card { position: absolute; inset: 0; transform: translate(calc(var(--i) * -3px), 0); }
+:where(.game-seven_wonders) .pile-card .back { font-size: 0; border-radius: 3px; }
+:where(.game-seven_wonders) .pile-empty { position: absolute; inset: 0; border-radius: 3px; border: 1.5px dashed rgba(255, 240, 214, .6); }
 
 /* ---------------------------------------------------------------- seats */
-.sw-opps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(420px, 1fr); gap: 10px; min-width: 0; overflow-x: auto; overflow-y: hidden; }
-.sw-seat {
+:where(.game-seven_wonders) .sw-opps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(420px, 1fr); gap: 10px; min-width: 0; overflow-x: auto; overflow-y: hidden; }
+:where(.game-seven_wonders) .sw-seat {
   min-width: 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; border-radius: 10px;
   background: var(--panel); box-shadow: 0 2px 8px rgba(30, 14, 4, .45);
 }
-.sw-seat.role-me { background: var(--panel-me); }
-.sw-seat.acting { box-shadow: inset 0 0 0 2px var(--mark); }
-.sh { flex: 0 0 32px; display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
-.seatpill { flex: none; font: 600 14px/22px var(--sans); color: var(--pill-t); background: var(--pill); border-radius: 5px; padding: 0 7px; }
-.seatpill .bot { margin-left: 5px; font-weight: 500; }
-.sh-name { flex: 0 0 auto; max-width: 190px; font-size: 19px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.sh-rel { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--soft); font-size: 15px; }
-.sh-rank { font: 700 15px/22px var(--sans); color: #2a1806; background: var(--brass-2); border-radius: 5px; padding: 0 8px; }
-.sh-stats { flex: none; margin-left: auto; display: flex; align-items: center; gap: 13px; }
-.role-me .sh-stats { gap: 18px; }
-.st, .tally { position: relative; display: inline-flex; align-items: center; gap: 4px; }
-.st > b, .tally > b { font: 700 19px/1 var(--sans); color: var(--text); }
-.st small, .ph-milpts small { font: 500 15px var(--sans); color: var(--soft); }
-.st .ic { --s: 22px; }
-.st .coin.purse { --s: 27px; }
-.st .coin.purse b { font-size: 17px; }
-.st .laurel.vp { --s: 34px; }
-.st .laurel.vp b { font-size: 16px; }
-.tally { gap: 2px; }
-.tally .ic { --s: 22px; }
-.tally .wildq { width: 21px; height: 21px; border-radius: 50%; display: inline-grid; place-items: center; background: #efe4c8; font: 700 14px var(--sans); color: #23211c; }
-.ph-milpts { font: 700 19px/1 var(--sans); color: var(--text); }
-.ph-milpts.neg { color: var(--down); }
-.delta { position: absolute; left: 17px; top: -9px; font: 700 13px/15px var(--sans); padding: 0 4px; border-radius: 5px; }
-.delta.up { background: #cdeebb; color: #1d4a1c; }
-.delta.down { background: #f6c3b4; color: #6b1f12; }
+:where(.game-seven_wonders) .sw-seat.role-me { background: var(--panel-me); }
+:where(.game-seven_wonders) .sw-seat.acting { box-shadow: inset 0 0 0 2px var(--mark); }
+:where(.game-seven_wonders) .sh { flex: 0 0 32px; display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+:where(.game-seven_wonders) .seatpill { flex: none; font: 600 14px/22px var(--sans); color: var(--pill-t); background: var(--pill); border-radius: 5px; padding: 0 7px; }
+:where(.game-seven_wonders) .seatpill .bot { margin-left: 5px; font-weight: 500; }
+:where(.game-seven_wonders) .sh-name { flex: 0 0 auto; max-width: 190px; font-size: 19px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+:where(.game-seven_wonders) .sh-rel { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--soft); font-size: 15px; }
+:where(.game-seven_wonders) .sh-rank { font: 700 15px/22px var(--sans); color: #2a1806; background: var(--brass-2); border-radius: 5px; padding: 0 8px; }
+:where(.game-seven_wonders) .sh-stats { flex: none; margin-left: auto; display: flex; align-items: center; gap: 13px; }
+:where(.game-seven_wonders) .role-me .sh-stats { gap: 18px; }
+:where(.game-seven_wonders) .st, :where(.game-seven_wonders) .tally { position: relative; display: inline-flex; align-items: center; gap: 4px; }
+:where(.game-seven_wonders) .st > b, :where(.game-seven_wonders) .tally > b { font: 700 19px/1 var(--sans); color: var(--text); }
+:where(.game-seven_wonders) .st small, :where(.game-seven_wonders) .ph-milpts small { font: 500 15px var(--sans); color: var(--soft); }
+:where(.game-seven_wonders) .st .ic { --s: 22px; }
+:where(.game-seven_wonders) .st .coin.purse { --s: 27px; }
+:where(.game-seven_wonders) .st .coin.purse b { font-size: 17px; }
+:where(.game-seven_wonders) .st .laurel.vp { --s: 34px; }
+:where(.game-seven_wonders) .st .laurel.vp b { font-size: 16px; }
+:where(.game-seven_wonders) .tally { gap: 2px; }
+:where(.game-seven_wonders) .tally .ic { --s: 22px; }
+:where(.game-seven_wonders) .tally .wildq { width: 21px; height: 21px; border-radius: 50%; display: inline-grid; place-items: center; background: #efe4c8; font: 700 14px var(--sans); color: #23211c; }
+:where(.game-seven_wonders) .ph-milpts { font: 700 19px/1 var(--sans); color: var(--text); }
+:where(.game-seven_wonders) .ph-milpts.neg { color: var(--down); }
+:where(.game-seven_wonders) .delta { position: absolute; left: 17px; top: -9px; font: 700 13px/15px var(--sans); padding: 0 4px; border-radius: 5px; }
+:where(.game-seven_wonders) .delta.up { background: #cdeebb; color: #1d4a1c; }
+:where(.game-seven_wonders) .delta.down { background: #f6c3b4; color: #6b1f12; }
 
-.sw-body { flex: 1 1 0; min-height: 0; display: flex; gap: 12px; }
+:where(.game-seven_wonders) .sw-body { flex: 1 1 0; min-height: 0; display: flex; gap: 12px; }
 /* cut short, it fades out */
-.sh .sw-last { padding-right: 16px; mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); }
-.sw-last { flex: 0 1 auto; margin-left: 8px; display: flex; align-items: center; min-width: 0; overflow: hidden; }
-.sw-last .busy { color: var(--mark); font-size: 16px; }
+:where(.game-seven_wonders) .sh .sw-last { padding-right: 16px; mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); }
+:where(.game-seven_wonders) .sw-last { flex: 0 1 auto; margin-left: 8px; display: flex; align-items: center; min-width: 0; overflow: hidden; }
+:where(.game-seven_wonders) .sw-last .busy { color: var(--mark); font-size: 16px; }
 
 /* buildings */
-.cgrid {
+:where(.game-seven_wonders) .cgrid {
   flex: 1 1 0; min-width: 0; display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--rows), var(--ch));
   grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 4px 6px; align-content: start;
 }
-.cgrid.empty { display: grid; grid-template: none; align-content: center; justify-items: center; color: var(--soft); font-size: 16px; border-radius: 8px; border: 1px dashed rgba(16, 35, 29, .28); }
+:where(.game-seven_wonders) .cgrid.empty { display: grid; grid-template: none; align-content: center; justify-items: center; color: var(--soft); font-size: 16px; border-radius: 8px; border: 1px dashed rgba(16, 35, 29, .28); }
 
 /* the wonder board. Depth: tucked card, board, then its lettering and stages;
    nothing between .wcard and those makes a stacking context of its own. */
-.wcard {
+:where(.game-seven_wonders) .wcard {
   --sky1: #9fd3ef; --sky2: #3c86c0; --tuck: 19px; --plate: 52px;
   position: relative; isolation: isolate; flex: 0 0 47%; max-width: 400px; min-height: 0; max-height: 236px; color: #2a1806;
 }
-.role-me .wcard { flex-basis: 440px; max-width: none; }
-.roomy .wcard { max-width: none; max-height: 250px; }
-.roomy .role-me .wcard { flex-basis: 47%; }
-.wc-board {
+:where(.game-seven_wonders) .role-me .wcard { flex-basis: 440px; max-width: none; }
+:where(.game-seven_wonders) .roomy .wcard { max-width: none; max-height: 250px; }
+:where(.game-seven_wonders) .roomy .role-me .wcard { flex-basis: 47%; }
+:where(.game-seven_wonders) .wc-board {
   position: absolute; z-index: 1; inset: 0 0 var(--tuck); border-radius: 8px; overflow: hidden;
   background: linear-gradient(180deg, var(--sky1), var(--sky2)); box-shadow: 0 2px 5px rgba(30, 15, 5, .5);
 }
-.wc-board::after { content: ""; position: absolute; inset: 0; border-radius: 8px; box-shadow: inset 0 0 0 2px rgba(52, 30, 12, .85), inset 0 0 0 3px rgba(255, 236, 200, .4); }
-.wc-board .wb-art, .wc-board .wb-glow { inset: 0; width: 100%; height: 100%; border-radius: 0; }
-.wc-name { position: absolute; z-index: 2; left: 11px; top: 7px; font: 20px/1 var(--serif); letter-spacing: .02em; color: #2a1a0e; text-shadow: 0 0 5px rgba(255, 248, 230, .9), 0 0 2px rgba(255, 248, 230, .9); }
-.side-night .wc-name { color: #fff8e8; text-shadow: 0 1px 2px rgba(0, 0, 0, .8), 0 0 6px rgba(0, 0, 0, .5); }
-.wc-res { position: absolute; z-index: 2; right: 8px; top: 7px; width: 27px; height: 27px; border-radius: 50%; display: grid; place-items: center; background: #f6ead0; box-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
-.wc-res .ic { --s: 23px; }
-.wc-stages { position: absolute; left: 7px; right: 7px; bottom: 0; height: calc(var(--plate) + var(--tuck) + 6px); display: flex; gap: 6px; }
-.ws { position: relative; flex: 1 1 0; min-width: 0; outline: 0; }
-.ws-plate {
+:where(.game-seven_wonders) .wc-board::after { content: ""; position: absolute; inset: 0; border-radius: 8px; box-shadow: inset 0 0 0 2px rgba(52, 30, 12, .85), inset 0 0 0 3px rgba(255, 236, 200, .4); }
+:where(.game-seven_wonders) .wc-board .wb-art, :where(.game-seven_wonders) .wc-board .wb-glow { inset: 0; width: 100%; height: 100%; border-radius: 0; }
+:where(.game-seven_wonders) .wc-name { position: absolute; z-index: 2; left: 11px; top: 7px; font: 20px/1 var(--serif); letter-spacing: .02em; color: #2a1a0e; text-shadow: 0 0 5px rgba(255, 248, 230, .9), 0 0 2px rgba(255, 248, 230, .9); }
+:where(.game-seven_wonders) .side-night .wc-name { color: #fff8e8; text-shadow: 0 1px 2px rgba(0, 0, 0, .8), 0 0 6px rgba(0, 0, 0, .5); }
+:where(.game-seven_wonders) .wc-res { position: absolute; z-index: 2; right: 8px; top: 7px; width: 27px; height: 27px; border-radius: 50%; display: grid; place-items: center; background: #f6ead0; box-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
+:where(.game-seven_wonders) .wc-res .ic { --s: 23px; }
+:where(.game-seven_wonders) .wc-stages { position: absolute; left: 7px; right: 7px; bottom: 0; height: calc(var(--plate) + var(--tuck) + 6px); display: flex; gap: 6px; }
+:where(.game-seven_wonders) .ws { position: relative; flex: 1 1 0; min-width: 0; outline: 0; }
+:where(.game-seven_wonders) .ws-plate {
   position: absolute; z-index: 2; inset: 0 0 auto; height: var(--plate); padding: 3px 4px; border-radius: 5px; overflow: hidden;
   display: flex; flex-direction: column; align-items: center; justify-content: space-between;
   background: rgba(252, 244, 226, .9); box-shadow: inset 0 0 0 1px rgba(60, 30, 10, .4);
 }
-.ws-cost { display: flex; align-items: center; justify-content: center; height: 18px; font-size: 13px; }
-.ws-cost :is(.res, .coin, .ic) { --s: 17px; }
-.ws-rew { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 3px; }
-.ws-rew .laurel { --s: 29px; }
-.ws-rew .coin { --s: 22px; }
-.ws-rew .ic { --s: 21px; }
-.ws-words { font: 600 13px/1 var(--sans); text-align: center; text-wrap: balance; }
-.n4 .ws-plate { padding: 3px 1px; }
-.n4 .ws-cost .res + .res { margin-left: -3px; }
-.ws.built .ws-plate { background: linear-gradient(180deg, #ffe7ab, #e3bd69); box-shadow: inset 0 0 0 1px #8a5c12; }
-.ws.built .ws-cost { color: #2f7a3b; }
-.ws.next .ws-plate { box-shadow: inset 0 0 0 2px #0e5a45, 0 0 8px rgba(255, 215, 120, .9); }
-.ws:focus-visible .ws-plate { outline: 2px solid #2a6fb2; }
+:where(.game-seven_wonders) .ws-cost { display: flex; align-items: center; justify-content: center; height: 18px; font-size: 13px; }
+:where(.game-seven_wonders) .ws-cost :is(.res, .coin, .ic) { --s: 17px; }
+:where(.game-seven_wonders) .ws-rew { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 3px; }
+:where(.game-seven_wonders) .ws-rew .laurel { --s: 29px; }
+:where(.game-seven_wonders) .ws-rew .coin { --s: 22px; }
+:where(.game-seven_wonders) .ws-rew .ic { --s: 21px; }
+:where(.game-seven_wonders) .ws-words { font: 600 13px/1 var(--sans); text-align: center; text-wrap: balance; }
+:where(.game-seven_wonders) .n4 .ws-plate { padding: 3px 1px; }
+:where(.game-seven_wonders) .n4 .ws-cost .res + .res { margin-left: -3px; }
+:where(.game-seven_wonders) .ws.built .ws-plate { background: linear-gradient(180deg, #ffe7ab, #e3bd69); box-shadow: inset 0 0 0 1px #8a5c12; }
+:where(.game-seven_wonders) .ws.built .ws-cost { color: #2f7a3b; }
+:where(.game-seven_wonders) .ws.next .ws-plate { box-shadow: inset 0 0 0 2px #0e5a45, 0 0 8px rgba(255, 215, 120, .9); }
+:where(.game-seven_wonders) .ws:focus-visible .ws-plate { outline: 2px solid #2a6fb2; }
 /* the tucked card: most of it is under the board, its foot sticks out */
-.ws .back.tucked {
+:where(.game-seven_wonders) .ws .back.tucked {
   position: absolute; z-index: 0; left: 50%; bottom: 0; width: min(74px, 82%); height: 66px; margin-left: max(-37px, -41%); border-radius: 5px;
   display: flex; align-items: flex-end; justify-content: center; padding-bottom: 2px; font: 13px/1 var(--serif); color: #fff3d6;
   background: linear-gradient(180deg, var(--bk2) 60%, var(--bk)); box-shadow: inset 0 0 0 2px rgba(255, 230, 180, .5), 0 2px 4px rgba(30, 15, 5, .55);
 }
 
 /* ---------------------------------------------------------------- opponents' hands */
-.hstrip { display: flex; align-items: center; gap: 4px; }
-.hstrip.closed { gap: 0; }
-.hstrip .backs { display: inline-flex; }
-.hstrip .back.tiny { width: 17px; height: 24px; margin-right: -10px; font-size: 0; border-radius: 3px; }
-.hstrip.closed b { margin-left: 15px; font: 700 19px/1 var(--sans); color: var(--text); }
-.sw-seat > .hstrip { flex: 0 0 28px; padding: 0 2px; }
-.tab {
+:where(.game-seven_wonders) .hstrip { display: flex; align-items: center; gap: 4px; }
+:where(.game-seven_wonders) .hstrip.closed { gap: 0; }
+:where(.game-seven_wonders) .hstrip .backs { display: inline-flex; }
+:where(.game-seven_wonders) .hstrip .back.tiny { width: 17px; height: 24px; margin-right: -10px; font-size: 0; border-radius: 3px; }
+:where(.game-seven_wonders) .hstrip.closed b { margin-left: 15px; font: 700 19px/1 var(--sans); color: var(--text); }
+:where(.game-seven_wonders) .sw-seat > .hstrip { flex: 0 0 28px; padding: 0 2px; }
+:where(.game-seven_wonders) .tab {
   flex: 1 1 0; min-width: 0; max-width: 110px; height: 28px; border-radius: 4px; position: relative;
   background: linear-gradient(180deg, #f7e9c8, var(--parch-2)); box-shadow: inset 0 -5px 0 var(--k), 0 1px 3px rgba(0, 0, 0, .5);
   padding: 3px 4px 0; overflow: hidden;
 }
-.tab-name { display: block; font: 600 13px/1.2 var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tab-tag { position: absolute; right: 0; top: 0; bottom: 5px; padding: 3px 5px 0; font: 700 12px/1.3 var(--sans); color: #2a1806; background: var(--brass-2); }
-.tab.chosen { box-shadow: inset 0 -5px 0 var(--k), 0 0 0 2px var(--mark, var(--brass-2)); }
+:where(.game-seven_wonders) .tab-name { display: block; font: 600 13px/1.2 var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:where(.game-seven_wonders) .tab-tag { position: absolute; right: 0; top: 0; bottom: 5px; padding: 3px 5px 0; font: 700 12px/1.3 var(--sans); color: #2a1806; background: var(--brass-2); }
+:where(.game-seven_wonders) .tab.chosen { box-shadow: inset 0 -5px 0 var(--k), 0 0 0 2px var(--mark, var(--brass-2)); }
 
 /* ---------------------------------------------------------------- wonder board (the rules page; the table has .wcard) */
-.wboard {
+:where(.game-seven_wonders) .wboard {
   --sky1: #9fd3ef; --sky2: #3c86c0;
   position: relative; height: 156px; border-radius: 8px; margin-top: 6px;
   background: linear-gradient(180deg, var(--sky1), var(--sky2));
   box-shadow: inset 0 0 0 3px rgba(40, 22, 8, .85), inset 0 0 0 5px rgba(255, 236, 200, .3), 0 6px 14px rgba(16, 35, 29, .32);
 }
-.wboard.side-night::before {
+:where(.game-seven_wonders) .wboard.side-night::before {
   /* Stars sit in the band between the name/stats row and the stage slots, so they never read as punctuation. */
   content: ""; position: absolute; inset: 5px; border-radius: 4px; pointer-events: none;
   background:
@@ -403,260 +409,260 @@
     radial-gradient(1px 1px at 76% 45%, #fff 99%, transparent), radial-gradient(1.5px 1.5px at 93% 39%, #fff 99%, transparent);
   opacity: .45;
 }
-.w-gizah.side-day { --sky1: #f6cf7d; --sky2: #d9893c; }
-.w-gizah.side-night { --sky1: #232552; --sky2: #6b4a6c; }
-.w-babylon.side-day { --sky1: #a9d7c6; --sky2: #4a9479; }
-.w-babylon.side-night { --sky1: #142f3e; --sky2: #3b6a5b; }
-.w-alexandria.side-day { --sky1: #a8d8f0; --sky2: #3a83bd; }
-.w-alexandria.side-night { --sky1: #0f2242; --sky2: #2d5a86; }
-.w-ephesos.side-day { --sky1: #f5dda6; --sky2: #c7954b; }
-.w-ephesos.side-night { --sky1: #261f3d; --sky2: #6b5838; }
-.w-halikarnassos.side-day { --sky1: #ecbfd0; --sky2: #965686; }
-.w-halikarnassos.side-night { --sky1: #24163a; --sky2: #683768; }
-.w-olympia.side-day { --sky1: #dce6ab; --sky2: #849d55; }
-.w-olympia.side-night { --sky1: #19241f; --sky2: #4a5d37; }
-.w-rhodes.side-day { --sky1: #ffc9a8; --sky2: #cc6248; }
-.w-rhodes.side-night { --sky1: #251b36; --sky2: #7c3a3b; }
-.wb-art, .wb-glow { position: absolute; inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); border-radius: 5px; pointer-events: none; }
+:where(.game-seven_wonders) .w-gizah.side-day { --sky1: #f6cf7d; --sky2: #d9893c; }
+:where(.game-seven_wonders) .w-gizah.side-night { --sky1: #232552; --sky2: #6b4a6c; }
+:where(.game-seven_wonders) .w-babylon.side-day { --sky1: #a9d7c6; --sky2: #4a9479; }
+:where(.game-seven_wonders) .w-babylon.side-night { --sky1: #142f3e; --sky2: #3b6a5b; }
+:where(.game-seven_wonders) .w-alexandria.side-day { --sky1: #a8d8f0; --sky2: #3a83bd; }
+:where(.game-seven_wonders) .w-alexandria.side-night { --sky1: #0f2242; --sky2: #2d5a86; }
+:where(.game-seven_wonders) .w-ephesos.side-day { --sky1: #f5dda6; --sky2: #c7954b; }
+:where(.game-seven_wonders) .w-ephesos.side-night { --sky1: #261f3d; --sky2: #6b5838; }
+:where(.game-seven_wonders) .w-halikarnassos.side-day { --sky1: #ecbfd0; --sky2: #965686; }
+:where(.game-seven_wonders) .w-halikarnassos.side-night { --sky1: #24163a; --sky2: #683768; }
+:where(.game-seven_wonders) .w-olympia.side-day { --sky1: #dce6ab; --sky2: #849d55; }
+:where(.game-seven_wonders) .w-olympia.side-night { --sky1: #19241f; --sky2: #4a5d37; }
+:where(.game-seven_wonders) .w-rhodes.side-day { --sky1: #ffc9a8; --sky2: #cc6248; }
+:where(.game-seven_wonders) .w-rhodes.side-night { --sky1: #251b36; --sky2: #7c3a3b; }
+:where(.game-seven_wonders) .wb-art, :where(.game-seven_wonders) .wb-glow { position: absolute; inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); border-radius: 5px; pointer-events: none; }
 /* Scene tones per wonder: L lit stone, S shade, D dark, G ground, F far hills, A foliage, B accent, W water. */
-.wboard, .wcard { --L: #f3e8cc; --S: #c2ad84; --D: #4a3a24; --G: #c9a26a; --F: #b9b37a; --A: #5f7f3a; --B: #c9962e; --W: #3f86b0; }
-.w-gizah { --L: #f2d293; --S: #b47f42; --D: #6b4520; --G: #d9a65a; --F: #e9bd74; --A: #4f7a33; --B: #c9962e; }
-.w-babylon { --L: #d9996a; --S: #9c5d3c; --D: #5a2f1c; --G: #c9a26a; --F: #a3b98c; --A: #4f9a3a; --B: #2f6a2c; --W: #3f86b0; }
-.w-alexandria { --L: #f7f2e2; --S: #b4ad9c; --D: #4a4a52; --G: #d8c79c; --F: #8fb3a7; --W: #2f73a3; }
-.w-ephesos { --L: #f8f1e2; --S: #c4b496; --D: #5c4a36; --G: #d6b47a; --F: #c9b98e; --A: #3f6439; }
-.w-halikarnassos { --L: #f3e3df; --S: #b9969f; --D: #5a3a4a; --G: #cfae8e; --F: #b89cae; --A: #45623d; --B: #a8743a; --W: #4a7fa8; }
-.w-olympia { --L: #f4e9cd; --S: #c0aa80; --D: #4a3a24; --G: #b5b276; --F: #9db16e; --A: #6f8a40; --B: #e3b03c; }
-.w-rhodes { --L: #dc9d55; --S: #8f5426; --D: #4a2a18; --G: #a98a6a; --F: #c79a86; --B: #f0c050; --W: #2e6a92; }
-.wb-art .L { fill: var(--L); } .wb-art .S { fill: var(--S); } .wb-art .D { fill: var(--D); }
-.wb-art .G { fill: var(--G); } .wb-art .F { fill: var(--F); opacity: .75; } .wb-art .A { fill: var(--A); }
-.wb-art .B { fill: var(--B); } .wb-art .W { fill: var(--W); }
-.wb-art .Ln { fill: none; stroke: var(--D); stroke-width: .6; opacity: .35; }
-.wb-art .Wl { fill: none; stroke: rgba(255, 255, 255, .45); stroke-width: .8; stroke-linecap: round; }
-.wb-art .Lb { fill: none; stroke: var(--B); stroke-width: 1; stroke-linecap: round; }
-.wb-glow .orb { fill: #fff3c4; filter: drop-shadow(0 0 4px rgba(255, 236, 170, .9)); }
-.wb-glow .fire { fill: #ffe08a; }
-.wb-glow .fire-glow { fill: #ffb43a; opacity: .45; }
-.side-night .wb-art { filter: brightness(.52) saturate(.7); }
-.side-night .wb-glow .orb { fill: #eef0f6; filter: drop-shadow(0 0 5px rgba(220, 230, 255, .8)); }
-.side-night .wb-glow .fire-glow { opacity: .7; }
-.wb-head { position: absolute; left: 10px; right: 8px; top: 7px; display: flex; align-items: center; gap: 7px; white-space: nowrap; min-width: 0; }
-.wb-head > * { flex: none; }
-.wb-name { font: 21px/1 var(--serif); letter-spacing: .05em; color: #fff8e8; text-shadow: 0 1px 0 rgba(0, 0, 0, .55), 0 0 8px rgba(0, 0, 0, .35); }
-.wb-side, .wb-res {
+:where(.game-seven_wonders) .wboard, :where(.game-seven_wonders) .wcard { --L: #f3e8cc; --S: #c2ad84; --D: #4a3a24; --G: #c9a26a; --F: #b9b37a; --A: #5f7f3a; --B: #c9962e; --W: #3f86b0; }
+:where(.game-seven_wonders) .w-gizah { --L: #f2d293; --S: #b47f42; --D: #6b4520; --G: #d9a65a; --F: #e9bd74; --A: #4f7a33; --B: #c9962e; }
+:where(.game-seven_wonders) .w-babylon { --L: #d9996a; --S: #9c5d3c; --D: #5a2f1c; --G: #c9a26a; --F: #a3b98c; --A: #4f9a3a; --B: #2f6a2c; --W: #3f86b0; }
+:where(.game-seven_wonders) .w-alexandria { --L: #f7f2e2; --S: #b4ad9c; --D: #4a4a52; --G: #d8c79c; --F: #8fb3a7; --W: #2f73a3; }
+:where(.game-seven_wonders) .w-ephesos { --L: #f8f1e2; --S: #c4b496; --D: #5c4a36; --G: #d6b47a; --F: #c9b98e; --A: #3f6439; }
+:where(.game-seven_wonders) .w-halikarnassos { --L: #f3e3df; --S: #b9969f; --D: #5a3a4a; --G: #cfae8e; --F: #b89cae; --A: #45623d; --B: #a8743a; --W: #4a7fa8; }
+:where(.game-seven_wonders) .w-olympia { --L: #f4e9cd; --S: #c0aa80; --D: #4a3a24; --G: #b5b276; --F: #9db16e; --A: #6f8a40; --B: #e3b03c; }
+:where(.game-seven_wonders) .w-rhodes { --L: #dc9d55; --S: #8f5426; --D: #4a2a18; --G: #a98a6a; --F: #c79a86; --B: #f0c050; --W: #2e6a92; }
+:where(.game-seven_wonders) .wb-art .L { fill: var(--L); } :where(.game-seven_wonders) .wb-art .S { fill: var(--S); } :where(.game-seven_wonders) .wb-art .D { fill: var(--D); }
+:where(.game-seven_wonders) .wb-art .G { fill: var(--G); } :where(.game-seven_wonders) .wb-art .F { fill: var(--F); opacity: .75; } :where(.game-seven_wonders) .wb-art .A { fill: var(--A); }
+:where(.game-seven_wonders) .wb-art .B { fill: var(--B); } :where(.game-seven_wonders) .wb-art .W { fill: var(--W); }
+:where(.game-seven_wonders) .wb-art .Ln { fill: none; stroke: var(--D); stroke-width: .6; opacity: .35; }
+:where(.game-seven_wonders) .wb-art .Wl { fill: none; stroke: rgba(255, 255, 255, .45); stroke-width: .8; stroke-linecap: round; }
+:where(.game-seven_wonders) .wb-art .Lb { fill: none; stroke: var(--B); stroke-width: 1; stroke-linecap: round; }
+:where(.game-seven_wonders) .wb-glow .orb { fill: #fff3c4; filter: drop-shadow(0 0 4px rgba(255, 236, 170, .9)); }
+:where(.game-seven_wonders) .wb-glow .fire { fill: #ffe08a; }
+:where(.game-seven_wonders) .wb-glow .fire-glow { fill: #ffb43a; opacity: .45; }
+:where(.game-seven_wonders) .side-night .wb-art { filter: brightness(.52) saturate(.7); }
+:where(.game-seven_wonders) .side-night .wb-glow .orb { fill: #eef0f6; filter: drop-shadow(0 0 5px rgba(220, 230, 255, .8)); }
+:where(.game-seven_wonders) .side-night .wb-glow .fire-glow { opacity: .7; }
+:where(.game-seven_wonders) .wb-head { position: absolute; left: 10px; right: 8px; top: 7px; display: flex; align-items: center; gap: 7px; white-space: nowrap; min-width: 0; }
+:where(.game-seven_wonders) .wb-head > * { flex: none; }
+:where(.game-seven_wonders) .wb-name { font: 21px/1 var(--serif); letter-spacing: .05em; color: #fff8e8; text-shadow: 0 1px 0 rgba(0, 0, 0, .55), 0 0 8px rgba(0, 0, 0, .35); }
+:where(.game-seven_wonders) .wb-side, :where(.game-seven_wonders) .wb-res {
   display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px 0 4px; border-radius: 10px;
   font: 600 12px/1 var(--sans); box-shadow: 0 1px 2px rgba(0, 0, 0, .45);
 }
-.wb-side { background: rgba(20, 12, 6, .55); color: #fff3d6; }
-.wb-side .ic { --s: 15px; }
-.wb-res { background: #f6ead0; color: #2a1806; padding-left: 2px; }
-.wb-res .ic { --s: 17px; }
-.mtok {
+:where(.game-seven_wonders) .wb-side { background: rgba(20, 12, 6, .55); color: #fff3d6; }
+:where(.game-seven_wonders) .wb-side .ic { --s: 15px; }
+:where(.game-seven_wonders) .wb-res { background: #f6ead0; color: #2a1806; padding-left: 2px; }
+:where(.game-seven_wonders) .wb-res .ic { --s: 17px; }
+:where(.game-seven_wonders) .mtok {
   font: 700 11px/16px var(--sans); min-width: 22px; height: 16px; padding: 0 3px; border-radius: 4px; text-align: center;
   box-shadow: 0 1px 2px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(255, 255, 255, .3);
 }
-.mtok.win { background: linear-gradient(#d24a3a, #8f2219); color: #fff1dd; }
-.mtok.loss { background: linear-gradient(#55525a, #2b2930); color: #d9d4dd; }
+:where(.game-seven_wonders) .mtok.win { background: linear-gradient(#d24a3a, #8f2219); color: #fff1dd; }
+:where(.game-seven_wonders) .mtok.loss { background: linear-gradient(#55525a, #2b2930); color: #d9d4dd; }
 
-.wb-stages { position: absolute; left: 7px; right: 7px; bottom: 6px; height: 50px; display: flex; gap: 6px; }
-.stage { position: relative; height: 100%; flex: 1 1 0; min-width: 0; border-radius: 5px; }
-.stage-plate {
+:where(.game-seven_wonders) .wb-stages { position: absolute; left: 7px; right: 7px; bottom: 6px; height: 50px; display: flex; gap: 6px; }
+:where(.game-seven_wonders) .stage { position: relative; height: 100%; flex: 1 1 0; min-width: 0; border-radius: 5px; }
+:where(.game-seven_wonders) .stage-plate {
   position: relative; z-index: 1; height: 100%; padding: 3px 5px 3px 3px; border-radius: 5px; font-size: 9px;
   display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 5px; row-gap: 2px;
   background: rgba(250, 240, 218, .80); border: 1px dashed rgba(60, 30, 10, .55); color: #2a1806;
 }
-.stage-n { grid-row: 1 / 3; align-self: stretch; display: grid; place-items: center; width: 16px; border-radius: 3px;
+:where(.game-seven_wonders) .stage-n { grid-row: 1 / 3; align-self: stretch; display: grid; place-items: center; width: 16px; border-radius: 3px;
   font: 13px/1 var(--serif); color: #6a4a26; background: rgba(60, 30, 10, .08); }
-.stage-cost { display: flex; gap: 1px; align-items: center; min-width: 0; overflow: hidden; height: 1.6em; }
-.stage-cost .res, .stage-cost .coin { --s: 1.45em; }
-.stage-cost small { font: 600 10px var(--sans); color: #6a4a26; }
-.stage-rew { display: flex; align-items: center; gap: 4px; min-width: 0; padding-top: 2px; border-top: 1px solid rgba(60, 30, 10, .18); }
-.stage-eff { display: flex; align-items: center; gap: 1px; flex: none; }
-.stage-eff .eg { flex-wrap: nowrap; gap: .05em; }
-.stage-eff .ic.big, .stage-eff .res.big, .stage-eff .res.big2, .stage-eff .ic.mid, .stage-eff .res.mid { --s: 1.75em; }
-.stage-eff .res.small { --s: 1.4em; }
-.stage-eff .laurel.big, .stage-eff .laurel.mid { --s: 2.15em; }
-.stage-eff .coin.big { --s: 1.8em; }
-.stage-eff .eg.prod.untradable { padding: 0 .15em; }
-.stage-label { font: 600 11px/1.1 var(--sans); color: #3a2410; min-width: 0;
+:where(.game-seven_wonders) .stage-cost { display: flex; gap: 1px; align-items: center; min-width: 0; overflow: hidden; height: 1.6em; }
+:where(.game-seven_wonders) .stage-cost .res, :where(.game-seven_wonders) .stage-cost .coin { --s: 1.45em; }
+:where(.game-seven_wonders) .stage-cost small { font: 600 10px var(--sans); color: #6a4a26; }
+:where(.game-seven_wonders) .stage-rew { display: flex; align-items: center; gap: 4px; min-width: 0; padding-top: 2px; border-top: 1px solid rgba(60, 30, 10, .18); }
+:where(.game-seven_wonders) .stage-eff { display: flex; align-items: center; gap: 1px; flex: none; }
+:where(.game-seven_wonders) .stage-eff .eg { flex-wrap: nowrap; gap: .05em; }
+:where(.game-seven_wonders) .stage-eff .ic.big, :where(.game-seven_wonders) .stage-eff .res.big, :where(.game-seven_wonders) .stage-eff .res.big2, :where(.game-seven_wonders) .stage-eff .ic.mid, :where(.game-seven_wonders) .stage-eff .res.mid { --s: 1.75em; }
+:where(.game-seven_wonders) .stage-eff .res.small { --s: 1.4em; }
+:where(.game-seven_wonders) .stage-eff .laurel.big, :where(.game-seven_wonders) .stage-eff .laurel.mid { --s: 2.15em; }
+:where(.game-seven_wonders) .stage-eff .coin.big { --s: 1.8em; }
+:where(.game-seven_wonders) .stage-eff .eg.prod.untradable { padding: 0 .15em; }
+:where(.game-seven_wonders) .stage-label { font: 600 11px/1.1 var(--sans); color: #3a2410; min-width: 0;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.stage.wide-eff .stage-eff { display: none; }
-.stage-done { position: absolute; right: -5px; top: -6px; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center;
+:where(.game-seven_wonders) .stage.wide-eff .stage-eff { display: none; }
+:where(.game-seven_wonders) .stage-done { position: absolute; right: -5px; top: -6px; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center;
   background: #2f7a3b; color: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
-.stage-done .ic { --s: 12px; }
-.stage.built .stage-plate { background: linear-gradient(180deg, #ffe9b0, #dfb760); border: 1px solid rgba(90, 55, 10, .8); }
-.stage.built .stage-n { background: #8a5c12; color: #fff3d6; }
-.stage.built .stage-cost { opacity: .4; }
-.stage.next .stage-plate { border-style: solid; box-shadow: 0 0 0 2px var(--mark, var(--brass-2)), 0 0 10px rgba(255, 205, 110, .7); }
-.stage:focus-visible { outline: 2px solid #2a6fb2; outline-offset: 2px; }
+:where(.game-seven_wonders) .stage-done .ic { --s: 12px; }
+:where(.game-seven_wonders) .stage.built .stage-plate { background: linear-gradient(180deg, #ffe9b0, #dfb760); border: 1px solid rgba(90, 55, 10, .8); }
+:where(.game-seven_wonders) .stage.built .stage-n { background: #8a5c12; color: #fff3d6; }
+:where(.game-seven_wonders) .stage.built .stage-cost { opacity: .4; }
+:where(.game-seven_wonders) .stage.next .stage-plate { border-style: solid; box-shadow: 0 0 0 2px var(--mark, var(--brass-2)), 0 0 10px rgba(255, 205, 110, .7); }
+:where(.game-seven_wonders) .stage:focus-visible { outline: 2px solid #2a6fb2; outline-offset: 2px; }
 /* four-stage boards: tighter */
-.wboard.n4 .stage-label { font-size: 10px; }
-.wboard.n4 .stage-cost .res, .wboard.n4 .stage-cost .coin { --s: 1.2em; }
+:where(.game-seven_wonders) .wboard.n4 .stage-label { font-size: 10px; }
+:where(.game-seven_wonders) .wboard.n4 .stage-cost .res, :where(.game-seven_wonders) .wboard.n4 .stage-cost .coin { --s: 1.2em; }
 
 
 /* what a seat did last, in one line */
-.badge-step { display: flex; align-items: center; gap: 4px 12px; min-width: 0; font-size: 16px; line-height: 1.3; color: var(--soft); white-space: nowrap; }
-.badge-step > div { display: inline-flex; align-items: center; gap: 5px; }
-.badge-step .nm { font: 600 15px/20px var(--sans); padding: 0 7px; border-radius: 4px; background: var(--k); color: var(--kt); }
-.badge-step .pay { display: inline-flex; align-items: center; gap: 2px; }
-.badge-step .pay .coin { --s: 19px; }
-.badge-step .ic.dir { color: var(--soft); filter: none; --s: 13px; }
-.badge-step .gain.up { color: var(--up); }
-.badge-step .gain.down { color: var(--down); }
+:where(.game-seven_wonders) .badge-step { display: flex; align-items: center; gap: 4px 12px; min-width: 0; font-size: 16px; line-height: 1.3; color: var(--soft); white-space: nowrap; }
+:where(.game-seven_wonders) .badge-step > div { display: inline-flex; align-items: center; gap: 5px; }
+:where(.game-seven_wonders) .badge-step .nm { font: 600 15px/20px var(--sans); padding: 0 7px; border-radius: 4px; background: var(--k); color: var(--kt); }
+:where(.game-seven_wonders) .badge-step .pay { display: inline-flex; align-items: center; gap: 2px; }
+:where(.game-seven_wonders) .badge-step .pay .coin { --s: 19px; }
+:where(.game-seven_wonders) .badge-step .ic.dir { color: var(--soft); filter: none; --s: 13px; }
+:where(.game-seven_wonders) .badge-step .gain.up { color: var(--up); }
+:where(.game-seven_wonders) .badge-step .gain.down { color: var(--down); }
 
-.tray {
+:where(.game-seven_wonders) .tray {
   display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-radius: 6px; max-width: 100%;
   background: rgba(16, 35, 29, .1); box-shadow: inset 0 0 0 1px rgba(16, 60, 46, .3);
 }
-.tray-h { color: var(--text); font-size: 13px; }
-.tray .card.sz-mini { --cw: 74px; }
-.tray-cards { display: flex; gap: 4px; flex-wrap: wrap; }
-.tray.wide { width: 100%; }
+:where(.game-seven_wonders) .tray-h { color: var(--text); font-size: 13px; }
+:where(.game-seven_wonders) .tray .card.sz-mini { --cw: 74px; }
+:where(.game-seven_wonders) .tray-cards { display: flex; gap: 4px; flex-wrap: wrap; }
+:where(.game-seven_wonders) .tray.wide { width: 100%; }
 
-.paychips { display: flex; gap: 6px; flex-wrap: wrap; }
-.paychip {
+:where(.game-seven_wonders) .paychips { display: flex; gap: 6px; flex-wrap: wrap; }
+:where(.game-seven_wonders) .paychip {
   display: inline-flex; align-items: center; gap: 2px; padding: 2px 7px; border-radius: 12px; cursor: default;
   background: rgba(16, 35, 29, .12); border: 1px solid rgba(16, 60, 46, .35); color: var(--text); font: 600 12px var(--sans);
 }
-.paychip:disabled { opacity: 1; }
-.paychip .coin { --s: 18px; }
-.paychip .coin b { font-size: 11px; }
-.paychip .sep { width: 1px; height: 14px; background: rgba(16, 60, 46, .4); margin: 0 3px; }
-.paychip.chosen { background: var(--brass); border-color: var(--mark, var(--brass-2)); color: #2a1806; }
-.paychip.chosen .ic.dir { color: #2a1806; filter: none; }
-.paychip small { margin-left: 3px; }
+:where(.game-seven_wonders) .paychip:disabled { opacity: 1; }
+:where(.game-seven_wonders) .paychip .coin { --s: 18px; }
+:where(.game-seven_wonders) .paychip .coin b { font-size: 11px; }
+:where(.game-seven_wonders) .paychip .sep { width: 1px; height: 14px; background: rgba(16, 60, 46, .4); margin: 0 3px; }
+:where(.game-seven_wonders) .paychip.chosen { background: var(--brass); border-color: var(--mark, var(--brass-2)); color: #2a1806; }
+:where(.game-seven_wonders) .paychip.chosen .ic.dir { color: #2a1806; filter: none; }
+:where(.game-seven_wonders) .paychip small { margin-left: 3px; }
 
 /* ---------------------------------------------------------------- discard pile */
-.pop {
+:where(.game-seven_wonders) .pop {
   position: absolute; z-index: 40; left: 50%; top: 150px; transform: translateX(-50%); width: 800px;
   background: #fff; border-radius: 10px; box-shadow: 0 16px 40px rgba(16, 35, 29, .32), inset 0 0 0 1px rgba(16, 60, 46, .35);
   padding: 8px 12px 12px;
 }
-.pop header { display: flex; justify-content: space-between; align-items: center; color: var(--text); font-size: 14px; margin-bottom: 8px; }
-.pop-x { background: none; border: 1px solid rgba(16, 60, 46, .4); color: var(--text); border-radius: 6px; width: 26px; height: 24px; cursor: pointer; }
-.pop-cards { display: flex; flex-wrap: wrap; gap: 8px; max-height: 470px; overflow: auto; padding: 2px; }
+:where(.game-seven_wonders) .pop header { display: flex; justify-content: space-between; align-items: center; color: var(--text); font-size: 14px; margin-bottom: 8px; }
+:where(.game-seven_wonders) .pop-x { background: none; border: 1px solid rgba(16, 60, 46, .4); color: var(--text); border-radius: 6px; width: 26px; height: 24px; cursor: pointer; }
+:where(.game-seven_wonders) .pop-cards { display: flex; flex-wrap: wrap; gap: 8px; max-height: 470px; overflow: auto; padding: 2px; }
 
 /* ---------------------------------------------------------------- your hand */
-.sw-hand { position: relative; min-width: 0; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; column-gap: 10px; }
-.sw-cap { grid-column: 1 / -1; height: 22px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; color: var(--soft); }
-.hand { grid-column: 1; min-width: 0; display: flex; justify-content: safe center; align-items: flex-start; gap: 8px; padding-top: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
-.hc { flex: none; display: flex; flex-direction: column; gap: 4px; }
-.hand .card { --cw: inherit; }
-.hand .card:not(.selected, .chosen) { box-shadow: inset 0 0 0 .12em rgba(0, 0, 0, .5), 0 0 0 2px #f3e4c4, 0 4px 9px rgba(30, 14, 4, .6); }
-.hand .card.is-interactive { cursor: pointer; transition: box-shadow .12s, filter .12s; }
-.hand .card.is-interactive:hover { box-shadow: inset 0 0 0 .12em rgba(0, 0, 0, .5), 0 0 0 3px rgba(14, 90, 69, .4); }
-.hand .card.selected, .hand .card.selected:hover { box-shadow: inset 0 0 0 .12em rgba(0, 0, 0, .5), 0 0 0 4px var(--mark, var(--brass-2)); }
-.hand .card.chosen { box-shadow: inset 0 0 0 .12em rgba(0, 0, 0, .5), 0 0 0 4px var(--mark, var(--brass-2)); }
-.hand .card.dim:hover { filter: none; }
-.hand-empty { color: var(--soft); font-size: 16px; margin: auto; }
-.hs {
+:where(.game-seven_wonders) .sw-hand { position: relative; min-width: 0; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; column-gap: 10px; }
+:where(.game-seven_wonders) .sw-cap { grid-column: 1 / -1; height: 22px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; color: var(--soft); }
+:where(.game-seven_wonders) .hand { grid-column: 1; min-width: 0; display: flex; justify-content: safe center; align-items: flex-start; gap: 8px; padding-top: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+:where(.game-seven_wonders) .hc { flex: none; display: flex; flex-direction: column; gap: 4px; }
+:where(.game-seven_wonders) .hand .card { --cw: inherit; }
+:where(.game-seven_wonders) .hand .card:not(.selected, .chosen) { box-shadow: inset 0 0 0 .12em rgba(0, 0, 0, .5), 0 0 0 2px #f3e4c4, 0 4px 9px rgba(30, 14, 4, .6); }
+:where(.game-seven_wonders) .hand .card.is-interactive { cursor: pointer; transition: box-shadow .12s, filter .12s; }
+:where(.game-seven_wonders) .hand .card.is-interactive:hover { box-shadow: inset 0 0 0 .12em rgba(0, 0, 0, .5), 0 0 0 3px rgba(14, 90, 69, .4); }
+:where(.game-seven_wonders) .hand .card.selected, :where(.game-seven_wonders) .hand .card.selected:hover { box-shadow: inset 0 0 0 .12em rgba(0, 0, 0, .5), 0 0 0 4px var(--mark, var(--brass-2)); }
+:where(.game-seven_wonders) .hand .card.chosen { box-shadow: inset 0 0 0 .12em rgba(0, 0, 0, .5), 0 0 0 4px var(--mark, var(--brass-2)); }
+:where(.game-seven_wonders) .hand .card.dim:hover { filter: none; }
+:where(.game-seven_wonders) .hand-empty { color: var(--soft); font-size: 16px; margin: auto; }
+:where(.game-seven_wonders) .hs {
   height: 24px; width: var(--cw); display: flex; align-items: center; justify-content: center; gap: 5px; border-radius: 5px;
   font: 500 15px/1 var(--sans); color: var(--soft); white-space: nowrap; overflow: hidden;
 }
-.hs .coin { --s: 19px; }
-.hs.ok { color: var(--up); }
-.hs.pay { color: var(--mark); }
-.hs.no { color: var(--down); }
-.hs b { font-weight: 700; color: var(--text); }
-.hs.odds { --text: #2a1806; color: #4a3622; background: linear-gradient(90deg, #dcb878 calc(var(--p) * 100%), #f6ecd8 0); }
-.hs.odds.best { box-shadow: inset 0 0 0 2px #1f5f9e; color: var(--text); }
-.hs.chosen { background: var(--brass-2); color: #2a1806; font-weight: 600; }
-.hs.chosen b { color: #2a1806; }
+:where(.game-seven_wonders) .hs .coin { --s: 19px; }
+:where(.game-seven_wonders) .hs.ok { color: var(--up); }
+:where(.game-seven_wonders) .hs.pay { color: var(--mark); }
+:where(.game-seven_wonders) .hs.no { color: var(--down); }
+:where(.game-seven_wonders) .hs b { font-weight: 700; color: var(--text); }
+:where(.game-seven_wonders) .hs.odds { --text: #2a1806; color: #4a3622; background: linear-gradient(90deg, #dcb878 calc(var(--p) * 100%), #f6ecd8 0); }
+:where(.game-seven_wonders) .hs.odds.best { box-shadow: inset 0 0 0 2px #1f5f9e; color: var(--text); }
+:where(.game-seven_wonders) .hs.chosen { background: var(--brass-2); color: #2a1806; font-weight: 600; }
+:where(.game-seven_wonders) .hs.chosen b { color: #2a1806; }
 
-.chooser {
+:where(.game-seven_wonders) .chooser {
   width: 316px; min-height: 0; padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 5px; border-radius: 10px;
   background: #fff; box-shadow: inset 0 0 0 1px var(--edge);
 }
-.chooser.idle { justify-content: center; align-items: center; text-align: center; }
-.ch-h { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; color: var(--text); font-size: 18px; line-height: 1.2; }
-.ch-h b { font: 400 22px/1.15 var(--serif); }
-.ch-h.big { font: 400 26px/1.15 var(--serif); }
-.ch-note { color: var(--soft); font-size: 16px; line-height: 1.35; }
-.ch-keys { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; color: var(--soft); font-size: 15px; }
-@media (hover: none) { .ch-keys, kbd { display: none !important; } }
-.sw-viewport kbd { font: 600 13px/18px var(--sans); display: inline-block; min-width: 18px; padding: 0 4px; text-align: center; border-radius: 4px; box-shadow: inset 0 0 0 1px currentColor; opacity: .75; }
-.ch-text { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; font-size: 15px; line-height: 1.25; color: var(--text); }
-.ch-text p { margin: 0 0 3px; }
-.ch-text .tip-chain { font-size: 15px; color: var(--soft); }
-.ph-x { margin: -6px -6px -6px auto; width: 32px; height: 32px; flex: none; border: 0; border-radius: 6px; background: none; color: var(--soft); font-size: 24px; line-height: 1; cursor: pointer; }
-.ph-x:hover { color: var(--text); background: rgba(16, 35, 29, .1); }
-.acts { flex: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-.act {
+:where(.game-seven_wonders) .chooser.idle { justify-content: center; align-items: center; text-align: center; }
+:where(.game-seven_wonders) .ch-h { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; color: var(--text); font-size: 18px; line-height: 1.2; }
+:where(.game-seven_wonders) .ch-h b { font: 400 22px/1.15 var(--serif); }
+:where(.game-seven_wonders) .ch-h.big { font: 400 26px/1.15 var(--serif); }
+:where(.game-seven_wonders) .ch-note { color: var(--soft); font-size: 16px; line-height: 1.35; }
+:where(.game-seven_wonders) .ch-keys { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; color: var(--soft); font-size: 15px; }
+@media (hover: none) { :where(.game-seven_wonders) .ch-keys, :where(.game-seven_wonders) kbd { display: none !important; } }
+:where(.game-seven_wonders).sw-viewport kbd { font: 600 13px/18px var(--sans); display: inline-block; min-width: 18px; padding: 0 4px; text-align: center; border-radius: 4px; box-shadow: inset 0 0 0 1px currentColor; opacity: .75; }
+:where(.game-seven_wonders) .ch-text { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; font-size: 15px; line-height: 1.25; color: var(--text); }
+:where(.game-seven_wonders) .ch-text p { margin: 0 0 3px; }
+:where(.game-seven_wonders) .ch-text .tip-chain { font-size: 15px; color: var(--soft); }
+:where(.game-seven_wonders) .ph-x { margin: -6px -6px -6px auto; width: 32px; height: 32px; flex: none; border: 0; border-radius: 6px; background: none; color: var(--soft); font-size: 24px; line-height: 1; cursor: pointer; }
+:where(.game-seven_wonders) .ph-x:hover { color: var(--text); background: rgba(16, 35, 29, .1); }
+:where(.game-seven_wonders) .acts { flex: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+:where(.game-seven_wonders) .act {
   grid-column: span 3; min-height: 40px; padding: 2px 6px; border: 0; border-radius: 7px; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   background: rgba(16, 35, 29, .16); color: var(--text); font: 600 16px/1.15 var(--sans);
 }
-.act > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.act-build { grid-column: 1 / -1; font-size: 18px; flex-direction: row; gap: 14px; }
-.act-build:has(+ .act-build_free) { grid-column: span 3; flex-direction: column; gap: 1px; }
-.act-build:not(:disabled), .act-build_free:not(:disabled) { background: var(--mark); color: #fff; }
-.act:not(:disabled):hover { background: rgba(16, 35, 29, .3); }
-.act-build:not(:disabled):hover, .act-build_free:not(:disabled):hover { background: #0a4333; }
-.act:focus-visible, .paychip:focus-visible, .seg:focus-visible, .ph-x:focus-visible { outline: 2px solid #2a6fb2; outline-offset: 2px; }
-.act:disabled { cursor: default; background: rgba(16, 35, 29, .06); color: var(--soft); }
-.act small { display: inline-flex; align-items: center; gap: 3px; font-weight: 500; font-size: 14px; white-space: nowrap; }
-.act small .coin { --s: 17px; }
-.act small .ic.dir { --s: 11px; color: inherit; filter: none; }
-.act small.why { color: var(--down); }
+:where(.game-seven_wonders) .act > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+:where(.game-seven_wonders) .act-build { grid-column: 1 / -1; font-size: 18px; flex-direction: row; gap: 14px; }
+:where(.game-seven_wonders) .act-build:has(+ .act-build_free) { grid-column: span 3; flex-direction: column; gap: 1px; }
+:where(.game-seven_wonders) .act-build:not(:disabled), :where(.game-seven_wonders) .act-build_free:not(:disabled) { background: var(--mark); color: #fff; }
+:where(.game-seven_wonders) .act:not(:disabled):hover { background: rgba(16, 35, 29, .3); }
+:where(.game-seven_wonders) .act-build:not(:disabled):hover, :where(.game-seven_wonders) .act-build_free:not(:disabled):hover { background: #0a4333; }
+:where(.game-seven_wonders) .act:focus-visible, :where(.game-seven_wonders) .paychip:focus-visible, :where(.game-seven_wonders) .seg:focus-visible, :where(.game-seven_wonders) .ph-x:focus-visible { outline: 2px solid #2a6fb2; outline-offset: 2px; }
+:where(.game-seven_wonders) .act:disabled { cursor: default; background: rgba(16, 35, 29, .06); color: var(--soft); }
+:where(.game-seven_wonders) .act small { display: inline-flex; align-items: center; gap: 3px; font-weight: 500; font-size: 14px; white-space: nowrap; }
+:where(.game-seven_wonders) .act small .coin { --s: 17px; }
+:where(.game-seven_wonders) .act small .ic.dir { --s: 11px; color: inherit; filter: none; }
+:where(.game-seven_wonders) .act small.why { color: var(--down); }
 
 /* the final score, where the hand was */
-.sw-score { min-width: 0; display: grid; align-content: center; padding: 6px 14px; border-radius: 10px; background: #fff; box-shadow: inset 0 0 0 1px var(--edge); overflow: auto; }
-.sw-score table { width: 100%; border-collapse: collapse; font-size: 19px; font-variant-numeric: tabular-nums; }
-.sw-score thead th { padding: 4px 6px 8px; font-weight: 500; font-size: 15px; line-height: 1.15; color: var(--soft); vertical-align: bottom; }
-.sw-score :is(td, tbody th) { padding: 10px 6px; border-top: 1px solid var(--edge); text-align: center; }
-.sw-score tbody th { text-align: left; font-weight: 600; white-space: nowrap; }
-.sw-score .total { font-weight: 700; color: var(--text); }
-.sw-score td.total { font-size: 25px; }
-.sw-score .won :is(th, td) { background: rgba(237, 192, 90, .32); }
-.sw-score .won td.total { color: var(--mark); }
+:where(.game-seven_wonders) .sw-score { min-width: 0; display: grid; align-content: center; padding: 6px 14px; border-radius: 10px; background: #fff; box-shadow: inset 0 0 0 1px var(--edge); overflow: auto; }
+:where(.game-seven_wonders) .sw-score table { width: 100%; border-collapse: collapse; font-size: 19px; font-variant-numeric: tabular-nums; }
+:where(.game-seven_wonders) .sw-score thead th { padding: 4px 6px 8px; font-weight: 500; font-size: 15px; line-height: 1.15; color: var(--soft); vertical-align: bottom; }
+:where(.game-seven_wonders) .sw-score :is(td, tbody th) { padding: 10px 6px; border-top: 1px solid var(--edge); text-align: center; }
+:where(.game-seven_wonders) .sw-score tbody th { text-align: left; font-weight: 600; white-space: nowrap; }
+:where(.game-seven_wonders) .sw-score .total { font-weight: 700; color: var(--text); }
+:where(.game-seven_wonders) .sw-score td.total { font-size: 25px; }
+:where(.game-seven_wonders) .sw-score .won :is(th, td) { background: rgba(237, 192, 90, .32); }
+:where(.game-seven_wonders) .sw-score .won td.total { color: var(--mark); }
 
 /* ---------------------------------------------------------------- motion
    Ghosts fly in .sw-fly (desktop, inside the zoomed stage) or .sw-phfly
    (phone, over the whole viewport); see the motion section of the .js. */
-.sw-phfly { display: none; }
-.sw-viewport.phone .sw-phfly { display: block; position: absolute; inset: 0; pointer-events: none; z-index: 60; overflow: hidden; }
-.sw-phfly .ghost { position: absolute; will-change: transform; filter: drop-shadow(0 8px 10px rgba(16, 35, 29, .32)); }
-.sw-phfly .ghost > .card, .sw-phfly .ghost > .back { width: 100% !important; height: 100% !important; }
-.ghost > .chip { width: 100%; height: 100%; }
-.ghost.coinfly { z-index: 3; }
-.ghost.coinfly .coin { --s: 100%; width: 100%; height: 100%; }
-.ghost.coinfly .coin b { font-size: 15px; }
-.sw-phfly .ghost.coinfly .coin b { font-size: 13px; }
-.ghost .stack { position: relative; width: 100%; height: 100%; }
-.ghost .stack .back { position: absolute; inset: 0; width: 100%; height: 100%; font-size: 0; }
-.ghost .stack .back:nth-child(2) { transform: translate(-3px, -3px) rotate(-3deg); }
-.ghost .stack .back:nth-child(3) { transform: translate(-6px, -6px) rotate(-6deg); }
-.ghost .stack b {
+:where(.game-seven_wonders) .sw-phfly { display: none; }
+:where(.game-seven_wonders).sw-viewport.phone .sw-phfly { display: block; position: absolute; inset: 0; pointer-events: none; z-index: 60; overflow: hidden; }
+:where(.game-seven_wonders) .sw-phfly .ghost { position: absolute; will-change: transform; filter: drop-shadow(0 8px 10px rgba(16, 35, 29, .32)); }
+:where(.game-seven_wonders) .sw-phfly .ghost > .card, :where(.game-seven_wonders) .sw-phfly .ghost > .back { width: 100% !important; height: 100% !important; }
+:where(.game-seven_wonders) .ghost > .chip { width: 100%; height: 100%; }
+:where(.game-seven_wonders) .ghost.coinfly { z-index: 3; }
+:where(.game-seven_wonders) .ghost.coinfly .coin { --s: 100%; width: 100%; height: 100%; }
+:where(.game-seven_wonders) .ghost.coinfly .coin b { font-size: 15px; }
+:where(.game-seven_wonders) .sw-phfly .ghost.coinfly .coin b { font-size: 13px; }
+:where(.game-seven_wonders) .ghost .stack { position: relative; width: 100%; height: 100%; }
+:where(.game-seven_wonders) .ghost .stack .back { position: absolute; inset: 0; width: 100%; height: 100%; font-size: 0; }
+:where(.game-seven_wonders) .ghost .stack .back:nth-child(2) { transform: translate(-3px, -3px) rotate(-3deg); }
+:where(.game-seven_wonders) .ghost .stack .back:nth-child(3) { transform: translate(-6px, -6px) rotate(-6deg); }
+:where(.game-seven_wonders) .ghost .stack b {
   position: absolute; right: -9px; bottom: -7px; z-index: 1; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 10px;
   display: grid; place-items: center; font: 700 13px var(--sans); color: #2a1806; background: var(--parch); box-shadow: 0 1px 3px rgba(0, 0, 0, .6);
 }
-.ghost.tokfly { z-index: 4; }
-.ghost.tokfly .mtok { display: block; width: 100%; height: 100%; }
-.ghost.tagfly {
+:where(.game-seven_wonders) .ghost.tokfly { z-index: 4; }
+:where(.game-seven_wonders) .ghost.tokfly .mtok { display: block; width: 100%; height: 100%; }
+:where(.game-seven_wonders) .ghost.tagfly {
   white-space: nowrap; padding: 2px 8px; border-radius: 9px; font: 600 13px var(--sans); filter: none;
   color: #2a1806; background: var(--brass-2); box-shadow: 0 2px 6px rgba(0, 0, 0, .55);
 }
-.ghost.tagfly.tf-free { background: #bfe3a6; }
+:where(.game-seven_wonders) .ghost.tagfly.tf-free { background: #bfe3a6; }
 
 @keyframes sw-new { 0% { box-shadow: 0 0 0 0 rgba(255, 228, 150, 0); } 25% { box-shadow: 0 0 0 3px rgba(255, 228, 150, .95), 0 0 16px 4px rgba(255, 214, 120, .8); } 100% { box-shadow: 0 0 0 0 rgba(255, 228, 150, 0); } }
 @keyframes sw-bump-up { 0% { transform: scale(1); } 35% { transform: scale(1.3); box-shadow: 0 0 0 4px rgba(140, 230, 120, .6), 0 0 18px rgba(140, 230, 120, .7); } 100% { transform: scale(1); } }
 @keyframes sw-bump-down { 0% { transform: scale(1); } 35% { transform: scale(.82); box-shadow: 0 0 0 4px rgba(230, 110, 90, .6); } 100% { transform: scale(1); } }
 @keyframes sw-bump { 0% { transform: scale(1); } 40% { transform: scale(1.25); } 100% { transform: scale(1); } }
-.sw-new { animation: sw-new 1.1s ease-out; border-radius: 5px; }
-.age-token.sw-new, .ph-age.sw-new { animation: sw-bump .6s ease-out; }
-.sw-bump-up { animation: sw-bump-up .6s ease-out; }
-.sw-bump-down { animation: sw-bump-down .5s ease-out; }
-.sw-bump { animation: sw-bump .45s ease-out; }
+:where(.game-seven_wonders) .sw-new { animation: sw-new 1.1s ease-out; border-radius: 5px; }
+:where(.game-seven_wonders) .age-token.sw-new, :where(.game-seven_wonders) .ph-age.sw-new { animation: sw-bump .6s ease-out; }
+:where(.game-seven_wonders) .sw-bump-up { animation: sw-bump-up .6s ease-out; }
+:where(.game-seven_wonders) .sw-bump-down { animation: sw-bump-down .5s ease-out; }
+:where(.game-seven_wonders) .sw-bump { animation: sw-bump .45s ease-out; }
 
 /* pass: the direction lights up while the hands travel */
-.ph-pass { border-radius: 8px; padding: 0 4px; transition: background .2s, color .2s; }
-.ph-pass.passing { background: var(--brass-2); color: #2a1806; }
-.ph-pass.passing .ic { color: #2a1806; }
+:where(.game-seven_wonders) .ph-pass { border-radius: 8px; padding: 0 4px; transition: background .2s, color .2s; }
+:where(.game-seven_wonders) .ph-pass.passing { background: var(--brass-2); color: #2a1806; }
+:where(.game-seven_wonders) .ph-pass.passing .ic { color: #2a1806; }
 
 /* the end-of-age military moment */
 @keyframes sw-mil-in { from { opacity: 0; transform: translate(-50%, -46%) scale(.96); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
 @keyframes sw-mil-row { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes sw-mil-tok { 0% { opacity: 0; transform: scale(2.2) rotate(-8deg); } 60% { opacity: 1; transform: scale(.92); } 100% { opacity: 1; transform: scale(1); } }
-.sw-mil {
+:where(.game-seven_wonders) .sw-mil {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; pointer-events: auto; cursor: pointer;
   width: 600px; max-width: calc(100% - 24px); max-height: calc(100% - 24px); overflow: auto;
   padding: 14px 18px 10px; border-radius: 12px; color: var(--text);
@@ -664,62 +670,62 @@
   box-shadow: 0 18px 50px rgba(16, 35, 29, .32), inset 0 0 0 1px rgba(16, 60, 46, .45);
   animation: sw-mil-in .28s ease-out backwards;
 }
-.sw-mil.leaving { transition: opacity .35s .25s; opacity: 0; }
-.sw-mil header { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-bottom: 10px; text-align: center; }
-.sw-mil .ml-age { font: 17px var(--serif); color: var(--mark); }
-.sw-mil header b { font: 400 24px var(--serif); color: var(--text); }
-.sw-mil .ml-key { font-size: 13px; color: var(--soft); }
-.sw-mil .mtok { display: inline-block; vertical-align: middle; }
-.ml-rows { display: flex; flex-direction: column; gap: 6px; }
-.ml-row {
+:where(.game-seven_wonders) .sw-mil.leaving { transition: opacity .35s .25s; opacity: 0; }
+:where(.game-seven_wonders) .sw-mil header { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-bottom: 10px; text-align: center; }
+:where(.game-seven_wonders) .sw-mil .ml-age { font: 17px var(--serif); color: var(--mark); }
+:where(.game-seven_wonders) .sw-mil header b { font: 400 24px var(--serif); color: var(--text); }
+:where(.game-seven_wonders) .sw-mil .ml-key { font-size: 13px; color: var(--soft); }
+:where(.game-seven_wonders) .sw-mil .mtok { display: inline-block; vertical-align: middle; }
+:where(.game-seven_wonders) .ml-rows { display: flex; flex-direction: column; gap: 6px; }
+:where(.game-seven_wonders) .ml-row {
   display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); align-items: center; gap: 6px;
   padding: 5px 8px; border-radius: 8px; background: rgba(16, 35, 29, .07);
   animation: sw-mil-row .3s calc(.15s + var(--i) * .12s) ease-out both;
 }
-.ml-side { display: flex; align-items: center; gap: 8px; min-width: 0; justify-content: flex-end; padding: 3px 6px; border-radius: 6px; }
-.ml-side.mirror { justify-content: flex-start; }
-.ml-side.win { background: rgba(210, 74, 58, .16); box-shadow: inset 0 0 0 1px rgba(168, 50, 31, .5); }
-.ml-side.lose { opacity: .72; }
-.ml-who { display: flex; align-items: center; gap: 5px; min-width: 0; }
-.ml-wn { font: 16px var(--serif); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ml-sh { display: inline-flex; align-items: center; gap: 2px; font: 700 18px var(--sans); color: var(--text); }
-.ml-sh .ic { --s: 22px; }
-.ml-side.win .ml-sh b { color: var(--down); }
-.ml-vs { text-align: center; font: italic 14px var(--serif); color: var(--soft); }
-.ml-side .mtok { font-size: 13px; line-height: 20px; height: 20px; min-width: 28px; animation: sw-mil-tok .35s calc(.55s + var(--i) * .12s) ease-out both; }
-.ml-none { text-align: center; color: var(--soft); }
-.sw-mil footer { margin-top: 10px; text-align: center; font-size: 12.5px; color: var(--soft); }
-.sw-phfly .sw-mil { width: auto; left: 12px; right: 12px; transform: translateY(-50%); animation-name: sw-mil-in-ph; padding: 12px 10px 8px; }
+:where(.game-seven_wonders) .ml-side { display: flex; align-items: center; gap: 8px; min-width: 0; justify-content: flex-end; padding: 3px 6px; border-radius: 6px; }
+:where(.game-seven_wonders) .ml-side.mirror { justify-content: flex-start; }
+:where(.game-seven_wonders) .ml-side.win { background: rgba(210, 74, 58, .16); box-shadow: inset 0 0 0 1px rgba(168, 50, 31, .5); }
+:where(.game-seven_wonders) .ml-side.lose { opacity: .72; }
+:where(.game-seven_wonders) .ml-who { display: flex; align-items: center; gap: 5px; min-width: 0; }
+:where(.game-seven_wonders) .ml-wn { font: 16px var(--serif); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:where(.game-seven_wonders) .ml-sh { display: inline-flex; align-items: center; gap: 2px; font: 700 18px var(--sans); color: var(--text); }
+:where(.game-seven_wonders) .ml-sh .ic { --s: 22px; }
+:where(.game-seven_wonders) .ml-side.win .ml-sh b { color: var(--down); }
+:where(.game-seven_wonders) .ml-vs { text-align: center; font: italic 14px var(--serif); color: var(--soft); }
+:where(.game-seven_wonders) .ml-side .mtok { font-size: 13px; line-height: 20px; height: 20px; min-width: 28px; animation: sw-mil-tok .35s calc(.55s + var(--i) * .12s) ease-out both; }
+:where(.game-seven_wonders) .ml-none { text-align: center; color: var(--soft); }
+:where(.game-seven_wonders) .sw-mil footer { margin-top: 10px; text-align: center; font-size: 12.5px; color: var(--soft); }
+:where(.game-seven_wonders) .sw-phfly .sw-mil { width: auto; left: 12px; right: 12px; transform: translateY(-50%); animation-name: sw-mil-in-ph; padding: 12px 10px 8px; }
 @keyframes sw-mil-in-ph { from { opacity: 0; transform: translateY(-46%); } to { opacity: 1; transform: translateY(-50%); } }
-.sw-phfly .ml-row { grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr); padding: 4px 4px; gap: 3px; }
-.sw-phfly .ml-side { gap: 4px; padding: 3px 3px; flex-wrap: wrap; }
-.sw-phfly .ml-wn { display: none; }
-.sw-phfly .sw-mil header b { font-size: 20px; }
-.sw-mil.still, .sw-mil.still .ml-row, .sw-mil.still .mtok { animation: none; }
+:where(.game-seven_wonders) .sw-phfly .ml-row { grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr); padding: 4px 4px; gap: 3px; }
+:where(.game-seven_wonders) .sw-phfly .ml-side { gap: 4px; padding: 3px 3px; flex-wrap: wrap; }
+:where(.game-seven_wonders) .sw-phfly .ml-wn { display: none; }
+:where(.game-seven_wonders) .sw-phfly .sw-mil header b { font-size: 20px; }
+:where(.game-seven_wonders) .sw-mil.still, :where(.game-seven_wonders) .sw-mil.still .ml-row, :where(.game-seven_wonders) .sw-mil.still .mtok { animation: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .hand .card.is-interactive { transition: none; }
-  .sw-new, .sw-bump, .sw-bump-up, .sw-bump-down { animation: none; }
+  :where(.game-seven_wonders) .hand .card.is-interactive { transition: none; }
+  :where(.game-seven_wonders) .sw-new, :where(.game-seven_wonders) .sw-bump, :where(.game-seven_wonders) .sw-bump-up, :where(.game-seven_wonders) .sw-bump-down { animation: none; }
 }
 
 /* day skies are light: the name switches to ink (rules page) */
-.side-day .wb-name { color: #2a1a0e; text-shadow: 0 1px 0 rgba(255, 248, 230, .6); }
-.stage-eff .eg .fl { color: #3a2613; }
+:where(.game-seven_wonders) .side-day .wb-name { color: #2a1a0e; text-shadow: 0 1px 0 rgba(255, 248, 230, .6); }
+:where(.game-seven_wonders) .stage-eff .eg .fl { color: #3a2613; }
 
 /* ---------------------------------------------------------------- play mode */
-.tb-me { color: var(--text); font-weight: 600; }
-.paychips.live { flex-direction: column; overflow-y: auto; }
-.paychips.live .paychip { cursor: pointer; justify-content: center; min-height: 40px; padding: 4px 12px; font-size: 16px; border: 0; border-radius: 7px; background: rgba(16, 35, 29, .16); color: var(--text); }
-.paychips.live .paychip:first-child { background: var(--mark); color: #fff; }
-.paychips.live .paychip:hover { background: #0a4333; color: #fff; }
-.paychips.live .paychip .ic.dir { color: inherit; filter: none; }
-.paychips.live .paychip .coin { --s: 22px; }
-.hand .card.cant:not(.selected) { filter: saturate(.6) brightness(.76); }
-.hand .card.cant:not(.selected):hover, .hand .card.cant:not(.selected):focus-visible { filter: none; }
-.card.is-interactive:focus-visible { outline: 3px solid #9fd3ef; outline-offset: 5px; }
+:where(.game-seven_wonders) .tb-me { color: var(--text); font-weight: 600; }
+:where(.game-seven_wonders) .paychips.live { flex-direction: column; overflow-y: auto; }
+:where(.game-seven_wonders) .paychips.live .paychip { cursor: pointer; justify-content: center; min-height: 40px; padding: 4px 12px; font-size: 16px; border: 0; border-radius: 7px; background: rgba(16, 35, 29, .16); color: var(--text); }
+:where(.game-seven_wonders) .paychips.live .paychip:first-child { background: var(--mark); color: #fff; }
+:where(.game-seven_wonders) .paychips.live .paychip:hover { background: #0a4333; color: #fff; }
+:where(.game-seven_wonders) .paychips.live .paychip .ic.dir { color: inherit; filter: none; }
+:where(.game-seven_wonders) .paychips.live .paychip .coin { --s: 22px; }
+:where(.game-seven_wonders) .hand .card.cant:not(.selected) { filter: saturate(.6) brightness(.76); }
+:where(.game-seven_wonders) .hand .card.cant:not(.selected):hover, :where(.game-seven_wonders) .hand .card.cant:not(.selected):focus-visible { filter: none; }
+:where(.game-seven_wonders) .card.is-interactive:focus-visible { outline: 3px solid #9fd3ef; outline-offset: 5px; }
 
 /* ---------------------------------------------------------------- tooltip */
-.sw-tip {
+:where(.game-seven_wonders).sw-tip {
   --ink: #2a1a0e; --parch: #efdcb6; --parch-2: #e2c99a; --brass: #c48a2a; --brass-2: #edc05a; --text: #10231d; --soft: #485e55; --mark: #0e5a45; --gold: #e7b740;
   --serif: "Marcellus", "Palatino Linotype", Georgia, serif;
   --sans: "Barlow Semi Condensed", "Segoe UI", system-ui, sans-serif;
@@ -728,168 +734,168 @@
   background: #fff; color: var(--text); font: 14px/1.4 var(--sans);
   box-shadow: 0 14px 36px rgba(16, 35, 29, .32), inset 0 0 0 1px rgba(16, 60, 46, .4);
 }
-.sw-tip[hidden] { display: none; }
-.sw-tip.is-stage { max-width: min(360px, calc(100vw - 12px)); }
-.tip-face { flex: none; }
-.tip-body { min-width: 0; flex: 1 1 auto; }
-.tip-body h4 { margin: 0 0 2px; font: 400 20px/1.15 var(--serif); color: var(--text); }
-.tip-body h4 small { display: block; font: 500 13px var(--sans); color: var(--soft); margin-top: 2px; }
-.tip-body p { margin: 0 0 6px; }
-.tip-kind { display: flex; align-items: center; gap: 6px; color: var(--soft); font-size: 13px; }
-.tip-swatch { width: 12px; height: 16px; border-radius: 2px; background: var(--k); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35); }
-.tip-cost { color: var(--mark); font-weight: 600; }
-.tip-chain { display: flex; gap: 7px; align-items: flex-start; font-size: 13.5px; color: var(--text); }
-.tip-chain .chn { font-size: 14px; margin-top: 1px; }
-.tip-chain b { color: var(--text); }
+:where(.game-seven_wonders).sw-tip[hidden] { display: none; }
+:where(.game-seven_wonders).sw-tip.is-stage { max-width: min(360px, calc(100vw - 12px)); }
+:where(.game-seven_wonders) .tip-face { flex: none; }
+:where(.game-seven_wonders) .tip-body { min-width: 0; flex: 1 1 auto; }
+:where(.game-seven_wonders) .tip-body h4 { margin: 0 0 2px; font: 400 20px/1.15 var(--serif); color: var(--text); }
+:where(.game-seven_wonders) .tip-body h4 small { display: block; font: 500 13px var(--sans); color: var(--soft); margin-top: 2px; }
+:where(.game-seven_wonders) .tip-body p { margin: 0 0 6px; }
+:where(.game-seven_wonders) .tip-kind { display: flex; align-items: center; gap: 6px; color: var(--soft); font-size: 13px; }
+:where(.game-seven_wonders) .tip-swatch { width: 12px; height: 16px; border-radius: 2px; background: var(--k); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35); }
+:where(.game-seven_wonders) .tip-cost { color: var(--mark); font-weight: 600; }
+:where(.game-seven_wonders) .tip-chain { display: flex; gap: 7px; align-items: flex-start; font-size: 13.5px; color: var(--text); }
+:where(.game-seven_wonders) .tip-chain .chn { font-size: 14px; margin-top: 1px; }
+:where(.game-seven_wonders) .tip-chain b { color: var(--text); }
 @media (max-width: 520px) {
-  .sw-tip { flex-direction: column; align-items: center; }
-  .sw-tip .card.sz-tip { --cw: 120px; }
+  :where(.game-seven_wonders).sw-tip { flex-direction: column; align-items: center; }
+  :where(.game-seven_wonders).sw-tip .card.sz-tip { --cw: 120px; }
 }
 
 /* ---------------------------------------------------------------- phone layout
    Container below 820 px (.sw-viewport.phone, toggled from JS): no zoomed
    stage; bar / scrolling seats / docked hand + bottom sheet. Real CSS pixels,
    tap targets at least 44 px. */
-.sw-ph { display: none; }
-.sw-viewport.phone { display: block; overflow: hidden; }
-.sw-viewport.phone .sw-stage { display: none; }
-.sw-viewport.phone .sw-ph {
+:where(.game-seven_wonders) .sw-ph { display: none; }
+:where(.game-seven_wonders).sw-viewport.phone { display: block; overflow: hidden; }
+:where(.game-seven_wonders).sw-viewport.phone .sw-stage { display: none; }
+:where(.game-seven_wonders).sw-viewport.phone .sw-ph {
   position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0;
   font-size: 14px;
 }
-.sw-ph button { font-family: var(--sans); }
-.ph-scroll, .ph-handrow, .sw-ph .pop-cards { scrollbar-width: thin; scrollbar-color: rgba(16, 60, 46, .4) transparent; }
+:where(.game-seven_wonders) .sw-ph button { font-family: var(--sans); }
+:where(.game-seven_wonders) .ph-scroll, :where(.game-seven_wonders) .ph-handrow, :where(.game-seven_wonders) .sw-ph .pop-cards { scrollbar-width: thin; scrollbar-color: rgba(16, 60, 46, .4) transparent; }
 
 /* bar: age, turn, pass direction, discard; then perspective / status */
-.ph-bar {
+:where(.game-seven_wonders) .ph-bar {
   flex: none; padding: 6px 8px 6px; display: flex; flex-direction: column; gap: 4px;
   background: #fff; box-shadow: 0 1px 0 rgba(16, 60, 46, .25), 0 4px 10px rgba(16, 35, 29, .32); z-index: 2;
 }
-.ph-bar-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ph-bar-row.second { flex-wrap: wrap; row-gap: 4px; font-size: 13px; }
-.ph-bar-row.second:empty { display: none; }
-.ph-age {
+:where(.game-seven_wonders) .ph-bar-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+:where(.game-seven_wonders) .ph-bar-row.second { flex-wrap: wrap; row-gap: 4px; font-size: 13px; }
+:where(.game-seven_wonders) .ph-bar-row.second:empty { display: none; }
+:where(.game-seven_wonders) .ph-age {
   width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center;
   font: 16px/1 var(--serif); color: #fff6e2;
   background: radial-gradient(circle at 38% 32%, #c98a52, #8a4b22 70%); box-shadow: inset 0 0 0 2px rgba(255, 230, 180, .35), 0 2px 5px rgba(0, 0, 0, .5);
 }
-.ph-age.age-2 { background: radial-gradient(circle at 38% 32%, #7aa6c6, #2f5876 70%); }
-.ph-age.age-3 { background: radial-gradient(circle at 38% 32%, #a77cbe, #55306a 70%); }
-.ph-age.over { background: radial-gradient(circle at 38% 32%, #f6d98a, #a8741c 70%); color: #4a2e06; }
-.ph-turn { color: var(--text); white-space: nowrap; }
-.ph-turn b { color: var(--text); }
-.ph-pass { display: inline-flex; align-items: center; gap: 2px; color: var(--soft); font-size: 12.5px; }
-.ph-pass .ic { --s: 16px; color: var(--mark); }
-.ph-disc {
+:where(.game-seven_wonders) .ph-age.age-2 { background: radial-gradient(circle at 38% 32%, #7aa6c6, #2f5876 70%); }
+:where(.game-seven_wonders) .ph-age.age-3 { background: radial-gradient(circle at 38% 32%, #a77cbe, #55306a 70%); }
+:where(.game-seven_wonders) .ph-age.over { background: radial-gradient(circle at 38% 32%, #f6d98a, #a8741c 70%); color: #4a2e06; }
+:where(.game-seven_wonders) .ph-turn { color: var(--text); white-space: nowrap; }
+:where(.game-seven_wonders) .ph-turn b { color: var(--text); }
+:where(.game-seven_wonders) .ph-pass { display: inline-flex; align-items: center; gap: 2px; color: var(--soft); font-size: 12.5px; }
+:where(.game-seven_wonders) .ph-pass .ic { --s: 16px; color: var(--mark); }
+:where(.game-seven_wonders) .ph-disc {
   margin-left: auto; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px;
   border-radius: 8px; border: 1px solid rgba(16, 60, 46, .35); background: rgba(16, 35, 29, .1);
   color: var(--text); font-size: 13px; white-space: nowrap; cursor: pointer;
 }
-.ph-disc b { color: var(--text); font-size: 15px; }
-.ph-disc:disabled { cursor: default; opacity: .85; }
-.ph-disc.open { border-color: var(--mark, var(--brass-2)); }
-.ph-disc .back.mini { width: 20px; height: 28px; font-size: 0; border-radius: 3px; }
-.ph-bar .segs { flex-wrap: wrap; }
-.ph-bar .seg { min-height: 44px; min-width: 44px; padding: 0 10px; font-size: 14px; }
-.ph-bar .tb-hands { min-height: 44px; padding: 0 4px; }
-.ph-bar .tb-hands input { width: 18px; height: 18px; }
-.ph-bar .tb-l { color: var(--soft); }
+:where(.game-seven_wonders) .ph-disc b { color: var(--text); font-size: 15px; }
+:where(.game-seven_wonders) .ph-disc:disabled { cursor: default; opacity: .85; }
+:where(.game-seven_wonders) .ph-disc.open { border-color: var(--mark, var(--brass-2)); }
+:where(.game-seven_wonders) .ph-disc .back.mini { width: 20px; height: 28px; font-size: 0; border-radius: 3px; }
+:where(.game-seven_wonders) .ph-bar .segs { flex-wrap: wrap; }
+:where(.game-seven_wonders) .ph-bar .seg { min-height: 44px; min-width: 44px; padding: 0 10px; font-size: 14px; }
+:where(.game-seven_wonders) .ph-bar .tb-hands { min-height: 44px; padding: 0 4px; }
+:where(.game-seven_wonders) .ph-bar .tb-hands input { width: 18px; height: 18px; }
+:where(.game-seven_wonders) .ph-bar .tb-l { color: var(--soft); }
 
 /* seats */
-.ph-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 8px 12px; display: flex; flex-direction: column; gap: 8px; overscroll-behavior: contain; }
-.ph-seat { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ph-strip {
+:where(.game-seven_wonders) .ph-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 8px 12px; display: flex; flex-direction: column; gap: 8px; overscroll-behavior: contain; }
+:where(.game-seven_wonders) .ph-seat { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+:where(.game-seven_wonders) .ph-strip {
   display: flex; flex-direction: column; gap: 4px; width: 100%; min-height: 56px; padding: 6px 8px; text-align: left;
   border-radius: 8px; border: 1px solid rgba(16, 60, 46, .28); background: var(--panel); color: var(--text); cursor: pointer;
   box-shadow: 0 3px 8px rgba(0, 0, 0, .35);
 }
-.ph-seat.acting .ph-strip { border-color: rgba(16, 60, 46, .7); }
-.ph-seat.acting .seatpill { background: var(--brass-2); color: #2a1806; }
-.ph-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.ph-dir .ic { --s: 16px; color: var(--mark); }
-.ph-wn { font: 17px/1.1 var(--serif); color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ph-rank { font: 700 13px var(--sans); color: #2a1806; background: var(--brass-2); border-radius: 8px; padding: 0 6px; }
-.ph-chev { margin-left: auto; flex: none; transition: transform .15s; }
-.ph-chev .ic { --s: 18px; color: var(--soft); }
-.ph-seat.open .ph-chev { transform: rotate(180deg); }
-.ph-stats { gap: 8px; flex-wrap: wrap; row-gap: 2px; }
-.ph-stats .coin.purse { --s: 24px; }
-.ph-stats .coin.purse b { font-size: 14px; }
-.ph-stats .laurel.vp { --s: 28px; }
-.ph-stats .laurel.vp b { font-size: 13px; }
-.ph-st { display: inline-flex; align-items: center; gap: 2px; font: 600 14px var(--sans); color: var(--text); }
-.ph-st .ic { --s: 18px; }
-.ph-st small { font-weight: 500; font-size: 11px; color: var(--soft); margin-left: 2px; }
-.ph-pips { gap: 3px; }
-.pip { width: 9px; height: 9px; border-radius: 50%; display: inline-block; box-shadow: inset 0 0 0 1.5px rgba(16, 60, 46, .7); }
-.pip.on { background: var(--brass-2); box-shadow: 0 0 0 1px rgba(90, 55, 10, .8); }
-.ph-ccs { gap: 4px; flex-wrap: wrap; min-height: 20px; }
-.ph-ccs small { color: var(--soft); font-style: italic; }
-.ph-cc {
+:where(.game-seven_wonders) .ph-seat.acting .ph-strip { border-color: rgba(16, 60, 46, .7); }
+:where(.game-seven_wonders) .ph-seat.acting .seatpill { background: var(--brass-2); color: #2a1806; }
+:where(.game-seven_wonders) .ph-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+:where(.game-seven_wonders) .ph-dir .ic { --s: 16px; color: var(--mark); }
+:where(.game-seven_wonders) .ph-wn { font: 17px/1.1 var(--serif); color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.game-seven_wonders) .ph-rank { font: 700 13px var(--sans); color: #2a1806; background: var(--brass-2); border-radius: 8px; padding: 0 6px; }
+:where(.game-seven_wonders) .ph-chev { margin-left: auto; flex: none; transition: transform .15s; }
+:where(.game-seven_wonders) .ph-chev .ic { --s: 18px; color: var(--soft); }
+:where(.game-seven_wonders) .ph-seat.open .ph-chev { transform: rotate(180deg); }
+:where(.game-seven_wonders) .ph-stats { gap: 8px; flex-wrap: wrap; row-gap: 2px; }
+:where(.game-seven_wonders) .ph-stats .coin.purse { --s: 24px; }
+:where(.game-seven_wonders) .ph-stats .coin.purse b { font-size: 14px; }
+:where(.game-seven_wonders) .ph-stats .laurel.vp { --s: 28px; }
+:where(.game-seven_wonders) .ph-stats .laurel.vp b { font-size: 13px; }
+:where(.game-seven_wonders) .ph-st { display: inline-flex; align-items: center; gap: 2px; font: 600 14px var(--sans); color: var(--text); }
+:where(.game-seven_wonders) .ph-st .ic { --s: 18px; }
+:where(.game-seven_wonders) .ph-st small { font-weight: 500; font-size: 11px; color: var(--soft); margin-left: 2px; }
+:where(.game-seven_wonders) .ph-pips { gap: 3px; }
+:where(.game-seven_wonders) .pip { width: 9px; height: 9px; border-radius: 50%; display: inline-block; box-shadow: inset 0 0 0 1.5px rgba(16, 60, 46, .7); }
+:where(.game-seven_wonders) .pip.on { background: var(--brass-2); box-shadow: 0 0 0 1px rgba(90, 55, 10, .8); }
+:where(.game-seven_wonders) .ph-ccs { gap: 4px; flex-wrap: wrap; min-height: 20px; }
+:where(.game-seven_wonders) .ph-ccs small { color: var(--soft); font-style: italic; }
+:where(.game-seven_wonders) .ph-cc {
   min-width: 22px; height: 20px; padding: 0 5px; border-radius: 4px; display: inline-grid; place-items: center;
   background: var(--motif), linear-gradient(180deg, var(--k), var(--k2)); color: var(--kt);
   font: 700 12.5px/1 var(--sans); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45);
 }
-.ph-seat > .badge-step { align-self: flex-start; font-size: 12.5px; padding: 4px 8px; }
+:where(.game-seven_wonders) .ph-seat > .badge-step { align-self: flex-start; font-size: 12.5px; padding: 4px 8px; }
 
-.ph-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ph-seat.waiting .wboard { filter: saturate(.75) brightness(.85); }
-.ph-seat.role-me { margin-top: 4px; padding: 10px; border-radius: 10px; background: var(--panel-me); }
-.ph-hstrip .hstrip { height: auto; min-height: 30px; }
-.ph-hstrip .hstrip.open { flex-wrap: wrap; row-gap: 3px; }
-.ph-hstrip .tab { flex: 0 1 auto; max-width: 110px; }
+:where(.game-seven_wonders) .ph-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+:where(.game-seven_wonders) .ph-seat.waiting .wboard { filter: saturate(.75) brightness(.85); }
+:where(.game-seven_wonders) .ph-seat.role-me { margin-top: 4px; padding: 10px; border-radius: 10px; background: var(--panel-me); }
+:where(.game-seven_wonders) .ph-hstrip .hstrip { height: auto; min-height: 30px; }
+:where(.game-seven_wonders) .ph-hstrip .hstrip.open { flex-wrap: wrap; row-gap: 3px; }
+:where(.game-seven_wonders) .ph-hstrip .tab { flex: 0 1 auto; max-width: 110px; }
 
 /* your own numbers, then the wonder */
-.sw-ph .sh { flex-wrap: wrap; row-gap: 6px; }
-.sw-ph .sh .sh-stats { margin: 0; width: 100%; flex-wrap: wrap; gap: 6px 14px; }
-.sw-ph .sh .st small { font-size: 14px; }
-.sw-ph .wcard { --plate: 64px; flex: none; height: 176px; max-width: none; }
+:where(.game-seven_wonders) .sw-ph .sh { flex-wrap: wrap; row-gap: 6px; }
+:where(.game-seven_wonders) .sw-ph .sh .sh-stats { margin: 0; width: 100%; flex-wrap: wrap; gap: 6px 14px; }
+:where(.game-seven_wonders) .sw-ph .sh .st small { font-size: 14px; }
+:where(.game-seven_wonders) .sw-ph .wcard { --plate: 64px; flex: none; height: 176px; max-width: none; }
 
 /* built cards: two columns, colour order */
-.ph-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; --ch: 40px; }
-.ph-chips .chip { --ch: 40px; }
-.ph-chips .chip-name { font-size: 15px; }
-.ph-chips.empty { display: block; padding: 8px; text-align: center; color: var(--soft); font-style: italic;
+:where(.game-seven_wonders) .ph-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; --ch: 40px; }
+:where(.game-seven_wonders) .ph-chips .chip { --ch: 40px; }
+:where(.game-seven_wonders) .ph-chips .chip-name { font-size: 15px; }
+:where(.game-seven_wonders) .ph-chips.empty { display: block; padding: 8px; text-align: center; color: var(--soft); font-style: italic;
   border: 1px dashed rgba(16, 60, 46, .3); border-radius: 6px; }
-.sw-ph .aside, .sw-ph .tray { max-width: 100%; }
-.sw-ph .tray .card.sz-mini { --cw: 78px; }
+:where(.game-seven_wonders) .sw-ph .aside, :where(.game-seven_wonders) .sw-ph .tray { max-width: 100%; }
+:where(.game-seven_wonders) .sw-ph .tray .card.sz-mini { --cw: 78px; }
 
 /* dock: bottom sheet (chooser) over the hand row */
-.ph-dock {
+:where(.game-seven_wonders) .ph-dock {
   flex: none; display: flex; flex-direction: column; z-index: 3;
   background: #fff; border-radius: 14px 14px 0 0;
   box-shadow: 0 -6px 18px rgba(16, 35, 29, .32), inset 0 1px 0 rgba(16, 60, 46, .35);
   padding-bottom: env(safe-area-inset-bottom, 0);
 }
-.ph-sheet { padding: 8px 10px 2px; }
-.ph-sheet::before { content: ""; display: block; width: 38px; height: 4px; border-radius: 2px; margin: 0 auto 6px; background: rgba(16, 60, 46, .4); }
-.sw-ph .chooser { width: auto; padding: 0; background: none; box-shadow: none; gap: 6px; }
-.sw-ph .chooser.idle { align-items: flex-start; }
-.sw-ph .ch-h { min-height: 24px; }
-.sw-ph .ch-h.big { font-size: 20px; }
-.sw-ph .ch-label { margin-top: -4px; }
-.sw-ph .ph-x { width: 44px; height: 44px; margin: -10px -6px -10px auto; }
-.sw-ph .acts { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
-.sw-ph .act { grid-column: auto; min-height: 50px; font-size: 16px; padding: 4px; }
-.sw-ph .act small { white-space: normal; text-align: center; justify-content: center; flex-wrap: wrap; }
-.sw-ph .paychips { gap: 6px; }
-.sw-ph .paychip { min-height: 44px; padding: 0 12px; font-size: 14px; }
-.sw-ph .paychip .coin { --s: 22px; }
-.sw-ph .paychip .coin b { font-size: 13px; }
+:where(.game-seven_wonders) .ph-sheet { padding: 8px 10px 2px; }
+:where(.game-seven_wonders) .ph-sheet::before { content: ""; display: block; width: 38px; height: 4px; border-radius: 2px; margin: 0 auto 6px; background: rgba(16, 60, 46, .4); }
+:where(.game-seven_wonders) .sw-ph .chooser { width: auto; padding: 0; background: none; box-shadow: none; gap: 6px; }
+:where(.game-seven_wonders) .sw-ph .chooser.idle { align-items: flex-start; }
+:where(.game-seven_wonders) .sw-ph .ch-h { min-height: 24px; }
+:where(.game-seven_wonders) .sw-ph .ch-h.big { font-size: 20px; }
+:where(.game-seven_wonders) .sw-ph .ch-label { margin-top: -4px; }
+:where(.game-seven_wonders) .sw-ph .ph-x { width: 44px; height: 44px; margin: -10px -6px -10px auto; }
+:where(.game-seven_wonders) .sw-ph .acts { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+:where(.game-seven_wonders) .sw-ph .act { grid-column: auto; min-height: 50px; font-size: 16px; padding: 4px; }
+:where(.game-seven_wonders) .sw-ph .act small { white-space: normal; text-align: center; justify-content: center; flex-wrap: wrap; }
+:where(.game-seven_wonders) .sw-ph .paychips { gap: 6px; }
+:where(.game-seven_wonders) .sw-ph .paychip { min-height: 44px; padding: 0 12px; font-size: 14px; }
+:where(.game-seven_wonders) .sw-ph .paychip .coin { --s: 22px; }
+:where(.game-seven_wonders) .sw-ph .paychip .coin b { font-size: 13px; }
 
-.ph-handrow { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
-.sw-ph .hand {
+:where(.game-seven_wonders) .ph-handrow { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+:where(.game-seven_wonders) .sw-ph .hand {
   --cw: 104px; width: max-content; min-width: 100%; box-sizing: border-box; overflow: visible;
   justify-content: flex-start; align-items: flex-end; padding: 10px 10px 8px;
 }
-.sw-ph .hand .hc:has(.selected) { --cw: 118px; }
-.sw-ph .hand-empty { margin: 8px auto; }
+:where(.game-seven_wonders) .sw-ph .hand .hc:has(.selected) { --cw: 118px; }
+:where(.game-seven_wonders) .sw-ph .hand-empty { margin: 8px auto; }
 
 /* discard pile: a full-panel sheet */
-.sw-ph .pop {
+:where(.game-seven_wonders) .sw-ph .pop {
   position: absolute; left: 6px; right: 6px; top: 6px; bottom: 6px; width: auto; transform: none; z-index: 40;
   display: flex; flex-direction: column;
 }
-.sw-ph .pop-cards { flex: 1 1 auto; max-height: none; --cw: 96px; justify-content: center; align-content: flex-start; }
-.sw-ph .pop-cards .card { --cw: 96px; }
-.sw-ph .pop-x { width: 44px; height: 44px; font-size: 22px; }
+:where(.game-seven_wonders) .sw-ph .pop-cards { flex: 1 1 auto; max-height: none; --cw: 96px; justify-content: center; align-content: flex-start; }
+:where(.game-seven_wonders) .sw-ph .pop-cards .card { --cw: 96px; }
+:where(.game-seven_wonders) .sw-ph .pop-x { width: 44px; height: 44px; font-size: 22px; }
