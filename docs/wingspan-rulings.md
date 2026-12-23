@@ -1,7 +1,8 @@
 # Wingspan rulings
 
-How the engine plays cases the cards leave open. Two players, base game. First
-draft: the tests that hold each ruling are added with the engine.
+How the engine (`rust/wingspan_core`) plays cases the cards leave open. Two players,
+base game. The test that holds ruling 12 has `r12` in its name, in
+`tests/test_wingspan_engine.py`; 37, 45 and 59 leave the engine nothing to do.
 
 Sources: **R** rulebook r24 and **A** appendix r17 (Stonemaier Games); **F** the
 [rules and FAQ page](https://stonemaiergames.com/games/wingspan/rules/); **C** plus a number, a comment by the publisher's team on
@@ -114,3 +115,15 @@ reference; **W** a ruling known only through Wingsearch's summary of a BoardGame
 | 59 | Food | Public. | R |
 | 60 | Discarded cards | Either player may look through them. | C42354 |
 | 61 | Hands | Hidden. The appendix lets a table choose; the site needs one answer. | A; hidden: our choice |
+
+## What the engine asks
+
+Added with the engine. Each question costs training time, so it leaves out those
+whose answer can't matter.
+
+| # | Case | Ruling | Source |
+|---|---|---|---|
+| 62 | Powers used without asking | A power is used unasked if skipping it can't be better: a gain from the supply or in cards for its owner alone, eggs, caching, bonus cards. You are asked if it costs something, takes from the birdfeeder or helps the opponent, which for a predator means they have an unused scavenger. A power that would only help the opponent (fewest birds) is skipped, and so is one that can do nothing. | Our choice |
+| 63 | "Plays a bird" and the new bird's own white power | The pink reaction comes first, as in 34. | Our choice, from 34 |
+| 64 | A pink power declined | It isn't used up, so a second success in the same turn can set it off. Rerolling the birdfeeder for it does use it. | Our choice, from 33 |
+| 65 | Wasteful payments | Two foods can't include the one they replace, nor one the rest of the cost still needs: paying that one as itself leaves you with more. | Our choice |

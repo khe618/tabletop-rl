@@ -1,5 +1,5 @@
 //! Random full games: what must hold after every answer, and that together
-//! they use every bird.
+//! they use every bird and every effect.
 
 use std::cell::RefCell;
 
@@ -10,10 +10,15 @@ use crate::state::*;
 
 thread_local! {
     static PLAYED: RefCell<[u32; N_BIRDS]> = const { RefCell::new([0; N_BIRDS]) };
+    static USED: RefCell<[u32; N_BIRDS]> = const { RefCell::new([0; N_BIRDS]) };
 }
 
 pub fn note_played(b: u8) {
     PLAYED.with_borrow_mut(|x| x[b as usize] += 1);
+}
+
+pub fn note_used(b: u8) {
+    USED.with_borrow_mut(|x| x[b as usize] += 1);
 }
 
 /// Every card in exactly one place, mats and counts consistent, all in range.
@@ -127,9 +132,17 @@ fn random_games_keep_the_rules() {
     println!("deepest stack {deepest} of {MAX_STACK}, state {} bytes", std::mem::size_of::<State>());
     assert!(deepest as usize <= MAX_STACK - 2);
 
-    // every bird was played
-    let played = PLAYED.with_borrow(|x| *x);
-    data().birds.iter().zip(played).for_each(|(b, n)| assert!(n > 0, "{} was never played", b.id));
+    // every bird was played, and every power was used
+    let (played, used) = (PLAYED.with_borrow(|x| *x), USED.with_borrow(|x| *x));
+    let mut effects = [0; 26];
+    for (i, b) in data().birds.iter().enumerate() {
+        assert!(played[i] > 0, "{} was never played", b.id);
+        if let Some(w) = b.power {
+            assert!(used[i] > 0, "{} was never used", b.id);
+            effects[w.effect.index()] += used[i];
+        }
+    }
+    println!("{:?}", EFFECTS.iter().zip(effects).collect::<Vec<_>>());
 }
 
 /// Setup in any order: what a seat is asked and offered never depends on the

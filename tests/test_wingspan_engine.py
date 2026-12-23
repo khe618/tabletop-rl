@@ -2,7 +2,8 @@
 
 There is no second engine to compare with, so the expected results here come from
 the data README and the rulings, not from running the engine. A test that holds
-ruling 12 has ``r12`` in its name. What must hold in any game (cards conserved, 26 turns, no dead
+ruling 12 has ``r12`` in its name; ``test_every_ruling_has_a_test`` keeps the
+list complete. What must hold in any game (cards conserved, 26 turns, no dead
 ends...) is checked over random games in ``rust/wingspan_core/src/tests.rs``.
 """
 
@@ -459,6 +460,512 @@ def test_r56_bonus_cards_on_the_state_of_play():
     assert [bonus("visionary_leader", {}, hand=hand[:n]) for n in (4, 5, 7, 8)] == [0, 4, 4, 7]
 
 
+# ---- using powers ----
+
+def test_r05_right_to_left():
+    """The bird on the right hunts first."""
+    t = Table({"board": on(forest=["barred_owl", "coopers_hawk"])}, deck=["blue_jay", "mallard"])
+    t.do("gain_food", "die:fish", "die:seed")
+    assert t.turn_over and t.row("forest", "tucked") == [0, 1]
+    assert t.s["discard"] == ["mallard"]
+
+
+def test_r05_r35_pink_reactions_before_the_next_bird():
+    t = Table({"board": on(forest=["barred_owl", "coopers_hawk"])}, {"board": on(forest=["black_vulture"])},
+              deck=["blue_jay", "bushtit"])
+    t.do("gain_food", "die:fish", "die:seed", "yes")
+    assert t.asked == (1, "take_die") and t.row("forest", "tucked") == [0, 1]
+    t.do("die:fruit")
+    # The vulture is used up, so the owl's hunt needs no question.
+    assert t.turn_over and t.row("forest", "tucked") == [1, 1] and t.food(1) == {"fruit": 1}
+
+
+def test_r01_r62_skipping_a_power():
+    # asked, as it takes from the birdfeeder: skipped
+    t = Table({"board": on(forest=["great_crested_flycatcher"])}).do("gain_food", "die:fish")
+    assert t.legal == ["die:invertebrate", "done"]
+    t.do("done")
+    assert t.turn_over and t.food() == {"fish": 1}
+    # Asked, as the opponent gains too: skipped. A fish for nobody.
+    t = Table({"board": on(wetland=["osprey"])}).do("draw_cards")
+    assert t.asked == (0, "use_power") and t.legal == ["yes", "no"]
+    t.do("no")
+    assert t.turn_over and t.food() == t.food(1) == {}
+    # Not asked where using it can't be worse: a seed is cached.
+    t = Table({"board": on(forest=["juniper_titmouse"])}).do("gain_food", "die:fish")
+    assert t.turn_over and t.row("forest", "cached") == [1]
+    # Asked only while the opponent has a scavenger that would profit.
+    me = {"board": on(forest=["barred_owl"])}
+    assert Table(me).do("gain_food", "die:fish").turn_over
+    vulture = {"board": on(forest=["black_vulture"])}
+    assert Table(me, vulture).do("gain_food", "die:fish").asked == (0, "use_power")
+    # Fewest birds, and only the opponent has: not used.
+    t = Table({"board": on(forest=["hermit_thrush"])}).do("gain_food", "die:fish")
+    assert t.turn_over and t.food(1) == {}
+
+
+def test_r02_a_cost_is_paid_once_the_power_is_used():
+    t = Table({"board": on(grassland=["canada_goose"]), "food": {"seed": 1}}).do("lay_eggs", "done", "yes")
+    assert t.turn_over and t.food() == {} and t.row("grassland", "tucked") == [2]
+
+
+# ---- the 26 effects ----
+
+def test_gain_food_from_birdfeeder():
+    t = Table({"board": on(forest=["great_crested_flycatcher"])}).do("gain_food", "die:fish", "die:invertebrate")
+    assert t.turn_over and t.food() == {"fish": 1, "invertebrate": 1}
+    assert t.dice() == {"seed": 1, "fruit": 1, "rodent": 1}
+    # nothing that fits: not asked
+    t = Table({"board": on(forest=["great_crested_flycatcher"])}, dice={"fish": 2, "fruit": 1, "rodent": 1})
+    t.do("gain_food", "die:rodent")
+    assert t.turn_over and t.dice() == {"fish": 2, "fruit": 1}
+
+
+def test_r13_the_two_food_die():
+    t = Table({"board": on(forest=["western_tanager"])}, dice={EITHER: 1, "fish": 1, "fruit": 1})
+    t.do("gain_food")
+    assert t.legal == ["die:fish", "die:fruit", f"die:{EITHER}:invertebrate", f"die:{EITHER}:seed"]
+    t.do("die:fish")
+    # the tanager takes invertebrates or fruit
+    assert t.legal == ["die:fruit", f"die:{EITHER}:invertebrate", "done"]
+    t.do(f"die:{EITHER}:invertebrate")
+    assert t.turn_over and t.food() == {"fish": 1, "invertebrate": 1} and t.dice() == {"fruit": 1}
+
+
+def test_gain_food_and_cache_it():
+    for answer, cached, food in (("yes", 1, {"fish": 1}), ("no", 0, {"fish": 1, "seed": 1})):
+        t = Table({"board": on(forest=["acorn_woodpecker"])}, dice={"seed": 2, "fish": 1}).do("gain_food", "die:fish")
+        assert t.legal == ["die:seed", "reroll", "done"]
+        t.do("die:seed")
+        assert t.asked == (0, "cache_it") and t.g.current()["bird"] == "acorn_woodpecker"
+        t.do(answer)
+        assert t.turn_over and t.row("forest", "cached") == [cached] and t.food() == food
+
+
+def test_r11_gain_all():
+    # The flicker takes invertebrates, the two-food die with them.
+    t = Table({"hand": ["northern_flicker"], "food": {"fruit": 1}}, dice={"invertebrate": 2, EITHER: 1, "seed": 1})
+    t.do(bird("northern_flicker"), "habitat:forest")
+    assert t.asked == (0, "take_all") and t.legal == ["yes", "no"]
+    t.do("yes")
+    assert t.turn_over and t.food() == {"invertebrate": 3} and t.dice() == {"seed": 1}
+    # The eagle empties the feeder: it refills, but the power is over.
+    eagle = {"hand": ["bald_eagle"], "food": {"fish": 2, "rodent": 1}}
+    t = Table(eagle, dice={"fish": 3}).do(bird("bald_eagle"))
+    assert t.legal == ["reroll", "yes", "no"]
+    t.do("yes")
+    assert t.turn_over and t.food() == {"fish": 3} and sum(t.dice().values()) == 5
+    # nothing fits and the dice differ: not asked
+    t = Table(eagle, dice={"seed": 1, "fruit": 2}).do(bird("bald_eagle"))
+    assert t.turn_over and t.food() == {}
+    # nothing fits, but all the same: the reroll check comes first
+    assert Table(eagle, dice={"seed": 2}).do(bird("bald_eagle")).legal == ["reroll", "no"]
+
+
+def test_r32_gain_food_from_supply():
+    t = Table({"board": on(forest=["blue_gray_gnatcatcher"])}).do("gain_food", "die:fish")
+    assert t.turn_over and t.food() == {"fish": 1, "invertebrate": 1} and len(t.dice()) == 4
+    t = Table({"hand": ["american_goldfinch"], "food": {"seed": 2}}).do(bird("american_goldfinch"))
+    assert t.turn_over and t.food() == {"seed": 3}
+    t = Table({"board": on(wetland=["osprey"])}).do("draw_cards", "yes")
+    assert t.turn_over and t.food() == t.food(1) == {"fish": 1}
+
+
+def test_r03_r29_each_player_gains_die():
+    t = Table({"board": on(forest=["annas_hummingbird"])}).do("gain_food", "die:fish")
+    assert t.asked == (0, "who_first") and t.legal == ["done", "me_first", "opponent_first"]
+    t.do("opponent_first")
+    assert t.g.current() == {"seat": 1, "kind": "take_die", "bird": "annas_hummingbird", "place": F + "0", "owner": 0, "n": 1}
+    assert t.legal == ["die:invertebrate", "die:seed", "die:fruit", "die:rodent", "done"]
+    t.do("die:rodent", "die:seed")
+    assert t.turn_over and t.food() == {"fish": 1, "seed": 1} and t.food(1) == {"rodent": 1}
+    # The opponent may decline, and is not asked again.
+    t = Table({"board": on(forest=["annas_hummingbird"])}).do("gain_food", "die:fish", "me_first", "die:seed")
+    assert t.asked == (1, "take_die")
+    t.do("done")
+    assert t.turn_over and t.food(1) == {}
+
+
+def test_r30_fewest_birds_gain():
+    thrush = {"board": on(forest=["hermit_thrush"])}
+    # you alone have the fewest
+    t = Table(thrush, {"board": on(forest=["blue_jay", "barred_owl"])}).do("gain_food", "die:fish")
+    assert t.asked == (0, "take_die") and "done" in t.legal
+    t.do("die:rodent")
+    assert t.turn_over and t.food() == {"fish": 1, "rodent": 1}
+    # a tie: both gain, you say who starts
+    t = Table(thrush, {"board": on(forest=["blue_jay"])}).do("gain_food", "die:fish", "me_first", "die:rodent")
+    assert t.asked == (1, "take_die") and "die:rodent" not in t.legal
+    # cards: a tie, you draw first
+    bittern = {"board": on(wetland=["american_bittern"])}
+    deck = ["mallard", "osprey", "willet"]
+    t = Table(bittern, {"board": on(wetland=["brant"])}, deck=deck).do("draw_cards", "yes")
+    assert t.turn_over and t.hand() == {"mallard", "osprey"} and t.hand(1) == {"willet"}
+    # Having none counts as fewest, so here only the opponent would gain.
+    t = Table(bittern, deck=deck).do("draw_cards")
+    assert t.turn_over and t.hand() == {"mallard"} and t.hand(1) == set()
+
+
+def test_r52_trade_food():
+    t = Table({"board": on(wetland=["green_heron"]), "food": {"seed": 1, "fish": 2}}).do("draw_cards")
+    assert t.legal == ["food:seed", "food:fish", "done"]
+    t.do("food:seed")
+    assert t.asked == (0, "gain_food") and t.legal == ["food:invertebrate", "food:fish", "food:fruit", "food:rodent"]
+    t.do("food:rodent")
+    assert t.turn_over and t.food() == {"fish": 2, "rodent": 1}
+
+
+def test_cache_from_supply():
+    t = Table({"board": on(forest=["mountain_chickadee"])}).do("gain_food", "die:seed")
+    assert t.turn_over and t.row("forest", "cached") == [1] and t.food() == {"seed": 1}
+
+
+def test_r12_roll_dice_cache():
+    # all five inside: nothing to roll
+    owl = {"board": on(grassland=[eggs("burrowing_owl", 4)])}
+    t = Table(owl).do("lay_eggs")
+    assert t.turn_over and t.row("grassland", "cached") == [0] and sum(t.s["last_roll"].values()) == 0
+    # four outside: at most one rodent, and they stay outside
+    seen = set()
+    for seed in range(60):
+        t = Table(owl, seed=seed, dice={"fruit": 1}).do("lay_eggs")
+        roll = t.s["last_roll"]
+        assert t.turn_over and sum(roll.values()) == 4 and t.dice() == {"fruit": 1}
+        assert t.row("grassland", "cached") == [int(roll["rodent"] > 0)] and t.food() == {}
+        seen.add(min(roll["rodent"], 2))
+    assert seen == {0, 1, 2}
+
+
+def test_hunt_deck():
+    # the owl needs less than 75 cm: a mallard has 89, the hooded merganser 61
+    t = Table({"board": on(forest=["barred_owl"])}, deck=["mallard", "hooded_merganser", "osprey", "willet", "brant"])
+    t.do("gain_food", "die:fish")
+    assert t.row("forest", "tucked") == [0] and t.s["discard"] == ["mallard"] and t.s["last_hunt"] == "mallard"
+    t = Table({"board": on(forest=["barred_owl"])}, deck=["hooded_merganser", "mallard"]).do("gain_food", "die:fish")
+    assert t.row("forest", "tucked") == [1] and t.s["discard"] == []
+    assert t.s["players"][0]["tucked_seen"] == ["hooded_merganser"]
+    # the eagle's limit is 100: the mallard will do
+    t = Table({"board": on(wetland=["golden_eagle"])}, deck=["osprey", "mallard"]).do("draw_cards")
+    assert t.row("wetland", "tucked") == [1]
+
+
+def test_r14_tuck_and_draw():
+    t = Table({"board": on(wetland=["american_coot"]), "hand": ["osprey"]}, deck=["brant", "willet"], tray=["mallard"])
+    t.do("draw_cards", "deck")
+    assert t.asked == (0, "tuck") and t.legal == ["done", bird("brant"), bird("osprey")]
+    t.do(bird("osprey"))
+    assert t.asked == (0, "draw") and t.legal == ["tray:0", "deck"]
+    t.do("tray:0")
+    assert t.turn_over and t.hand() == {"brant", "mallard"} and t.row("wetland", "tucked") == [1]
+    assert t.s["players"][0]["tucked_hand"] == ["osprey"]
+
+
+def test_r04_tuck_and_lay_here():
+    for before, after in ((3, 4), (5, 5)):  # a full nest only loses the egg
+        t = Table({"board": on(wetland=[eggs("bushtit", before)]), "hand": ["osprey"]}, deck=["brant"])
+        t.do("draw_cards", "done", bird("osprey"))
+        assert t.turn_over and t.row("wetland", "eggs") == [after] and t.row("wetland", "tucked") == [1]
+
+
+def test_tuck_and_lay_anywhere():
+    t = Table({"board": on(grassland=[eggs("white_throated_swift", 2)], forest=["blue_jay"]), "hand": ["osprey"]})
+    t.do("lay_eggs")  # both eggs fill the jay
+    assert t.asked == (0, "tuck") and t.row("forest", "eggs") == [2]
+    t = Table({"board": on(grassland=[eggs("white_throated_swift", 0)], forest=[eggs("house_wren", 1)]), "hand": ["osprey"]})
+    t.do("lay_eggs", F + "0", F + "0", bird("osprey"))
+    assert t.asked == (0, "lay_egg") and t.legal == [F + "0", G + "0"]
+    t.do(G + "0")
+    assert t.turn_over and t.row("grassland", "eggs") == [1]
+
+
+def test_tuck_and_gain_food():
+    t = Table({"board": on(forest=["pygmy_nuthatch"]), "hand": ["osprey"]}).do("gain_food", "die:fish", "done", bird("osprey"))
+    assert t.legal == ["food:invertebrate", "food:seed"]
+    t.do("food:seed")
+    assert t.turn_over and t.food() == {"fish": 1, "seed": 1}
+
+
+def test_r06_nothing_to_tuck():
+    t = Table({"board": on(grassland=[eggs("bushtit", 5)])}).do("lay_eggs")
+    assert t.turn_over and t.row("grassland", "tucked") == [0]
+    t = Table({"board": on(forest=["pygmy_nuthatch"])}).do("gain_food", "die:fish")
+    assert t.turn_over and t.food() == {"fish": 1}
+
+
+def test_discard_food_tuck_from_deck():
+    goose = {"board": on(wetland=["canada_goose"]), "food": {"seed": 2, "fish": 1}}
+    t = Table(goose, deck=["osprey", "willet", "brant"]).do("draw_cards")
+    assert t.asked == (0, "use_power")
+    t.do("yes")
+    assert t.turn_over and t.food() == {"seed": 1, "fish": 1} and t.row("wetland", "tucked") == [2]
+    assert set(t.s["players"][0]["tucked_deck"]) == {"willet", "brant"}
+    assert Table({**goose, "food": {"fish": 3}}).do("draw_cards").turn_over
+
+
+def test_r20_tucking_with_one_card_left():
+    goose = {"board": on(wetland=["canada_goose"]), "food": {"seed": 1}}
+    t = Table(goose, deck=["osprey", "willet"], rest="out").do("draw_cards", "yes")
+    assert t.turn_over and t.row("wetland", "tucked") == [1] and t.food() == {}
+    # none left: not asked
+    t = Table(goose, deck=["osprey"], rest="out").do("draw_cards")
+    assert t.turn_over and t.food() == {"seed": 1}
+
+
+def test_r28_discard_egg_for_food():
+    t = Table({"board": on(forest=[eggs("american_crow", 1), eggs("blue_jay", 1)])}).do("gain_food", "die:fish", "die:seed")
+    # the jay to the right found no seed left
+    assert t.legal == [F + "1", "done"]  # not its own egg
+    t.do(F + "1")
+    assert t.asked == (0, "gain_food") and len(t.legal) == 5
+    t.do("food:rodent")
+    assert t.turn_over and t.food() == {"fish": 1, "seed": 1, "rodent": 1} and t.row("forest", "eggs") == [1, 0]
+    # a raven gives two, chosen one by one
+    t = Table({"board": on(forest=["common_raven"], wetland=[eggs("mallard", 1)])}).do("gain_food", "die:fish")
+    t.do(W + "0", "food:rodent", "food:fruit")
+    assert t.turn_over and t.food() == {"fish": 1, "rodent": 1, "fruit": 1}
+    # only its own egg: no use
+    assert Table({"board": on(forest=[eggs("american_crow", 2)])}).do("gain_food", "die:fish").turn_over
+
+
+def test_r28_discard_egg_for_cards():
+    deck = ["osprey", "willet", "brant"]
+    t = Table({"board": on(wetland=[eggs("killdeer", 1)])}, deck=deck).do("draw_cards", "done")
+    assert t.legal == [W + "0", "done"]  # its own egg will do
+    t.do(W + "0")
+    assert t.turn_over and t.hand() == set(deck) and t.row("wetland", "eggs") == [0]
+
+
+def test_draw_cards():
+    t = Table({"hand": ["carolina_wren"], "food": {"fruit": 1}}, deck=["osprey", "willet"]).do(bird("carolina_wren"))
+    assert t.turn_over and t.hand() == {"osprey", "willet"}
+
+
+def test_r15_one_card_at_a_time():
+    t = Table({"hand": ["carolina_wren"], "food": {"fruit": 1}}, deck=["osprey", "willet"], tray=["brant"])
+    t.do(bird("carolina_wren"), "deck")
+    assert t.hand() == {"osprey"} and t.asked == (0, "draw") and t.legal == ["tray:0", "deck"]
+
+
+def test_r21_r22_discard_at_the_end_of_the_turn():
+    """Two such birds: 2 + 2 + 1 cards drawn, then 2 discarded from the whole hand, and
+    only then is the tray refilled."""
+    me = {"board": on(wetland=["black_tern", "common_yellowthroat"]), "hand": ["bushtit"]}
+    t = Table(me, deck=["osprey", "willet", "brant", "anhinga", "blue_jay", "mallard"])
+    t.do("draw_cards")
+    # two birds give 2 cards, then 2 for the yellowthroat and 1 for the tern
+    assert t.asked == (0, "discard_card") and t.g.current()["n"] == 2
+    assert t.hand() == {"bushtit", "osprey", "willet", "brant", "anhinga", "blue_jay"}
+    assert t.s["tray"] == [None] * 3
+    t.do(bird("bushtit"), bird("anhinga"))
+    assert t.turn_over and t.s["tray"][0] == "mallard" and set(t.s["discard"]) == {"bushtit", "anhinga"}
+
+
+def test_r21_an_empty_hand_discards_nothing():
+    # The tern draws one card, the swallows then tuck all three.
+    row = ["barn_swallow", "tree_swallow", "purple_martin", "black_tern"]
+    t = Table({"board": on(wetland=row)}, deck=["osprey", "willet", "brant"], rest="out")
+    t.do("draw_cards", bird("osprey"), bird("willet"), bird("brant"))
+    assert t.turn_over and t.row("wetland", "tucked") == [1, 1, 1, 0] and t.s["discard"] == []
+    # With no card to draw, the tern asks for none back.
+    t = Table({"board": on(wetland=["black_tern"]), "hand": ["osprey"]}, rest="out").do("draw_cards")
+    assert t.turn_over and t.hand() == {"osprey"}
+
+
+def test_r31_all_players_draw():
+    t = Table({"board": on(wetland=["purple_gallinule"])}, deck=["osprey", "willet", "brant"], tray=["mallard"])
+    t.do("draw_cards", "tray:0", "yes")
+    # both from the deck, you first
+    assert t.turn_over and t.hand() == {"mallard", "osprey"} and t.hand(1) == {"willet"}
+
+
+def test_r23_draft_cards():
+    t = Table({"hand": ["american_oystercatcher"], "food": {"invertebrate": 2}}, deck=["osprey", "willet"], tray=["brant"])
+    t.do(bird("american_oystercatcher"), "yes", "deck")
+    assert t.asked == (0, "draw") and t.s["draft"] == ["osprey"]
+    t.do("tray:0")
+    assert t.asked == (0, "draft_pick") and set(t.legal) == {bird(b) for b in ("osprey", "willet", "brant")}
+    # until you pick, the opponent has only seen the card from the tray
+    assert {"osprey", "willet"} <= set(t.g.unseen_by(1)) and "brant" not in t.g.unseen_by(1)
+    t.do(bird("osprey"))
+    assert t.asked == (1, "draft_pick") and set(t.legal) == {bird("willet"), bird("brant")}
+    t.do(bird("willet"))
+    assert t.turn_over and t.hand() == {"osprey", "brant"} and t.hand(1) == {"willet"}
+    # each knows what the other can't have hidden
+    assert "osprey" in t.g.unseen_by(1) and "brant" not in t.g.unseen_by(1) and "willet" not in t.g.unseen_by(0)
+
+
+def test_r16_draw_tray():
+    deck = ["osprey", "willet", "anhinga"]
+    t = Table({"hand": ["brant"], "food": {"seed": 1, "fish": 1}}, tray=["mallard", None, "bushtit"], deck=deck)
+    t.do(bird("brant"))
+    assert t.turn_over and t.hand() == {"mallard", "bushtit"} and t.s["tray"] == deck
+
+
+def test_r16_the_tray_refills_after_the_turn():
+    t = Table({"board": on(wetland=["trumpeter_swan", "mallard"])}, tray=["osprey", "brant", "willet"], deck=["bushtit"])
+    t.do("draw_cards", "tray:1")
+    assert t.legal == ["tray:0", "tray:2", "deck"]
+    t.do("tray:0")
+    assert t.legal == ["tray:2", "deck"]  # the mallard's card
+    t.do("deck")
+    assert t.turn_over and t.s["tray"][2] == "willet" and None not in t.s["tray"]
+
+
+def test_draw_bonus_cards():
+    t = Table({"hand": ["atlantic_puffin"], "food": {"fish": 3}, "bonus": ["falconer"]}, bonus_deck=["ecologist", "historian"])
+    t.do(bird("atlantic_puffin"))
+    assert t.asked == (0, "keep_bonus") and t.legal == ["bonus:ecologist", "bonus:historian"]
+    t.do("bonus:historian")
+    me = t.s["players"][0]
+    assert t.turn_over and me["bonus"] == ["falconer", "historian"] and t.s["bonus_discard"] == ["ecologist"]
+    assert set(me["bonus_seen"]) == {"falconer", "historian", "ecologist"}
+
+
+def test_lay_egg():
+    t = Table({"board": on(grassland=[eggs("bairds_sparrow", 1)], forest=["house_wren"])}).do("lay_eggs", F + "0", F + "0")
+    assert t.asked == (0, "lay_egg") and t.legal == [F + "0", G + "0"]
+    t.do(G + "0")
+    assert t.turn_over and t.row("grassland", "eggs") == [2] and t.row("forest", "eggs") == [2]
+    # on itself, with no question
+    t = Table({"board": on(forest=["mourning_dove"])}).do("gain_food", "die:fish")
+    assert t.turn_over and t.row("forest", "eggs") == [1]
+
+
+def test_r24_eggs_without_room_are_lost():
+    t = Table({"board": on(grassland=["american_goldfinch"], wetland=[eggs("osprey", 2)])}).do("lay_eggs")
+    assert t.turn_over and t.row("grassland", "eggs") == [2]
+    t = Table({"board": on(grassland=[eggs("american_goldfinch", 2)])}).do("lay_eggs")
+    assert t.turn_over and t.row("grassland", "eggs") == [3]
+    t = Table({"board": on(forest=[eggs("mourning_dove", 5)])}).do("gain_food", "die:fish")
+    assert t.turn_over and t.row("forest", "eggs") == [5]
+
+
+def test_r25_r27_lay_egg_on_each():
+    board = on(forest=["house_wren", eggs("carolina_chickadee", 3), "bushtit", "blue_jay"])  # cavity, full, star, bowl
+    t = Table({"board": board, "hand": ["ash_throated_flycatcher"], "food": {"invertebrate": 2, "fruit": 1}})
+    t.do(bird("ash_throated_flycatcher"))
+    assert t.turn_over and t.row("forest", "eggs") == [1, 3, 1, 0] and t.row("grassland", "eggs") == [1]
+
+
+def test_r26_all_players_lay_egg():
+    me = {"board": on(grassland=[eggs("lazuli_bunting", 1)], forest=["blue_jay", "bushtit", "house_wren"])}
+    opp = {"board": on(forest=["hooded_warbler", "carolina_wren"], wetland=["black_tern"])}
+    t = Table(me, opp).do("lay_eggs", F + "2", F + "2", "yes")
+    assert t.asked == (0, "lay_egg") and t.legal == [F + "0", F + "1", G + "0"]  # bowl or star
+    t.do(F + "0")
+    assert t.legal == [F + "1", G + "0"]  # another bird
+    t.do(G + "0")
+    assert t.asked == (1, "lay_egg") and t.legal == [F + "0", W + "0"]
+    assert t.g.current()["bird"] == "lazuli_bunting" and t.g.current()["owner"] == 0
+    t.do(W + "0")
+    assert t.turn_over and t.row("wetland", "eggs", 1) == [1] and t.row("forest", "eggs", 1) == [0, 0]
+    # the opponent has no such nest: no question
+    t = Table({"board": on(grassland=[eggs("lazuli_bunting", 0)])}, {"board": on(forest=["carolina_wren"])}).do("lay_eggs")
+    assert t.turn_over and t.row("grassland", "eggs") == [3]
+
+
+def test_r48_play_another_bird():
+    """A chain of three in one turn, each paying its food and the egg cost of its column."""
+    me = {"hand": ["downy_woodpecker", "red_eyed_vireo", "blue_jay", "mallard"],
+          "food": {"seed": 3, "fruit": 2}, "board": on(wetland=[eggs("osprey", 2)])}
+    t = Table(me).do(bird("downy_woodpecker"), "food:seed")
+    # only birds for the forest
+    assert t.asked == (0, "play_another") and t.legal == ["done", bird("blue_jay"), bird("red_eyed_vireo")]
+    t.do(bird("red_eyed_vireo"), "food:fruit")
+    assert t.legal == ["done", bird("blue_jay")]
+    t.do(bird("blue_jay"))
+    while t.asked == (0, "pay_food"):
+        t.do(t.legal[0])
+    assert t.turn_over and t.row("forest") == ["downy_woodpecker", "red_eyed_vireo", "blue_jay"]
+    assert t.row("wetland", "eggs") == [0] and t.s["players"][0]["turns_left"] == 7
+    # it can be declined, and isn't offered without the egg
+    me["board"] = on(wetland=["osprey"])
+    assert Table(me).do(bird("downy_woodpecker"), "food:seed").turn_over
+
+
+def test_r49_house_wren_plays_in_its_own_habitat():
+    t = Table({"hand": ["house_wren", "bobolink", "blue_jay"], "food": {"invertebrate": 2, "seed": 2},
+               "board": on(wetland=[eggs("osprey", 2)])})
+    t.do(bird("house_wren"), "habitat:grassland")
+    while t.asked == (0, "pay_food"):
+        t.do("food:invertebrate")
+    assert t.asked == (0, "play_another") and t.legal == ["done", bird("bobolink")]
+
+
+def test_r44_r46_move():
+    chat = ("yellow_breasted_chat", {"eggs": 2})
+    row = [eggs("blue_grosbeak", 1), chat]
+    t = Table({"board": on(forest=row, wetland=["mallard"])}).do("gain_food", "die:fish", "die:seed")
+    assert t.asked == (0, "move") and t.legal == ["habitat:grassland", "habitat:wetland", "done"]
+    t.do("habitat:wetland")
+    assert t.row("wetland") == ["mallard", "yellow_breasted_chat"] and t.row("wetland", "eggs") == [0, 2]
+    # the forest goes on; the grosbeak is now the last bird there, and alone
+    assert t.asked == (0, "move") and t.g.current()["bird"] == "blue_grosbeak"
+    t.do("habitat:grassland")
+    assert t.turn_over and t.row("forest") == [] and t.row("grassland", "eggs") == [1]
+
+
+def test_r44_when_a_bird_cannot_move():
+    # something to its right
+    t = Table({"board": on(forest=["song_sparrow", "hooded_warbler"])}).do("gain_food", "die:fish", "die:seed")
+    assert t.turn_over
+    full = ["american_woodcock", "blue_winged_warbler", "american_robin", "bushtit", "wild_turkey"]
+    t = Table({"board": on(forest=["song_sparrow"], grassland=full)}).do("gain_food", "die:fish")
+    assert t.legal == ["habitat:wetland", "done"]
+
+
+def test_r41_repeat_power():
+    # catbird on the right of the owl: the owl hunts twice, and the cards go under the owl
+    t = Table({"board": on(forest=["barred_owl", "gray_catbird"])}, deck=["blue_jay", "bushtit"])
+    t.do("gain_food", "die:fish", "die:seed")
+    assert t.asked == (0, "repeat") and t.legal == [F + "0", "done"]
+    t.do(F + "0")
+    assert t.turn_over and t.row("forest", "tucked") == [2, 0]
+    # on its left, after the chickadee has cached once
+    t = Table({"board": on(forest=["gray_catbird", "mountain_chickadee"])}).do("gain_food", "die:fish", "die:seed", F + "1")
+    assert t.turn_over and t.row("forest", "cached") == [0, 2]
+    # A power chosen to be repeated isn't asked about again: a fish for each player.
+    t = Table({"board": on(wetland=["osprey", "gray_catbird"])}).do("draw_cards", W + "0", "no")
+    assert t.turn_over and t.food() == t.food(1) == {"fish": 1}
+
+
+def test_r42_a_repeating_bird_is_not_repeated():
+    t = Table({"board": on(forest=["gray_catbird", "northern_mockingbird"])}).do("gain_food", "die:fish", "die:seed")
+    assert t.turn_over
+    t = Table({"board": on(forest=["gray_catbird", "northern_mockingbird", "juniper_titmouse"])})
+    t.do("gain_food", "die:fish", "die:seed")
+    assert t.legal == [F + "2", "done"]
+
+
+def test_r43_repeating_a_predator():
+    """The merganser repeats predators only, and the success counts for the opponent's magpie."""
+    me = {"board": on(wetland=["hooded_merganser", "mallard", "golden_eagle"])}
+    opp = {"board": on(grassland=["black_billed_magpie"])}
+    t = Table(me, opp, deck=["osprey", "willet", "brant", "anhinga", "blue_jay"])
+    # Drawn: osprey, willet. The eagle's hunt finds the brant (114 cm): no success.
+    t.do("draw_cards", "yes")
+    # the mallard has drawn the anhinga
+    assert t.asked == (0, "repeat") and t.legal == [W + "2", "done"]
+    t.do(W + "2")
+    assert t.asked == (1, "take_die") and t.row("wetland", "tucked") == [0, 0, 1]
+    t.do("die:rodent")
+    assert t.turn_over and t.food(1) == {"rodent": 1}
+
+
+def test_r47_moving_and_repeating():
+    # The sparrow moves away, so the catbird has nothing to repeat.
+    t = Table({"board": on(forest=["gray_catbird", "song_sparrow"])}).do("gain_food", "die:fish", "die:seed", "habitat:wetland")
+    assert t.turn_over
+    # It stayed: it can be repeated, moves itself, and the catbird stays.
+    t = Table({"board": on(forest=["gray_catbird", "song_sparrow"])}).do("gain_food", "die:fish", "die:seed", "done", F + "1")
+    assert t.asked == (0, "move") and t.legal == ["habitat:grassland", "habitat:wetland"]
+    t.do("habitat:wetland")
+    assert t.turn_over and t.row("forest") == ["gray_catbird"] and t.row("wetland") == ["song_sparrow"]
+    # With the catbird to its right it isn't rightmost.
+    t = Table({"board": on(forest=["song_sparrow", "gray_catbird"])}).do("gain_food", "die:fish", "die:seed")
+    assert t.turn_over
+
+
 # ---- the birdfeeder ----
 
 def test_r07_r08_reroll_before_each_die():
@@ -481,6 +988,188 @@ def test_r08_a_reroll_can_be_repeated():
             assert "reroll" in t.legal
             return
     raise AssertionError("no such roll")
+
+
+def test_r09_reroll_during_powers():
+    # "if available" with nothing that fits
+    t = Table({"board": on(forest=["great_crested_flycatcher"])}, dice={"fish": 2, "rodent": 1}).do("gain_food", "die:rodent")
+    assert t.legal == ["reroll", "done"]
+    # and for the opponent's gain in your turn
+    t = Table({"board": on(forest=["annas_hummingbird"])}, dice={"fish": 2, "rodent": 1})
+    t.do("gain_food", "die:rodent", "opponent_first")
+    assert t.asked == (1, "take_die") and t.legal == ["die:fish", "reroll", "done"]
+
+
+def test_r10_the_last_die_refills_the_feeder_at_once():
+    # so the owl has no dice outside to roll
+    t = Table({"board": on(forest=["eastern_screech_owl"])}, dice={"seed": 1}).do("gain_food", "die:seed")
+    assert t.turn_over and sum(t.dice().values()) == 5
+    assert sum(t.s["last_roll"].values()) == 0 and t.row("forest", "cached") == [0]
+
+
+# ---- the deck ----
+
+def test_r17_an_empty_deck_is_reshuffled():
+    old = ["osprey", "willet", "brant"]
+    t = Table({"board": on(wetland=["trumpeter_swan", "roseate_spoonbill"])}, deck=["mallard"], discard=old, rest="out")
+    t.do("draw_cards")
+    s = t.s
+    # The mallard, then one of the old discards; the other two go to the tray.
+    assert t.turn_over and "mallard" in t.hand() and len(t.hand() & set(old)) == 1
+    assert s["discard"] == s["deck"] == [] and len([c for c in s["tray"] if c]) == 2
+
+
+def test_r17_the_bonus_deck_is_reshuffled():
+    rest = ["anatomist", "backyard_birder", "bird_counter", "bird_feeder", "breeding_manager", "cartographer",
+            "enclosure_builder", "falconer", "fishery_manager", "food_web_expert", "forester", "historian",
+            "large_bird_specialist", "nest_box_builder", "omnivore_expert", "oologist", "passerine_specialist",
+            "photographer", "platform_builder", "prairie_manager", "rodentologist", "visionary_leader",
+            "viticulturalist", "wetland_scientist", "wildlife_gardener"]
+    t = Table({"hand": ["atlantic_puffin"], "food": {"fish": 3}}, bonus_discard=rest).do(bird("atlantic_puffin"))
+    assert "bonus:ecologist" in t.legal and len(t.legal) == 2
+    t.do("bonus:ecologist")
+    assert len(t.s["bonus_deck"]) == 24 and len(t.s["bonus_discard"]) == 1
+
+
+def test_r18_r19_no_cards_at_all():
+    t = Table({"board": on(wetland=[eggs("purple_gallinule", 1)])}, rest="out").do("draw_cards")
+    assert t.turn_over and t.hand() == set()
+    # the hunt fails, and the vulture gets nothing
+    t = Table({"board": on(forest=["barred_owl"])}, {"board": on(forest=["black_vulture"])}, rest="out")
+    t.do("gain_food", "die:fish")
+    assert t.turn_over and t.row("forest", "tucked") == [0]
+    t = Table({"board": on(wetland=["american_coot"]), "hand": ["osprey"]}, rest="out").do("draw_cards", bird("osprey"))
+    assert t.turn_over and t.hand() == set() and t.row("wetland", "tucked") == [1]
+
+
+# ---- pink powers ----
+
+def test_r34_r38_pink_lay_eggs():
+    cowbird = {"board": on(grassland=["bronzed_cowbird"], forest=["blue_jay", "bushtit", "house_wren"])}
+    t = Table({"board": on(grassland=[eggs("bairds_sparrow", 0)], wetland=["house_finch"])}, cowbird)
+    t.do("lay_eggs", W + "0", W + "0")
+    # after the mat's eggs, before the sparrow's; a bowl or star nest
+    assert t.asked == (1, "lay_egg") and t.legal == [F + "0", F + "1"]
+    assert t.g.current()["bird"] == "bronzed_cowbird" and t.g.current()["owner"] == 1
+    t.do(F + "1")
+    assert t.asked == (0, "lay_egg") and t.row("forest", "eggs", 1) == [0, 1, 0]
+    # A power that lays is not the action.
+    t = Table({"board": on(forest=["mourning_dove"])}, cowbird).do("gain_food", "die:fish")
+    assert t.turn_over and t.row("forest", "eggs", 1) == [0, 0, 0]
+    # not on itself: the avocet has a ground nest, and is the only one
+    t = Table({"board": on(wetland=["house_finch"])}, {"board": on(wetland=["american_avocet"])}).do("lay_eggs")
+    assert t.turn_over and t.row("wetland", "eggs", 1) == [0]
+    # nor with a cavity nest
+    t = Table({}, {"board": on(wetland=["barrows_goldeneye"], forest=["house_wren", "blue_jay"])}).do("lay_eggs")
+    assert t.turn_over and t.row("forest", "eggs", 1) == [1, 0] and t.row("wetland", "eggs", 1) == [0]
+
+
+def test_r38_pink_gain_food():
+    shrike = {"board": on(grassland=["loggerhead_shrike"])}
+    t = Table({}, shrike).do("gain_food", "die:rodent")
+    assert t.turn_over and t.row("grassland", "cached", 1) == [1] and t.food(1) == {}
+    t = Table({}, shrike).do("gain_food", "die:fish")
+    assert t.row("grassland", "cached", 1) == [0]
+    # the food bought with a card is part of the action
+    me = {"board": on(forest=["american_redstart"]), "hand": ["osprey"]}
+    t = Table(me, shrike).do("gain_food", "die:fish", bird("osprey"), "die:rodent")
+    assert t.row("grassland", "cached", 1) == [1]
+    # the redstart's rodent is not
+    t = Table(me, shrike).do("gain_food", "die:fish", "done", "die:rodent")
+    assert t.turn_over and t.row("grassland", "cached", 1) == [0]
+
+
+def test_r39_r63_pink_bird_played():
+    kingbird = {"board": on(forest=["eastern_kingbird"])}
+    t = Table({"hand": ["red_crossbill"], "food": {"seed": 2}}, kingbird).do(bird("red_crossbill"))
+    assert t.turn_over and t.food(1) == {"invertebrate": 1}
+    # another habitat
+    t = Table({"hand": ["mallard"], "food": {"seed": 1}}, kingbird).do(bird("mallard"))
+    assert t.turn_over and t.food(1) == {}
+    # moving in is not playing
+    t = Table({"board": on(wetland=["song_sparrow"])}, kingbird).do("draw_cards", "habitat:forest")
+    assert t.turn_over and t.food(1) == {}
+    # Through a power it is, and the reaction comes before the new bird's own power.
+    lark = {"board": on(grassland=["horned_lark"]), "hand": ["osprey", "willet"]}
+    t = Table({"hand": ["american_goldfinch"], "food": {"seed": 2}}, lark).do(bird("american_goldfinch"))
+    assert t.asked == (1, "tuck") and t.food() == {}
+    t.do(bird("willet"))
+    assert t.turn_over and t.food() == {"seed": 3} and t.row("grassland", "tucked", 1) == [1] and t.hand(1) == {"osprey"}
+    # a kingfisher on the second bird of a chain
+    me = {"hand": ["great_egret", "mallard"], "food": {"fish": 2, "rodent": 1, "seed": 1}, "board": on(forest=[eggs("house_wren", 1)])}
+    t = Table(me, {"board": on(wetland=["belted_kingfisher"])}).do(bird("great_egret"))
+    while t.asked == (0, "pay_food"):
+        t.do("yes" if "yes" in t.legal else t.legal[0])
+    assert t.food(1) == {"fish": 1}
+    t.do(bird("mallard"))
+    assert t.turn_over and t.food(1) == {"fish": 1}  # once a turn
+
+
+def test_r36_r40_scavengers():
+    """All three react to one success, left to right, forest first."""
+    opp = {"board": on(forest=["black_vulture"], grassland=["black_billed_magpie"], wetland=["turkey_vulture"])}
+    t = Table({"board": on(forest=["barred_owl"])}, opp, deck=["blue_jay"]).do("gain_food", "die:fish", "yes")
+    birds = []
+    for d in ("die:rodent", "die:fruit", "done"):
+        assert t.asked == (1, "take_die")
+        birds.append(t.g.current()["bird"])
+        t.do(d)
+    assert birds == ["black_vulture", "black_billed_magpie", "turkey_vulture"]
+    assert t.turn_over and t.food(1) == {"rodent": 1, "fruit": 1}
+    # a failed hunt sets off nothing
+    t = Table({"board": on(forest=["barred_owl"])}, opp, deck=["mallard"]).do("gain_food", "die:fish", "yes")
+    assert t.turn_over
+    # caching is a success too
+    seen = set()
+    for seed in range(20):
+        t = Table({"board": on(forest=["american_kestrel"])}, opp, dice={"fish": 1, "seed": 1}, seed=seed)
+        t.do("gain_food", "die:fish", "yes")
+        cached = t.row("forest", "cached") == [1]
+        assert t.asked == ((1, "take_die") if cached else (1, "turn"))
+        seen.add(cached)
+    assert seen == {True, False}
+
+
+def test_r33_r64_once_between_turns():
+    opp = {"board": on(forest=["black_vulture"])}
+    me = {"board": on(forest=["barred_owl", "coopers_hawk", "red_shouldered_hawk"])}
+    t = Table(me, opp, deck=["blue_jay", "bushtit", "bobolink"], dice={"seed": 2, "fish": 3})
+    t.do("gain_food", "die:seed", "die:fish", "yes")
+    # declining the first success doesn't use the power up
+    t.do("done", "yes", "die:fish")
+    assert t.turn_over and t.food(1) == {"fish": 1} and t.row("forest", "tucked") == [1, 1, 1]
+    # rerolling for it does, even if no die is taken then
+    t = Table(me, opp, deck=["blue_jay", "bushtit", "bobolink"], dice={"seed": 1, "fish": 3})
+    t.do("gain_food", "die:seed", "die:fish", "yes", "reroll", "done")
+    assert t.turn_over and t.food(1) == {} and t.row("forest", "tucked") == [1, 1, 1]
+    # ready again once the owner's turn begins
+    assert t.row("forest", "used", 1) == [False]
+    # never on its owner's own turn
+    t = Table({"board": on(forest=["black_vulture", "barred_owl"])}, deck=["blue_jay"]).do("gain_food", "die:seed", "die:fish")
+    assert t.turn_over and t.row("forest", "tucked") == [0, 1]
+    # still after its owner's last turn
+    t = Table({"turns_left": 1, "board": on(forest=["barred_owl"])}, {**opp, "turns_left": 0}, deck=["blue_jay"], round=4)
+    t.do("gain_food", "die:fish", "yes")
+    assert t.asked == (1, "take_die")
+
+
+# ---- what players can see ----
+
+def test_r60_r61_what_a_seat_cannot_see():
+    opp = {"hand": ["osprey", "willet", "brant"], "shown": ["brant"], "board": on(wetland=[("mallard", {"tucked": 2})]),
+           "tucked_seen": ["bushtit"], "tucked_hand": ["bobolink"]}
+    t = Table({"hand": ["blue_jay"]}, opp, tray=["anhinga"], discard=["horned_lark"], deck=["killdeer"])
+    hidden = set(t.g.unseen_by(0))
+    assert {"osprey", "willet", "bobolink", "killdeer"} <= hidden
+    assert not hidden & {"brant", "mallard", "bushtit", "blue_jay", "anhinga", "horned_lark"}
+    assert "blue_jay" in t.g.unseen_by(1) and "osprey" not in t.g.unseen_by(1)
+
+
+def test_r61_cards_from_the_tray_stay_known():
+    t = Table({}, {"hand": ["bushtit"]}, tray=["osprey", "brant", "willet"], deck=["mallard"]).do("draw_cards", "tray:0")
+    assert "osprey" not in t.g.unseen_by(1) and t.s["players"][0]["shown"] == ["osprey"]
+    t = Table({}, tray=["osprey", "brant", "willet"], deck=["mallard"]).do("draw_cards", "deck")
+    assert "mallard" in t.g.unseen_by(1) and t.s["players"][0]["shown"] == []
 
 
 # ---- the module ----
@@ -509,3 +1198,21 @@ def test_same_seed_and_answers_same_game():
 def test_vocabulary():
     assert len(wc.ANSWERS) == wc.N_ANSWERS == len(set(wc.ANSWERS)) == 249
     assert wc.ANSWERS[-180:] == [bird(b) for b in BIRDS]
+
+
+# Rulings with nothing for the engine to do.
+NO_TEST = {
+    37: "can't happen with two players",
+    45: "every bird that can move has all three habitats on its card",
+    59: "food is public: for the view and the table",
+}
+
+
+def test_every_ruling_has_a_test():
+    text = (ROOT / "docs" / "wingspan-rulings.md").read_text(encoding="utf-8")
+    rulings = {int(n) for n in re.findall(r"^\| (\d+) \|", text, re.M)}
+    tested = {int(n) for name in globals() if name.startswith("test_") for n in re.findall(r"_r(\d+)", name)}
+    assert rulings == set(range(1, max(rulings) + 1))
+    assert tested | set(NO_TEST) == rulings and not tested & set(NO_TEST)
+    movers = [b for b in BIRDS.values() if (b["power"] or {}).get("effect") == "move_if_rightmost"]
+    assert all(b["habitats"] == list(HABITATS) for b in movers)
