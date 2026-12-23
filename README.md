@@ -12,7 +12,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 
 | What | Command |
 |---|---|
-| Tests | `.venv/Scripts/python -m pytest -q` |
+| Tests | `.venv/Scripts/python -m pytest -q` (every pull request runs them all: `.github/workflows/tests.yml`) |
 | Train / resume | `python -m tabletop_rl.rl.train --game seven_wonders --run-dir runs/v1 --resume --minutes 60 --workers 8 --envs-per-worker 64 --games-per-iter 1024` |
 | Evaluate | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --games 1200` |
 | Ladder | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --ladder runs/v1` |

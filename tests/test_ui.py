@@ -4,6 +4,7 @@ between them."""
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 import subprocess
 import sys
@@ -23,15 +24,26 @@ from tabletop_rl.games.seven_wonders.sim import run_game  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-LOGS = ROOT / "logs"
 SAMPLE = "samples/greedy-random-random_seed1.json"
 ANNOTATED = "samples/annotated-greedy_seed7.json"
 UI_DIR = ROOT / "tabletop_rl" / "ui"
 
 
 @pytest.fixture(scope="module")
-def client():
-    return TestClient(create_app(LOGS))
+def logs(tmp_path_factory):
+    """A logs directory with one plain and one annotated game."""
+    spec = importlib.util.spec_from_file_location("make_annotated_sample", ROOT / "scripts" / "make_annotated_sample.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    root = tmp_path_factory.mktemp("logs")
+    save(run_game(1, [make_bot(n) for n in ("greedy", "random", "random")])[0], root / SAMPLE)
+    save(run_game(7, [script.AnnotatedGreedyBot(), script.AnnotatedGreedyBot(), make_bot("random")])[0], root / ANNOTATED)
+    return root
+
+
+@pytest.fixture(scope="module")
+def client(logs):
+    return TestClient(create_app(logs))
 
 
 # --------------------------------------------------------------------------- #
@@ -51,8 +63,8 @@ def test_list_logs(client):
     assert e["annotated"] is False
 
 
-def test_view_count_and_final_scores(client):
-    log = load(LOGS / SAMPLE)
+def test_view_count_and_final_scores(client, logs):
+    log = load(logs / SAMPLE)
     r = client.get(f"/api/logs/{SAMPLE}")
     assert r.status_code == 200
     d = r.json()
@@ -73,8 +85,8 @@ def test_view_count_and_final_scores(client):
     assert [p["vp"] for p in d["views"][-1]["players"]] == rows["Total"]
 
 
-def test_annotations_pass_through(client):
-    log = load(LOGS / ANNOTATED)
+def test_annotations_pass_through(client, logs):
+    log = load(logs / ANNOTATED)
     assert log.annotations
     d = client.get(f"/api/logs/{ANNOTATED}").json()
     ann = d["annotations"]
@@ -239,8 +251,8 @@ def test_toy_plugin_through_generic_shell(tmp_path):
 # --------------------------------------------------------------------------- #
 # Table renderer data: structured cards / boards and per-step moves
 # --------------------------------------------------------------------------- #
-def test_context_has_structured_cards_and_boards():
-    log = load(LOGS / SAMPLE)
+def test_context_has_structured_cards_and_boards(logs):
+    log = load(logs / SAMPLE)
     ctx = PLUGIN.context(log)
     temple = next(c for c in ctx["cards"].values() if c["name"] == "Temple")
     assert temple["cost_data"] == {"wood": 1, "clay": 1, "glass": 1}
