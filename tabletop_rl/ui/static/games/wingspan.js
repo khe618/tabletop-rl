@@ -500,6 +500,7 @@ function show(container, view, ctx) {
   ui.prev = same && ui.view && ui.view.step < view.step ? ui.view : null;
   if (!same) { ui.big = null; ui.tab = "mat"; ui.picked = null; ui.setup = null; ui.asked = ""; }
   Object.assign(ui, { container, view, ctx, sent: false });
+  if (ui.mode === "play" && ui.locked && view.ask && !view.setup) ui.sent = true;     // answered, and drawn again meanwhile
   const a = view.ask, key = a ? `${view.step}/${a.seat}/${a.kind}` : "";
   if (key !== ui.asked) {
     ui.asked = key;

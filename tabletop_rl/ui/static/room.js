@@ -92,7 +92,7 @@ const fresh = () => ({
   ws: null, wsDelay: WS_MIN, wsTimer: null, pollTimer: null, pingTimer: null, tickTimer: null,
   down: false, syncing: false, again: false, gone: false,
   mode: null,          // what the board shows: "lobby" | "game" | "gone"
-  renderer: null, ctx: null, ctxKey: "", view: null, viewVersion: null,
+  renderer: null, ctx: null, ctxKey: "", view: null, viewVersion: null, answered: null,
   busy: false, overDismissed: false, overWaiting: false,
   confirm: null,       // seat whose "remove / free" is awaiting its confirm click
   floatHtml: "",
@@ -628,10 +628,11 @@ function paintGame() {
   const d = R.view;
   const s = d.status;
   const you = d.you ?? null;
-  const mine = you != null && !s.done && s.waiting.includes(you);
+  // a table already answered may be drawn again before the next one arrives
+  const mine = you != null && !s.done && s.waiting.includes(you) && s.step !== R.answered;
   const board = $("board");
   try {
-    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i, then) => act(i, then), onUndo: you != null && s.undo === you ? undo : null, locked: !mine, waiting: s.waiting, history: d.history, final: s.done ? s.final : null });
+    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i, then) => act(i, then), onUndo: you != null && s.undo === you && s.step !== R.answered ? undo : null, locked: !mine, waiting: s.waiting, history: d.history, final: s.done ? s.final : null });
   } catch (e) {
     console.error(e);
     board.innerHTML = `<div class="error-box">${you == null
@@ -671,6 +672,7 @@ async function send(what, body, failed) {
   const g = gen;   // a late reply must not touch a page that left this room
   const r = R;
   r.busy = true;
+  r.answered = r.view?.status.step ?? null;
   document.body.classList.add("play-busy");
   try {
     await api(`/api/rooms/${rid()}/${what}`, { body, seat: R.creds.seat_token });
@@ -678,6 +680,7 @@ async function send(what, body, failed) {
     if (g === gen) {
       toast(`${failed}: ${e.message}`);
       R.viewVersion = null;   // redraw the table as the server has it
+      R.answered = null;
     }
   } finally {
     r.busy = false;

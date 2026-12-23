@@ -291,7 +291,7 @@
   :where(.game-wingspan) .own { flex-basis: 240px; min-height: 240px; }
   :where(.game-wingspan) .mat { gap: 4px; }
   :where(.game-wingspan) .row { padding: 4px; }
-  :where(.game-wingspan) .ra { padding: 5px 8px; }
+  :where(.game-wingspan) .ra { padding: 3px 8px; line-height: 1.15; }
   :where(.game-wingspan) .pl .pw { height: 17px; padding-block: 1px; }
   :where(.game-wingspan) .wide .mn { height: 38px; }
   :where(.game-wingspan) .qbox { min-height: 48px; padding: 5px 12px; }
