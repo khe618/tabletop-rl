@@ -1,0 +1,23 @@
+[package]
+name = "wingspan_core"
+version = "0.1.0"
+edition = "2021"
+description = "Two-player Wingspan rules engine (base game), exposed to Python via PyO3"
+publish = false
+
+[lib]
+name = "wingspan_core"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Off for `cargo test --no-default-features`: the rules need no Python.
+default = ["python"]
+python = ["dep:pyo3"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py312", "extension-module"], optional = true }
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
