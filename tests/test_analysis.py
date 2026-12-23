@@ -130,14 +130,14 @@ def test_samples_carry_theirs():
         raw = json.loads(path.read_text(encoding="utf-8"))
         assert raw["analysis"]["wins"], path.name
         # the home page's demo also has what its front seat's moves cost
-        demo = path.name == "v2-agent-selfplay_seed2026.json"
+        demo = path.name == "v2-agent-selfplay_seed2044.json"
         assert bool(raw["analysis"]["moves"]) == (demo or bool(raw.get("review"))), path.name
         if demo:
             assert all(len(seats["0"]) > 1 for seats in raw["analysis"]["moves"].values()) and len(raw["analysis"]["moves"]) > 15
-            # no blunder among the moves it plays most often: that would puzzle people on the home page
+            # what it plays most is never clearly worse than another move: that would puzzle people on the home page
             for i, seats in raw["analysis"]["moves"].items():
                 probs = raw["annotations"][i]["0"]["probs"]
-                assert seats["0"][max(probs, key=probs.get)][1] < 0.06, i
+                assert seats["0"][max(probs, key=probs.get)][1] < 0.03, i
 
 
 class Slow:
