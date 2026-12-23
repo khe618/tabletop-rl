@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Introducing tabletop-rl: tabletop-rl</title>
-  <meta name="description" content="Train a bot to play a game of stones in your browser, then see what we tried when our 7 Wonders bot stopped improving.">
+  <meta name="description" content="Watch a bot work out blackjack's strategy card for itself, then see what we tried when our 7 Wonders bot stopped improving.">
   <meta property="og:title" content="Introducing tabletop-rl">
-  <meta property="og:description" content="Train a bot to play a game of stones in your browser, then see what we tried when our 7 Wonders bot stopped improving.">
+  <meta property="og:description" content="Watch a bot work out blackjack's strategy card for itself, then see what we tried when our 7 Wonders bot stopped improving.">
   <meta property="og:type" content="article">
   <link rel="canonical" href="/blog/introducing-tabletop-rl">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -37,20 +37,22 @@
       <p>Suppose we're building a wonder stage in Age III. The player on our left already has four science symbols. If we bury a green card instead of passing it on, how much does that help us? How much does it help the player on our right?</p>
       <p>At the table we only get to see how one of those choices works out. With a bot in each seat we can play the same deal twice and change which card goes under the wonder.</p>
 
-      <h2>Learning to play with 21 stones</h2>
-      <p>Take turns removing one, two or three stones from a pile. Whoever takes the last stone wins. When you play, you start with 21 stones.</p>
-      <p>The bot plays both sides in practice. It keeps a table of moves, with a row for each possible pile size. After each game it raises the ratings of the winner's moves and lowers those of the loser's. This way of learning from the outcome is called reinforcement learning.</p>
+      <h2>Learning blackjack from nothing</h2>
+      <p>Before 7 Wonders, here is a smaller bot learning blackjack. You try to get closer to 21 than the dealer without going over. On your turn you can hit (take a card), stand (stop) or double (double your bet and take exactly one more card). The dealer has no choices: they draw until they reach 17.</p>
+      <p>Because the dealer follows fixed rules, the best move in every situation can be worked out exactly. Players carry the answers on a printed strategy card. We didn't give our bot the card. We told it which moves were allowed and how much it won or lost at the end of each hand.</p>
+      <p>The bot keeps a table with a row for each situation. It writes down how each move turns out on average, and plays whichever has done best so far. It also makes some moves at random, or it might never find out that something else works better. This way of learning from the outcome is called reinforcement learning.</p>
 
       <figure class="fig">
-        <h3>Train it yourself</h3>
-        <p class="note">Practice games start with a random number of stones between 1 and 21.</p>
-        <div id="stones"></div>
+        <h3>Watch it fill in the strategy card</h3>
+        <p class="note">This is a recording of 20 billion practice hands, starting slowly and speeding up. In the hands, the dealer's cards are on top. Pick any square to see what the bot learned there.</p>
+        <div id="practice"></div>
+        <figcaption>We simplified the rules: every card is always equally likely, pairs can't be split, and the dealer stands on every 17. A casino's card will differ in a few squares. In practice we dealt every square equally often, so the bot also got to know the rare ones. The costs are for normally dealt hands.</figcaption>
       </figure>
 
-      <p>Watch what the bot takes when there are five stones left. Taking one leaves four. Whatever the other player takes, we can take the rest. Once the bot reliably takes the last few stones, its rating for leaving four should rise. The same reasoning works for eight, twelve and every other multiple of four.</p>
+      <p>The bot has 221 of the 260 squares right after about 100,000 hands, and 256 after 7 million. The last few take much longer because the choices are so close. With 16 against a dealer's 10, hitting beats standing by about six hundredths of a cent on a $1 bet. The bot kept changing its mind there until it had played about 3 billion hands. After that it had the whole card right and stayed there. Perfect play still loses money, just slowly.</p>
 
       <h2>How we rate a hand in 7 Wonders</h2>
-      <p>A table like that would need a row for every combination of hand and cities the bot could see. Almost every row would be blank. We use a neural network, a computer model that learns to recognise patterns across games. It takes the information available to one player and assigns each legal move a probability.</p>
+      <p>A table like that works for 260 opening situations. For 7 Wonders it would need a row for every combination of hand and cities the bot could see, and almost every row would be blank. We use a neural network, a computer model that learns to recognise patterns across games. It takes the information available to one player and assigns each legal move a probability.</p>
 
       <figure class="fig">
         <h3>One decision by the 7 Wonders bot</h3>

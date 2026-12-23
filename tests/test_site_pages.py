@@ -160,6 +160,29 @@ def test_article_numbers(client):
     names = {c["name"] for c in d["map"]["cards"]}
     assert all(c["name"] in names for q in d["quiz"] for c in q["cards"])
     assert all(max(c["won"][0] for c in q["cards"]) > 0 and abs(sum(c["odds"] for c in q["cards"]) - 1) < .02 for q in d["quiz"])
+    # the quiz's tables, drawn by the game's renderer, are the deals behind its numbers, and hide what we can't see
+    for q in d["quiz"]:
+        me, *others = q["view"]["players"]
+        can = {d["quiz_cards"][e["card"]]["name"] for e in me["legal"] if e["kind"] == "build"}
+        assert len(me["hand"]) == 7 and can == {c["name"] for c in q["cards"]}
+        assert [f"{s['wonder']}, {s['side']}" for s in q["seats"]] == [d["boards"][b] for b in q["boards"]]
+        assert all(p["hand"] == [] for p in others)
+
+
+def test_blackjack_recording(client):
+    """The introduction's bot ends on the exact strategy card, and its hands can be drawn."""
+    d = client.get("/static/blog/blackjack.json").json()
+    steps, first, last = d["steps"], d["steps"][0], d["steps"][-1]
+    assert [s["at"] for s in steps] == sorted({s["at"] for s in steps}) and last["at"] == d["total"]
+    assert len(d["learned"]) == len(d["exact"]) == 260
+    answer = "".join("shd"[v.index(max(v))] for v in d["exact"])
+    assert all(len(s["card"]) == 260 and s["right"] == sum(a == b for a, b in zip(s["card"], answer)) for s in steps)
+    assert first["right"] == 0 and last["card"] == answer
+    assert abs(last["per100"] - d["perfect"]) < .01
+    # what the bot saw agrees with the exact values, worked out separately
+    assert max(abs(a - b) for x, y in zip(d["learned"], d["exact"]) for a, b in zip(x, y)) < .01
+    hand = re.compile(r"[A2-9TJQK]{3}(h[A2-9TJQK])*(s|d[A2-9TJQK])?(/[A2-9TJQK]{2,})?[-+=]")
+    assert all(hand.fullmatch(h) for s in steps for h in s["hands"])
 
 
 def test_installed_package_has_every_page():

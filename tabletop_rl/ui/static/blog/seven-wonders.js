@@ -1,7 +1,7 @@
 // Figures of "What a self-taught bot says about three-player 7 Wonders".
 // The numbers come from scripts/wonders_study.py figures.
 
-import { esc } from "../common.js";
+import { esc, loadGame } from "../common.js";
 import { bars, columns, DOWN, figure, MUTED, signed, tips, UP } from "./figures.js";
 
 const CARD = { brown: "#8a5a2b", grey: "#8a9096", blue: "#3279bd", yellow: "#d9a21b", red: "#c0392f", green: "#23854a", purple: "#8a5bb5" };
@@ -11,30 +11,70 @@ const pct = (v) => `${Math.round(v)}%`;
 
 // ------------------------------------------------------------------ the quiz
 const NOTES = [
-  "It makes wood or stone, whichever you need that turn, and neighbours pay you to use it.",
+  "Timber Yard makes wood or stone, whichever you need that turn, and neighbours pay you to use it.",
   "This Babylon wants science, and six of the twelve science cards need papyrus. Press makes it.",
   "Clay Pit and Timber Yard are both strong. Which one is better depends on the wonder.",
   "The bot starts on science at once. Babylon is built for it, and the neighbour with Halikarnassos often wants it too.",
   "The bot gets this one wrong. It is 92% sure of Scriptorium, which does less than half as well as Timber Yard.",
 ];
-figure("quiz", (box) => {
-  let at = 0, lost = 0;
-  const draw = (mine = -1) => {
-    const q = d.quiz[at], done = mine >= 0, [me, left, right] = q.boards.map((b) => d.boards[b]);
-    const top = Math.max(...q.cards.map((c) => c.won[0])), likes = Math.max(...q.cards.map((c) => c.odds));
-    const best = q.cards.find((c) => c.won[0] === top);
-    if (done) lost += top - q.cards[mine].won[0];
-    box.innerHTML = `<p class="note">Hand ${at + 1} of ${d.quiz.length}. You have <b>${esc(me)}</b>. On your left is ${esc(left)}, on your right ${esc(right)}. Which card do you build?</p>
-      <div class="b-hand">${q.cards.map((c, i) => `<button type="button" class="b-card${i === mine ? " b-mine" : ""}${done && c === best ? " b-best" : ""}" style="--c:${CARD[c.color]}" data-k="${i}"${done ? " disabled" : ""}>
-        <span><strong>${esc(c.name)}</strong></span><span>${esc(says[c.name])}</span>${done ? `<em>${pct(c.won[0])}<small>${c.odds === likes ? "the bot’s choice" : "wins"}</small></em>` : ""}</button>`).join("")}</div>
-      <p class="b-say" aria-live="polite">${done ? `${q.cards[mine] === best ? `<b>${esc(best.name)} is the best card here.</b>` : `<b>${esc(q.cards[mine].name)} wins ${pct(q.cards[mine].won[0])}; ${esc(best.name)} wins ${pct(top)}.</b>`} ${NOTES[at]}` : `Cards you couldn’t afford on the first turn are left out.`}</p>
-      ${done ? (at + 1 < d.quiz.length ? `<button type="button" class="s-act" data-next>Next hand</button>` : `<p><b>Over five hands you gave up ${Math.round(lost)} points of win chance.</b> Picking at random would give up about ${Math.round(luck)}.</p><button type="button" class="s-act" data-again>Start again</button>`) : ""}`;
-    box.querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => { draw(+b.dataset.k); box.querySelector("[data-next],[data-again]").focus(); }));
-    box.querySelector("[data-next]")?.addEventListener("click", () => { at++; draw(); box.querySelector("[data-k]").focus(); });
-    box.querySelector("[data-again]")?.addEventListener("click", () => { at = 0; lost = 0; draw(); box.querySelector("[data-k]").focus(); });
+// The table is the game's own, in the mode the home page uses: a picture without
+// controls, with a percentage on each card of the hand once there is one to show.
+figure("quiz", async (box) => {
+  const game = await loadGame({ renderer: "/static/games/seven_wonders.js", stylesheet: "/static/games/seven_wonders.css" });
+  const id = Object.fromEntries(Object.entries(d.quiz_cards).map(([k, c]) => [c.name, k]));
+  let at = 0, lost = 0, mine = null, ctx;
+  box.innerHTML = `<p class="note b-turn"></p><div class="b-table7"></div><div class="b-verdict"><p class="b-say" aria-live="polite"></p><button type="button" class="s-act main" hidden></button></div>`;
+  const [turn, table, say, next] = [".b-turn", ".b-table7", ".b-say", "button"].map((s) => box.querySelector(s));
+  const option = (card) => d.quiz[at].cards.find((c) => id[c.name] === card);
+  const best = () => d.quiz[at].cards.reduce((a, c) => (c.won[0] > a.won[0] ? c : a));
+  // the renderer redraws the hand whenever its size changes: make its cards buttons again each time
+  const wire = () => table.querySelectorAll("[data-hand] .card").forEach((el) => {
+    if (el.dataset.wired) return;
+    el.dataset.wired = "1";
+    const c = option(el.dataset.card), open = c && !mine;
+    el.classList.toggle("b-yours", el.dataset.card === mine);
+    el.classList.toggle("b-can", !!open);
+    el.classList.toggle("b-cannot", !c);
+    if (open) { el.tabIndex = 0; el.setAttribute("role", "button"); }
+    el.setAttribute("aria-label", `${el.getAttribute("aria-label")}${!c ? ". You can’t afford it" : mine ? `. Wins ${pct(c.won[0])}` : ""}`);
+  });
+  new MutationObserver(wire).observe(table, { childList: true, subtree: true });
+  const draw = () => {
+    const q = d.quiz[at], view = structuredClone(q.view), top = best();
+    if (mine) view.players[0].next = { card: id[top.name], card_kind: "build" };
+    const moves = mine ? q.cards.map((c) => ({ card: id[c.name], kind: "build", p: c.won[0] / 100, chosen: c === top })) : [];
+    game.render(table, view, ctx, { demo: { odds: [{ seat: 0, moves }], reveal: !!mine } });
+    wire();
   };
-  const luck = d.quiz.reduce((s, q) => { const w = q.cards.map((c) => c.won[0]); return s + Math.max(...w) - w.reduce((a, b) => a + b) / w.length; }, 0);
-  draw();
+  const deal = () => {
+    const q = d.quiz[at], poor = q.view.players[0].hand.length > q.cards.length;
+    mine = null;
+    ctx = { cards: d.quiz_cards, colors: Object.keys(CARD), seats: q.seats };
+    turn.innerHTML = `Hand ${at + 1} of ${d.quiz.length}. You have <b>${esc(d.boards[q.boards[0]])}</b>. Pick a card from your hand to build.${poor ? " You can’t afford the faded ones." : ""}`;
+    say.innerHTML = "";
+    next.hidden = true;
+    draw();
+  };
+  const choose = (card) => {
+    const c = option(card), top = best();
+    if (!c || mine) return;
+    mine = card;
+    lost += top.won[0] - c.won[0];
+    draw();
+    turn.innerHTML = `Hand ${at + 1} of ${d.quiz.length}. The percentage on each card is how often you come first after building it. The best card is highlighted and your pick is outlined.`;
+    const bot = d.quiz[at].cards.reduce((a, x) => (x.odds > a.odds ? x : a));
+    say.innerHTML = `<b>${c === top ? `${esc(top.name)} is the best card here.` : `${esc(c.name)} wins ${pct(c.won[0])}; ${esc(top.name)} wins ${pct(top.won[0])}.`}</b> ${bot !== top ? "" : c === top ? "The bot agrees. " : `The bot would build ${esc(top.name)}. `}${NOTES[at]}`
+      + (at + 1 < d.quiz.length ? "" : `<br><b>Over five hands you gave up ${Math.round(lost)} points of win chance.</b> Picking at random would give up about ${Math.round(luck)}.`);
+    next.textContent = at + 1 < d.quiz.length ? "Next hand" : "Start again";
+    next.hidden = false;
+    next.focus({ preventScroll: true });
+  };
+  const hit = (e) => { const el = e.target.closest("[data-hand] .card"); if (el) choose(el.dataset.card); };
+  table.addEventListener("click", hit);
+  table.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.closest("[data-hand] .card")) { e.preventDefault(); hit(e); } });
+  next.addEventListener("click", () => { if (at + 1 < d.quiz.length) at++; else { at = 0; lost = 0; } deal(); table.querySelector(".b-can")?.focus({ preventScroll: true }); });
+  const luck = d.quiz.reduce((s, q) => { const w = q.cards.map((c) => c.won[0]); return s + Math.max(...w) - w.reduce((x, y) => x + y) / w.length; }, 0);
+  deal();
 });
 
 // ------------------------------------------------------------------ opening cards
