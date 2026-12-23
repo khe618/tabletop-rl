@@ -11,14 +11,10 @@
 // The server gives each game a secret token when it is created; seat views
 // and moves need it (header X-Play-Token). It is kept in localStorage under
 // play.token.<id>, so only the browser that started a game can play it.
-// Finished games' log paths go to localStorage "logs.mine", which the replay
-// list asks the server for (a public server lists nothing else but samples).
 
-import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, myLogs, rememberLog, reviewLink, SAVED_NOTE, showOverDialog, toast } from "./common.js";
+import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, reviewLink, SAVED_NOTE, showOverDialog, toast } from "./common.js";
 import { accountName } from "./account.js";
 import { createRoom, roomName } from "./room.js";
-
-export { myLogs };
 
 let shell = null;    // hooks into the replay shell (see initPlay)
 const st = {
@@ -402,7 +398,6 @@ async function showSeat(seat) {
       : `Waiting for ${others.join(", ") || "the others"}`;
   setDrawer({ events: data.history, thinking: thinkingNote(), final: s.done ? s.final : null });
   if (s.done) {
-    if (s.log_path) rememberLog(s.log_path);
     shell.refreshLogs();
     if (!st.overDismissed) showOver();
   }

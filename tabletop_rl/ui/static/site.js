@@ -35,9 +35,9 @@ export function creditHtml({ about }) {
   return `<p>${esc(about.credit)}${about.official_rules ? ` <a href="${esc(about.official_rules)}" rel="noopener">Official rules</a>` : ""}</p>`;
 }
 
-// Replays to list: the samples, the newest games, this browser's own.
-export async function replays() {
-  return (await fetchLogs()).filter((l) => !l.error);
+// The newest finished games, newest first (a path starts with the time the game ended).
+export async function latestGames() {
+  return (await fetchLogs()).filter((l) => l.latest).sort((a, b) => (a.path < b.path ? 1 : -1));
 }
 
 // A list of replays, each with its closest call: the decision a bot was least sure of.

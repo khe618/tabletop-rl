@@ -57,29 +57,13 @@ export function toast(msg, kind = "error") {
 // Shown wherever someone types a name.
 export const SAVED_NOTE = "Finished games are public and show the names you enter.";
 
-// Log paths of the finished games this browser played, newest first
-// (localStorage "logs.mine"; a public server lists these, the newest games and the samples).
-const MINE_KEY = "logs.mine";
-const MINE_MAX = 50;
-export function myLogs() {
-  try {
-    const v = JSON.parse(localStorage.getItem(MINE_KEY) || "[]");
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
-  } catch { return []; }
-}
-export function rememberLog(path) {
-  if (!path) return;
-  const list = [path, ...myLogs().filter((p) => p !== path)].slice(0, MINE_MAX);
-  try { localStorage.setItem(MINE_KEY, JSON.stringify(list)); } catch { /* ignore */ }
-}
-// The logs this browser may list. A game someone else played as "You" (the
-// name when none is typed) is a guest's.
+// The replays to list. A game played as "You" (the name when none is typed) is
+// a guest's to anyone else.
 export async function fetchLogs() {
-  const mine = myLogs();
-  const res = await fetch(mine.length ? `/api/logs?mine=${encodeURIComponent(mine.join(","))}` : "/api/logs");
+  const res = await fetch("/api/logs");
   if (!res.ok) throw new Error(`/api/logs: ${res.status}`);
   const guest = (s) => s && s.replace(/(^| vs |^P\d+ )You(?= vs | · |$)/g, "$1Guest");
-  return (await res.json()).map((l) => (l.latest && !mine.includes(l.path)
+  return (await res.json()).map((l) => (l.latest
     ? { ...l, title: guest(l.title), winner: guest(l.winner), players: l.players?.map(guest), review: l.review?.map((p) => ({ ...p, name: guest(p.name) })) } : l));
 }
 

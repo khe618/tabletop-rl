@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS user_games (
     place     int,                                 -- NULL: not counted in the numbers
     agreed    int,                                 -- moves that matched the bot's, of ``decisions``
     decisions int,
-    played    boolean NOT NULL,                    -- false: added from a browser's list
+    played    boolean NOT NULL,                    -- false: added from a browser's list (no longer possible)
     PRIMARY KEY (user_id, path)
 );
 -- every seat that shows an account's name, so that deleting it finds them all:

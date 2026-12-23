@@ -112,9 +112,9 @@ def strategy_file(b: dict) -> dict:
         rows.append({"name": f"{WONDERS[wonder].name}, {side}", "won": v["won"], "parts": parts(v["points"]),
                      "more": [{"name": CARDS[f["card"]].name, "here": f["here"], "elsewhere": f["elsewhere"]}
                               for f in v["favourites"][:4]]})
-    rows.sort(key=lambda r: -r["parts"][0])
+    rows.sort(key=lambda r: -r["won"])
     return {"title": "It plays each wonder differently",
-            "note": "Average points per game on each wonder board, by where they came from.",
+            "note": "Highest win rate first. The bars show average points per game, by where they came from.",
             "more": "Builds more often than on other boards", "seats": 3, "games": b["games"],
             "parts": [{"name": n, "color": c} for n, c, _ in PARTS], "average": parts(b["average"]["points"]), "rows": rows}
 

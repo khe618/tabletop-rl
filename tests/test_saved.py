@@ -121,8 +121,7 @@ def test_a_game_survives_losing_the_disk(tmp_path, pg):
     db = SavedGames(pg)
     with site(tmp_path, "after", db) as c:                     # a redeploy: an empty disk, a new process
         other = path[:-13] + "00000000.json"
-        listed = c.get("/api/logs", params={"mine": f"{path},{other}"}).json()
-        assert [e["path"] for e in listed] == [path]
+        assert path in [e["path"] for e in c.get("/api/logs").json()]
         assert c.get(f"/api/logs/{path}").json() == before
         assert c.get(f"/api/logs/{other}").status_code == 404
     with psycopg.connect(pg) as con:
@@ -146,10 +145,10 @@ def test_the_newest_games_are_listed_with_their_names(tmp_path, pg):
         assert until(lambda: db.waiting == 0)
     db = SavedGames(pg)
     with site(tmp_path, "b", db) as c:                                   # and after a redeploy
-        logs = c.get("/api/logs", params={"mine": f"{first},{old}"}).json()
-        assert [e["path"] for e in logs] == [*sorted([first, room], reverse=True), old]
+        logs = c.get("/api/logs").json()
+        assert [e["path"] for e in logs] == sorted([first, room], reverse=True)
         assert next(e for e in logs if e["path"] == room)["title"].startswith("Ana vs Ben vs ")
-        assert not logs[-1].get("latest") and c.get(f"/api/logs/{old}").status_code == 200
+        assert c.get(f"/api/logs/{old}").status_code == 200
     with psycopg.connect(pg) as con:                                     # taking one off the list
         con.execute("UPDATE saved_games SET shared = false WHERE path = %s", (first,))
     with site(tmp_path, "c", SavedGames(pg)) as c:
@@ -177,7 +176,7 @@ def test_a_dead_database_costs_nobody_a_game(tmp_path, monkeypatch, caplog):
         assert c.get("/api/storage").json() == {"kept_in": "database", "working": False, "waiting": 1}
         gone = path[:-13] + "00000000.json"
         assert c.get(f"/api/logs/{gone}").status_code == 503                       # not "no such game"
-        assert [e["path"] for e in c.get("/api/logs", params={"mine": f"{gone},{path}"}).json()] == [path]
+        assert [e["path"] for e in c.get("/api/logs").json()] == [path]
     assert "hunter2" not in caplog.text
 
 

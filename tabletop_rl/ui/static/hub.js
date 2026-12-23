@@ -1,10 +1,10 @@
 // A game's hub page (/games/<name>): what the game is, how to play the bot,
-// its replays (the featured sample plus the games this browser played) and
+// its latest finished games and
 // how the bot plays it. Everything comes from /api/games and /api/logs.
 
 import { strategyChart } from "./chart.js";
-import { esc, myLogs } from "./common.js";
-import { creditHtml, drawReplays, friendsHref, getJSON, LOAD_ERROR, playHref, replays, shortTitle } from "./site.js";
+import { esc } from "./common.js";
+import { creditHtml, drawReplays, friendsHref, getJSON, latestGames, LOAD_ERROR, playHref, shortTitle } from "./site.js";
 
 const name = decodeURIComponent(location.pathname.split("/").filter(Boolean)[1] || "");
 
@@ -24,8 +24,7 @@ async function main() {
   document.getElementById("credits").innerHTML = creditHtml(game);
 
   let logs = [];
-  const own = myLogs();     // everyone's newest games are on the Watch page
-  try { logs = (await replays()).filter((l) => l.game === name && (l.dir === "samples" ? !l.review : own.includes(l.path))); } catch { /* the list stays empty */ }
+  try { logs = (await latestGames()).filter((l) => l.game === name); } catch { /* the list stays empty */ }
 
   hub.innerHTML = `
     <section class="head">
@@ -46,7 +45,7 @@ async function main() {
     </section>
 
     <section class="sec">
-      <h2>Watch it play</h2>
+      <h2>Latest games</h2>
       <div id="replays"></div>
     </section>
 
@@ -65,6 +64,6 @@ async function main() {
     } catch (e) { console.error(e); }
   }
   if (logs.length) drawReplays(document.getElementById("replays"), logs);
-  else document.getElementById("replays").innerHTML = `<p class="note">No replays yet. Games you finish show up here.</p>`;
+  else document.getElementById("replays").innerHTML = `<p class="note">No finished games yet.</p>`;
 }
 main();

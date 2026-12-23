@@ -185,7 +185,7 @@ def test_attempts_are_limited(app, google):
 
 def test_changes_must_come_from_the_site(app, google):
     c = sign_in(app, google, name="Zed")
-    for path, body in (("name", {"name": "x"}), ("add", {"paths": []}), ("signout", {}), ("delete", {"confirm": True})):
+    for path, body in (("name", {"name": "x"}), ("signout", {}), ("delete", {"confirm": True})):
         for headers in ({}, {"Origin": "https://evil.test"}, {"Origin": "null"}):
             assert c.post(f"/api/me/{path}", json=body, headers=headers).status_code == 403
         assert browser(app).post(f"/api/me/{path}", json=body, headers=ORIGIN).status_code == 401
@@ -199,15 +199,16 @@ def test_games_follow_the_account(app, google, pg):  # noqa: F811
     assert "Zed" not in mine and "seven-wonders" in mine
     assert until(lambda: app.state.db.waiting == 0)
     other_device = sign_in(app, google)
-    d = games(other_device, mine=f"{mine},{theirs}")
-    assert [(g["path"], g["seat"]) for g in d["games"]] == [(mine, 0)] and d["addable"] == 1 and not d["more"]
+    d = games(other_device)
+    assert [(g["path"], g["seat"]) for g in d["games"]] == [(mine, 0)] and not d["more"]
     assert d["numbers"]["played"] == 1
-    # a game anyone could claim is listed, but not counted
-    assert zed.post("/api/me/add", json={"paths": [theirs, mine, "play/../x.json", 3]}, headers=ORIGIN).json() == {"added": 1}
-    d = games(zed, mine=theirs)
-    assert {g["path"] for g in d["games"]} == {mine, theirs} and d["addable"] == 0 and d["numbers"]["played"] == 1
+    # one once added from a browser's list, which anyone could claim, is listed but not counted
+    with psycopg.connect(pg) as con:
+        con.execute("INSERT INTO user_games (user_id, path, played) SELECT user_id, %s, false FROM user_games WHERE path = %s", (theirs, mine))
+    d = games(zed)
+    assert {g["path"] for g in d["games"]} == {mine, theirs} and d["numbers"]["played"] == 1
     ann = sign_in(app, google, "g-2")
-    assert games(ann) == {"games": [], "more": False, "addable": 0, "last": None,
+    assert games(ann) == {"games": [], "more": False, "last": None,
                           "numbers": {"played": 0, "won": 0, "agreed": 0, "decisions": 0}}
 
 
@@ -240,7 +241,6 @@ def test_deleting_an_account_takes_its_name_out(app, google, pg, tmp_path):  # n
     zed = sign_in(app, google, name="Zanzibar")
     mine, theirs = play_solo(zed, "Zanzibar"), play_solo(browser(app), "Ann")
     assert until(lambda: app.state.db.waiting == 0)
-    zed.post("/api/me/add", json={"paths": [theirs]}, headers=ORIGIN)
     assert "Zanzibar" in zed.get(f"/api/logs/{mine}").text
     assert zed.post("/api/me/delete", json={}, headers=ORIGIN).status_code == 400
     session = zed.cookies[SESSION_COOKIE]

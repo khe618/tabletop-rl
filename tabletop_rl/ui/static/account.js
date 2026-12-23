@@ -7,6 +7,9 @@ export const account = fetch("/api/me").then((r) => (r.ok ? r.json() : null)).ca
 export const accountName = async () => (await account).user?.name || "";
 export const signInHref = (next = location.pathname + location.search + location.hash) => `/auth/google?next=${encodeURIComponent(next)}`;
 
+// Browsers used to keep a list of the games played in them.
+try { localStorage.removeItem("logs.mine"); } catch { /* storage is blocked */ }
+
 // POST to the account's own API.
 export async function change(what, body = {}) {
   const r = await fetch(`/api/me/${what}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
