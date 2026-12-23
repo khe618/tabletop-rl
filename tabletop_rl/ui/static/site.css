@@ -2,8 +2,8 @@
    that lets the game boards bring the colour. Cool white, dark green ink, one
    green for actions. The play app (app.css) is the same green, darkened.
 
-   Pages that draw a board load that game's stylesheet, which is global: check
-   new class names here against it. */
+   A game's stylesheet only applies inside that game's own root class, but these
+   rules reach into a board on the page: check new class names here against it. */
 
 :root {
   --paper: #f5f7f5;

@@ -51,7 +51,7 @@ WONDERS_RUST_FULL=1 .venv/Scripts/python -m pytest -q tests/test_rust_obs.py    
   on every decision where no RNG is involved; short seat-rotated tournaments
   agree with Python; bots stay legal in every decision kind.
 
-The tests skip with a message when the module is not built.
+The tests skip with a message when the module is not built (in CI, a skip fails the run).
 
 ## Python API (summary)
 

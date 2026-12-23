@@ -231,21 +231,10 @@ def test_evaluate_vs_checkpoint(tmp_path):
 # --------------------------------------------------------------------------- #
 # Annotated 7 Wonders logs open in the replay viewer
 # --------------------------------------------------------------------------- #
-def _seven_wonders_ckpt(tmp_path) -> Path:
-    real = ROOT / "runs" / "smoke7w" / "latest.npz"
-    if real.exists():
-        return real
-    env = make_env("seven_wonders")
-    path = tmp_path / "ckpt_0001.npz"
-    save_npz(path, _params(env.spec.obs_dim, env.spec.action_dim, hidden=(32,)),
-             {"game": "seven_wonders", "env_kwargs": {}, "iteration": 1})
-    return path
-
-
 def test_annotated_seven_wonders_log_opens_in_viewer(tmp_path):
     from tabletop_rl.games.seven_wonders.engine.log import GameLog, replay
     from tabletop_rl.games.seven_wonders.replay_plugin import PLUGIN
-    ck = _seven_wonders_ckpt(tmp_path)
+    ck = ROOT / "models" / "v2" / "latest.npz"     # a trained bot: it trades, so its games have pay decisions
     logs = tmp_path / "logs"
     rc = main(["--agent", str(ck), "--vs", "military,random", "--games", "3", "--workers", "0",
                "--save-logs", str(logs / "eval" / "t"), "--n-logs", "3",

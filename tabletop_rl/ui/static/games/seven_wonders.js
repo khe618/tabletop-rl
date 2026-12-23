@@ -86,6 +86,10 @@ const KIND_TAG = { build: "Build", build_free: "Build free", wonder: "Wonder", d
 const CARD_SIZE = { pop: 100 };
 const RES_NAME = { wood: "Wood", stone: "Stone", clay: "Clay", ore: "Ore", glass: "Glass", papyrus: "Papyrus", loom: "Loom" };
 
+// Every rule of seven_wonders.css applies only inside this class, so everything
+// the renderer adds to a page sits in an element that has it.
+const ROOT = "game-seven_wonders";
+
 // ---------------------------------------------------------------- module state
 const ui = {
   demo: null,         // replay on a page of its own: {odds, reveal}, see render()
@@ -410,7 +414,7 @@ function showTip(t, ctx) {
   if (!html) return;
   if (!tip.el) {
     tip.el = document.createElement("div");
-    tip.el.className = "sw-tip";
+    tip.el.className = `${ROOT} sw-tip`;
     tip.el.setAttribute("role", "tooltip");
     tip.el.id = "sw-tip";
     document.body.appendChild(tip.el);
@@ -1283,7 +1287,7 @@ export function ensureSprite() {
 function mount(container) {
   if (ui.container === container && container.querySelector(":scope > .sw-viewport")) return;
   ui.container = container;
-  container.innerHTML = `<div class="sw-viewport"><div class="sw-stage"><div class="sw-table"></div><div class="sw-fly"></div></div><div class="sw-ph"></div><div class="sw-phfly"></div></div>`;
+  container.innerHTML = `<div class="${ROOT} sw-viewport"><div class="sw-stage"><div class="sw-table"></div><div class="sw-fly"></div></div><div class="sw-ph"></div><div class="sw-phfly"></div></div>`;
   const vp = container.querySelector(".sw-viewport");
   vp.addEventListener("click", onClick);
   vp.addEventListener("change", onChange);

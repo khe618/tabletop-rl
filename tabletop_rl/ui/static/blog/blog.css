@@ -1,5 +1,5 @@
 /* Blog posts: one column of text, with figures that use the full width of it.
-   Every class starts with b- (a game's stylesheet is global, see site.css). */
+   Every class starts with b- (these rules reach into a game's board too, see site.css). */
 
 .b-post, .b-index { max-width: 940px; margin: 0 auto; }
 .b-post > p, .b-post > ul, .b-post > h2, .b-post > ol { max-width: 680px; }
