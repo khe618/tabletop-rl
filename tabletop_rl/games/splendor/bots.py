@@ -1,5 +1,6 @@
 """Scripted Splendor bots: ``bot(state, seat, rng) -> action``. They look only at what
 their seat may know.
+``rust/splendor_core/src/bots.rs`` has the same bots for training.
 
 - ``random``: any legal move.
 - ``shopper``: buys the card with the most points it can afford, and otherwise takes gems
@@ -59,7 +60,7 @@ def _color_worth(s: g.State, p: int, places: list[tuple[int, int]]) -> list[floa
     return [w + .25 * early for w in out]
 
 
-def _pay_towards(s: g.State, p: int, wants: list[tuple[float, list[int]]], legal: list[int], rng: random.Random) -> int | None:
+def _pay_towards(s: g.State, p: int, wants: list[tuple[float, list[int]]], legal: list[int]) -> int | None:
     """The gems worth most to the wanted cards (weight, missing)."""
     best, most = None, 0.0
     room = g.TOKEN_LIMIT - sum(s.tokens[p])
@@ -71,8 +72,7 @@ def _pay_towards(s: g.State, p: int, wants: list[tuple[float, list[int]]], legal
         for weight, miss in wants:
             useful = sum(min(gems.count(c), miss[c]) for c in set(gems))
             worth += weight * min(useful, room)
-        worth += 1e-6 * rng.random()
-        if worth > most + 1e-5 or (best is None and worth > 1e-5):
+        if worth > most + 1e-5:
             best, most = a, worth
     return best
 
@@ -113,7 +113,7 @@ def planner(s: g.State, p: int, rng: random.Random) -> int:
         short = sum(miss) - s.tokens[p][g.GOLD]
         if short == 1 and g.CARDS[card].points >= 2 and place < g.N_BOARD and s.bank[g.GOLD] and g.RESERVE + place in legal:
             return g.RESERVE + place
-        a = _pay_towards(s, p, [(x[0] ** 2, x[5]) for x in plans[:5]], legal, rng)
+        a = _pay_towards(s, p, [(x[0] ** 2, x[5]) for x in plans[:5]], legal)
         if a is not None:
             return a
         for x in plans:
@@ -134,7 +134,7 @@ def shopper(s: g.State, p: int, rng: random.Random) -> int:
     can = [i for i in range(g.N_PLACES) if g.BUY + i in legal]
     if can:
         return g.BUY + max(can, key=lambda i: g.CARDS[s.card_at(p, i)].points)
-    a = _pay_towards(s, p, [(1.0, near[0][4])], legal, rng) if near else None
+    a = _pay_towards(s, p, [(1.0, near[0][4])], legal) if near else None
     return legal[0] if a is None else a
 
 

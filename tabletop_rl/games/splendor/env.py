@@ -207,19 +207,24 @@ class SplendorEnv:
         return policy
 
     def export_log(self, annotations: Mapping | None = None, players: Sequence[str] | None = None) -> dict:
-        d = {
-            "game": self.name, "version": LOG_VERSION, "seed": self.seed,
-            "players": list(players) if players else ["?"] * N,
-            "actions": [[p, a] for p, a in self.history],
-        }
-        if annotations:
-            d["annotations"] = {
-                str(i): {str(p): {**a, "probs": {str(k): float(v) for k, v in a.get("probs", {}).items()}}
-                         for p, a in per.items()}
-                for i, per in annotations.items()}
-        if self.done:
-            d["final"] = self.state.scores()
-        return d
+        return game_log(self.seed, self.history, annotations, players, self.state.scores() if self.done else None)
+
+
+def game_log(seed: int, history: Sequence[tuple[int, int]], annotations: Mapping | None,
+             players: Sequence[str] | None, final: list[dict[str, int]] | None) -> dict:
+    d = {
+        "game": SplendorEnv.name, "version": LOG_VERSION, "seed": seed,
+        "players": list(players) if players else ["?"] * N,
+        "actions": [[p, a] for p, a in history],
+    }
+    if annotations:
+        d["annotations"] = {
+            str(i): {str(p): {**a, "probs": {str(k): float(v) for k, v in a.get("probs", {}).items()}}
+                     for p, a in per.items()}
+            for i, per in annotations.items()}
+    if final:
+        d["final"] = final
+    return d
 
 
 ENV_FACTORY = SplendorEnv

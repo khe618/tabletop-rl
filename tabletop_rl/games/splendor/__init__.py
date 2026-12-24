@@ -3,10 +3,14 @@ cheaper, and be the first to 15 points.
 
 ``engine.py`` has the rules (``data/cards.json`` the cards and nobles), ``env.py`` the
 training environment (``ENV_FACTORY``), ``bots.py`` the scripted bots and ``plugin.py``
-what the site shows (``PLUGIN``). It is all Python and numpy: no native module.
+what the site shows (``PLUGIN``). ``VEC_ENV_FACTORY`` names the batched environment for
+training (``vec_env.py``), which needs the ``splendor_core`` module (``rust/splendor_core``).
+Everything else, the site included, is Python and numpy.
 """
 
 from .env import ENV_FACTORY, SplendorEnv
 from .plugin import PLUGIN, SplendorPlugin
 
-__all__ = ["ENV_FACTORY", "SplendorEnv", "SplendorPlugin", "PLUGIN"]
+VEC_ENV_FACTORY = "tabletop_rl.games.splendor.vec_env:SplendorVecEnv"
+
+__all__ = ["ENV_FACTORY", "VEC_ENV_FACTORY", "SplendorEnv", "SplendorPlugin", "PLUGIN"]
