@@ -94,8 +94,23 @@ class TicketToRidePlugin:
         "tagline": "Collect train cards, claim routes across the country and join the cities on your secret tickets.",
         "players": "3 players",
         "length": "about 25 turns each",
-        "learned": ("It began knowing only the rules, and learned by playing, mostly against itself. It sees what "
-                    "you would see in its seat: its own cards and tickets, and what lies on the table."),
+        "image": "/static/games/ticket_to_ride.jpg",
+        "sample": "@samples/ticket_to_ride/ttr3-selfplay_seed67.json",
+        # rl.evaluate --greedy --games 1500 --seed 7000000: one seat against two of the same bot
+        "bot": {
+            "name": "ttr3",
+            "trained_games": 156672,
+            "wins": [
+                {"vs": "builder bots", "rate": 0.872},
+                {"vs": "sprinter bots", "rate": 0.981},
+                {"vs": "random bots", "rate": 1.0},
+            ],
+            "avg_score": 103.0,         # against the builders, the strongest of them
+            "opp_avg_score": 49.0,
+        },
+        "learned": ("It began by copying a simple scripted bot that builds for its tickets, and then learned by "
+                    "playing, mostly against itself. It sees what you would see in its seat: its own cards and "
+                    "tickets, and what lies on the table."),
         "credit": ("Ticket to Ride is a game by Alan R. Moon, published by Days of Wonder. This is an unofficial fan "
                    "project with its own artwork; the name and the game belong to their owners."),
         "official_rules": "https://www.daysofwonder.com/tickettoride/en/usa/",

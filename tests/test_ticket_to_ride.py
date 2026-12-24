@@ -475,18 +475,22 @@ def test_replay_views_and_final_table(tmp_path):
     assert "Ann" not in json.dumps(PLUGIN.views(log)) + json.dumps(PLUGIN.meta(log)) + json.dumps(PLUGIN.context(log))
 
 
-def test_ticket_training_aid():
-    """``ticket_coef`` is off by default; on, a done ticket counts +points and an untouched one -points."""
-    plain, aided = make_env(GAME), make_env(GAME, ticket_coef=0.01)
-    rng = random.Random(3)
-    for env in (plain, aided):
-        env.reset(5)
-    bot = plain.scripted("builder")
-    while not plain.done:
-        acts = {p: bot(plain, p, rng) for p in plain.to_act()}
-        plain.step(acts)
-        aided.step(acts)
-    for p, extra in enumerate((aided.rewards() - plain.rewards()) / 0.01):
-        s = plain.state.scores()[p]
-        held = sum(g.TICKETS[c][2] for c in plain.state.tickets[p])
-        assert s["tickets"] + s["missed"] - 1e-6 <= extra <= held + 1e-6
+def test_site_page_assets():
+    """The picture, the sample game and the bot the plugin's page names all exist."""
+    root = Path(__file__).resolve().parent.parent
+    client = TestClient(create_app(root / "samples", runs_dir=root / "models", samples_dir=root / "samples"))
+    about = next(x for x in client.get("/api/games").json() if x["name"] == GAME)["about"]
+    assert client.get(about["image"]).headers["content-type"] == "image/jpeg"
+    log = client.get(f"/api/logs/{about['sample']}").json()
+    assert log["annotations"] and log["views"][-1]["phase"] == "over"
+    assert any(b["run"] == about["bot"]["name"] for b in client.get(f"/api/play/bots?game={GAME}").json()
+               if b["kind"] == "agent")
+
+
+def test_clone_data():
+    """The builder's moves recorded for a head start are legal, one row each."""
+    from tabletop_rl.games.ticket_to_ride.clone import play
+    obs, masks, acts, results = play([3, 4])
+    legal = np.unpackbits(masks, axis=1, count=g.N_ACTIONS).astype(bool)
+    assert len(obs) == len(acts) == len(results) > 100 and obs.shape[1] == OBS_DIM
+    assert legal[np.arange(len(acts)), acts].all()
