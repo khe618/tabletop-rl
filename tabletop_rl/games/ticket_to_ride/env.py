@@ -17,6 +17,9 @@ Hidden cards appear nowhere. Some parts save the network from learning shortest 
 - ``ticket.left`` / ``offer.left``: trains still needed (1.5: can't be done any more).
 
 **Reward**, at the end: +1 / 0 / -1 by place plus ``margin_coef * clip(own - best other)``.
+``ticket_coef`` (0 in real play and evaluation) is a training aid for a first stage: it also
+credits progress on tickets. Without it self-play settles on long routes and never learns
+to finish one, because a ticket pays only once its whole way is built.
 """
 
 from __future__ import annotations
@@ -59,6 +62,7 @@ _GREY = g.N_COLORS
 _PHASES = (g.SETUP, g.TURN, g.SECOND, g.CHOOSE)
 _T_COLORS = np.array([_GREY if t[3] is None else t[3] for t in g.ROUTES])
 _COPIES = np.array(g.COPIES, dtype=np.float32)
+_FULL_DIST = g.distances(np.full(g.N_ROUTES, -1), 0, g.N_PLAYERS)
 MARGIN_COEF, MARGIN_CLIP = 0.004, 50.0
 LOG_VERSION = 1
 
@@ -84,11 +88,12 @@ class TicketToRideEnv:
     obs_layout = OBS_LAYOUT
 
     def __init__(self, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP,
-                 n_players: int = g.N_PLAYERS):
+                 ticket_coef: float = 0.0, n_players: int = g.N_PLAYERS):
         if n_players != g.N_PLAYERS:
             raise ValueError("this environment is for 3 players (the engine plays 2 to 5)")
         self.spec = EnvSpec(self.name, OBS_DIM, g.N_ACTIONS, g.N_PLAYERS)
         self.margin_coef, self.margin_clip = float(margin_coef), float(margin_clip)
+        self.ticket_coef = float(ticket_coef)
         self.state: g.State | None = None
         self.seed: int | None = None
 
@@ -132,8 +137,19 @@ class TicketToRideEnv:
         return out
 
     def rewards(self) -> np.ndarray:
-        return (placement_rewards(self.state.rank_keys())
-                + margin_rewards([s["total"] for s in self.state.scores()], self.margin_coef, self.margin_clip))
+        r = (placement_rewards(self.state.rank_keys())
+             + margin_rewards([s["total"] for s in self.state.scores()], self.margin_coef, self.margin_clip))
+        if self.ticket_coef:
+            r = r + self.ticket_coef * np.array([self._ticket_progress(p) for p in range(g.N_PLAYERS)])
+        return r
+
+    def _ticket_progress(self, p: int) -> float:
+        """The seat's ticket points if a ticket paid by the share of its way that is
+        built: from -points (none) to +points (done)."""
+        c = np.array(self.state.tickets[p], dtype=np.int64)
+        a, b = g.C_A[c], g.C_B[c]
+        built = 1 - np.clip(self.state.dist(p)[a, b] / _FULL_DIST[a, b], 0, 1)
+        return float((g.C_PTS[c] * (2 * built - 1)).sum())
 
     def score_breakdown(self) -> list[dict[str, int]]:
         return self.state.scores()

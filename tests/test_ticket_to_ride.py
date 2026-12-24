@@ -473,3 +473,20 @@ def test_replay_views_and_final_table(tmp_path):
     assert PLUGIN.meta(log)["winner"].endswith(f"({max(totals)})")
     PLUGIN.rename(log, ["Guest", "Bo", "Cy"])
     assert "Ann" not in json.dumps(PLUGIN.views(log)) + json.dumps(PLUGIN.meta(log)) + json.dumps(PLUGIN.context(log))
+
+
+def test_ticket_training_aid():
+    """``ticket_coef`` is off by default; on, a done ticket counts +points and an untouched one -points."""
+    plain, aided = make_env(GAME), make_env(GAME, ticket_coef=0.01)
+    rng = random.Random(3)
+    for env in (plain, aided):
+        env.reset(5)
+    bot = plain.scripted("builder")
+    while not plain.done:
+        acts = {p: bot(plain, p, rng) for p in plain.to_act()}
+        plain.step(acts)
+        aided.step(acts)
+    for p, extra in enumerate((aided.rewards() - plain.rewards()) / 0.01):
+        s = plain.state.scores()[p]
+        held = sum(g.TICKETS[c][2] for c in plain.state.tickets[p])
+        assert s["tickets"] + s["missed"] - 1e-6 <= extra <= held + 1e-6
