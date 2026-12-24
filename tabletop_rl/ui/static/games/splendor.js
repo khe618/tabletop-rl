@@ -141,7 +141,7 @@ function promptHtml(ctx, view, legal) {
   if (legal[0].kind === "pass") return `<span>${last}There is nothing you can do this turn.</span>${go(legal[0], "Pass")}`;
   const buys = legal.filter((m) => m.kind === "buy").length;
   return `<span>${last}Your turn: ${[legal.some((m) => m.kind === "take") && "pick gems from the bank", buys && `buy ${buys === 1 ? "the outlined card" : `one of the ${buys} outlined cards`}`,
-    legal.some((m) => m.kind === "reserve") && "reserve a card"].filter(Boolean).join(", or ")}.</span>`;
+    legal.some((m) => m.kind === "reserve") && "reserve a card"].filter(Boolean).join(", ").replace(/, (?!.*, )/, " or ")}.</span>`;
 }
 
 const cardAt = (view, place) => (place < BOARD ? view.board[place] : view.players[ui.me].hand[place - BOARD]?.card);

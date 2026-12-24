@@ -15,6 +15,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 |---|---|
 | Tests | `.venv/Scripts/python -m pytest -q` (every pull request runs them all: `.github/workflows/tests.yml`) |
 | Train / resume | `python -m tabletop_rl.rl.train --game seven_wonders --run-dir runs/v1 --resume --minutes 60 --workers 8 --envs-per-worker 64 --games-per-iter 1024` |
+| Head start from a scripted bot | `python -m tabletop_rl.rl.clone --game splendor --bot planner --out runs/splendor_clone.pt`, then train with `--set init_from='"runs/splendor_clone.pt"'` |
 | Evaluate | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --games 1200` |
 | Ladder | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --ladder runs/v1` |
 | Training curves | `python -m tabletop_rl.rl.curves runs/v1` writes `runs/v1/curves.html` |

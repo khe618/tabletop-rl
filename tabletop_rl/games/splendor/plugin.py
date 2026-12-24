@@ -106,6 +106,19 @@ class SplendorPlugin:
     renderer = "games/splendor.js"
     stylesheet = "games/splendor.css"
     rules_page = "games/splendor_rules.html"
+    # no "sample" and no "bot" yet: both need a trained bot
+    about: dict[str, Any] = {
+        "tagline": "Collect gems and buy cards that make the next ones cheaper. The first to 15 points ends the game.",
+        "players": "3 players",
+        "length": "about 25 to 30 turns each",
+        "image": "/static/games/splendor.jpg",
+        "learned": ("It hasn't yet: a self-taught bot is still to be trained for this game. Until then you play "
+                    "against a scripted one, which weighs every card by its points, by what it saves on later cards "
+                    "and by how soon it can buy it."),
+        "credit": ("Splendor is a game by Marc André, published by Space Cowboys. This is an unofficial fan project "
+                   "with its own artwork; the name and the game belong to their owners."),
+        "official_rules": "https://www.spacecowboys.fr/splendor-english",
+    }
 
     # ------------------------------------------------------------- logs
     def matches(self, raw: dict) -> bool:

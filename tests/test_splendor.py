@@ -425,7 +425,9 @@ def test_a_game_through_the_play_api(tmp_path):
         game = client.post(f"/api/play/{game['id']}/act", headers=head, json={"seat": 0, "action_index": move}).json()
     assert len(game["final"]["placing"]) == 3
     assert client.get(f"/api/logs/{game['log_path']}").json()["game"] == GAME
-    assert client.get(f"/rules/{GAME}").status_code == 200
+    assert client.get(f"/rules/{GAME}").status_code == client.get(f"/games/{GAME}").status_code == 200
+    about = next(x for x in client.get("/api/games").json() if x["name"] == GAME)["about"]
+    assert client.get(about["image"]).headers["content-type"] == "image/jpeg"
 
 
 def test_a_head_start_from_a_scripted_bot(tmp_path):

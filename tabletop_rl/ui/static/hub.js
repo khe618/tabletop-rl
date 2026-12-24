@@ -19,8 +19,9 @@ async function main() {
   }
   if (!game) { hub.innerHTML = `<p class="note" style="padding-top:40px">There's no game called ${esc(name)}. <a href="/games">See the games</a>.</p>`; return; }
   const a = game.about;
-  document.title = `${shortTitle(game)}: play against a self-taught bot · tabletop-rl`;
-  document.querySelector('meta[name="description"]').content = `${a.tagline} Play against a bot that taught itself by self-play, or watch annotated replays.`;
+  // a game can be listed before its bot is trained
+  document.title = `${shortTitle(game)}: play against a ${a.bot ? "self-taught " : ""}bot · tabletop-rl`;
+  document.querySelector('meta[name="description"]').content = `${a.tagline} Play against ${a.bot ? "a bot that taught itself by self-play" : "bots or with friends"}, or watch annotated replays.`;
   document.getElementById("credits").innerHTML = creditHtml(game);
 
   let logs = [];
