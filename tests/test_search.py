@@ -94,7 +94,10 @@ def test_training_goes_on_where_it_stopped(game, tmp_path):
     m = [json.loads(x) for x in (tmp_path / "run/metrics.jsonl").read_text().splitlines()]
     assert [x["round"] for x in m] == [1, 2] and all(0 < x["searched"] < x["rows"] for x in m)
     assert all(np.isfinite(list(x.values())).all() for x in m)
-    buf = torch.load(tmp_path / "run/buffer.pt")
+    buf = expert.load_buffer(tmp_path / "run/buffer.npy", "cpu")
+    expert.save_buffer(buf, tmp_path / "again.npy", rows=7)
+    for x, y in zip(buf, expert.load_buffer(tmp_path / "again.npy", "cpu"), strict=True):
+        assert all(torch.equal(x[k], y[k]) for k in expert.FIELDS)
     assert len(buf) == 2 and buf[0]["obs"].shape[1] == spec.obs_dim
     assert not torch.equal(buf[0]["obs"][:5], buf[1]["obs"][:5])
     for b in buf:       # measured results only on searched rows, and only for legal moves
