@@ -6,6 +6,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `tabletop_rl/ui`: game-agnostic replay viewer and hot-seat play mode, served by FastAPI. Game-specific rendering comes from plugins.
 - `tabletop_rl/games/seven_wonders`: the 7 Wonders rules engine, scripted bots and UI plugin.
 - `rust/wonders_core`: the Rust version of the 7 Wonders engine (built with PyO3 and maturin), used for training and for the bots' thinking ahead.
+- `tabletop_rl/games/lantern_lines`: Lantern Lines, an original three-player railway game (its own island, contracts and art), with its rules, scripted bots and UI plugin in Python.
 - `tabletop_rl/games/toy`: a tiny test game that proves the pipeline is game-agnostic.
 
 ## Common commands (from the repo root, with `.venv`)
@@ -14,6 +15,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 |---|---|
 | Tests | `.venv/Scripts/python -m pytest -q` (every pull request runs them all: `.github/workflows/tests.yml`) |
 | Train / resume | `python -m tabletop_rl.rl.train --game seven_wonders --run-dir runs/v1 --resume --minutes 60 --workers 8 --envs-per-worker 64 --games-per-iter 1024` |
+| Train Lantern Lines | `python -m tabletop_rl.rl.train --game lantern_lines --run-dir runs/lantern1 --minutes 100 --workers 4 --envs-per-worker 64 --games-per-iter 1024 --set epochs=3 --set minibatch=8192 --set ent_coef=0.012 --set ent_coef_final=0.003 --set ent_anneal_iters=350 --set eval_every=10` (add `--resume` to go on) |
 | Evaluate | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --games 1200` |
 | Ladder | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --ladder runs/v1` |
 | Training curves | `python -m tabletop_rl.rl.curves runs/v1` writes `runs/v1/curves.html` |

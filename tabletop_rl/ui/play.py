@@ -258,7 +258,8 @@ class PlayManager:
     # ------------------------------------------------------------- catalog
     def playable(self) -> list[dict]:
         out = []
-        for p in self.registry.plugins:
+        featured = lambda p: bool((getattr(p, "about", None) or {}).get("featured"))   # noqa: E731
+        for p in sorted(self.registry.plugins, key=featured, reverse=True):    # the form starts with the first
             if hasattr(p, "play_view"):
                 try:
                     n = make_env(p.name).spec.n_players

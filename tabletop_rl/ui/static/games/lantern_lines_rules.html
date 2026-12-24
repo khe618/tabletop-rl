@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to play Lantern Lines · tabletop-rl</title>
+  <meta name="description" content="The rules of Lantern Lines, an original three-player railway game: collect cargo, build tracks across an island and join the towns on your secret contracts.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700&display=swap">
+  <style>
+    body { margin: 0; background: #f4f5ec; color: #14272c; font: 400 17px/1.55 "Overpass", "Segoe UI", system-ui, sans-serif; }
+    header { background: #1d4450; color: #eef4ee; padding: 20px 24px 36px; }
+    header > *, main { max-width: 720px; margin: 0 auto; }
+    header a { color: inherit; }
+    h1 { font-size: clamp(32px, 5vw, 46px); line-height: 1.1; margin-top: 28px; }
+    h2 { font-size: 23px; line-height: 1.25; margin: 36px 0 8px; }
+    main { padding: 4px 24px 64px; }
+    p { margin: 0 0 12px; }
+    li { margin-bottom: 8px; }
+    table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { padding: 6px 18px 6px 0; border-bottom: 1px solid #c6ccb8; text-align: left; }
+    :focus-visible { outline: 3px solid #8a5a00; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/games/lantern_lines">Back to Lantern Lines</a>
+    <h1>How to play Lantern Lines</h1>
+    <p>Three railway companies build across one island. Whoever has the most points when the track runs out wins.</p>
+  </header>
+  <main>
+    <h2>Setup</h2>
+    <p>Everyone has 30 pieces of track and 4 cards. Five cards lie face up. You are offered 3 secret contracts and keep at least 2.</p>
+    <p>There are 82 cards: 12 each of coal, timber, grain, ore, salt and wool, and 10 lanterns. A lantern stands in for any cargo.</p>
+
+    <h2>Your turn</h2>
+    <p>Do one of these:</p>
+    <ul>
+      <li><b>Take two cards</b>, each from the deck or from the face-up row. A face-up lantern counts as both cards: take it first and your turn is over. A lantern from the deck is just one card.</li>
+      <li><b>Build a track</b> nobody has built yet. A track of 3 needs 3 pieces of track and 3 cards of its cargo. Grey tracks take any one cargo. Lanterns fill what you are short of, but at least one card has to be the real cargo.</li>
+      <li><b>Look at 3 new contracts</b> and keep at least 1. The rest go under the pile.</li>
+    </ul>
+    <p>Each track can be built once, so a rival can close the way you had in mind. In the unlikely case that you can do nothing, you pass.</p>
+
+    <h2>The end</h2>
+    <p>When someone finishes a turn with 2 pieces of track or fewer, everyone has one more turn, that player last. The game also ends if all three pass in a row.</p>
+
+    <h2>Points</h2>
+    <table>
+      <thead><tr><th>Track length</th><th>Points</th></tr></thead>
+      <tbody><tr><td>1</td><td>1</td></tr><tr><td>2</td><td>3</td></tr><tr><td>3</td><td>5</td></tr><tr><td>4</td><td>8</td></tr><tr><td>5</td><td>12</td></tr></tbody>
+    </table>
+    <ul style="margin-top:16px">
+      <li><b>Contracts:</b> if your own tracks join the two towns you earn the contract's points. If not, you lose as many.</li>
+      <li><b>Largest network:</b> 8 points to whoever joined the most towns in one connected network. Players who tie all get them.</li>
+    </ul>
+    <p>If two players have the same total, the one with more finished contracts is ahead, then the one with fewer cards in hand.</p>
+
+    <h2>On the screen</h2>
+    <p>Towns glow while a contract of yours still needs them. On your turn, tracks you can pay for are outlined in gold; click one to choose how to pay. Every cargo has its own shape as well as its own colour.</p>
+  </main>
+</body>
+</html>

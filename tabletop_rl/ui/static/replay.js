@@ -200,7 +200,7 @@ function renderAnnotations() {
   const costs = rows.some((r) => r.moves.some((m) => m.win != null));
   el.innerHTML = (mine.map((r) => movesTable(r, ui.showAllMoves)).join("") || `<p class="muted">Nothing to decide here.</p>`)
     + (longest > 5 || (longest && mine.some((r) => r.moves.some((m) => m.win != null))) ? `<button class="link-btn" id="toggle-moves">${ui.showAllMoves ? "Show fewer moves" : "Show every move"}</button>` : "")
-    + `<p class="hint">${mine.some((r) => r.review) ? "Frequency is how often the bot's network would play the move, before looking ahead." : "Frequency is roughly how often the bot plays the move, from a quick look-ahead."}</p>`
+    + `<p class="hint">${mine.some((r) => r.review) ? "Frequency is how often the bot's network would play the move, before looking ahead." : "Frequency is roughly how often the bot plays the move."}</p>`
     + (costs ? `<p class="hint">${EV_HELP}${rows.some((r) => r.moves.some((m) => m.win != null && !m.clear && m.loss > 0)) ? " ≈ marks a loss that could be down to chance." : ""}</p>` : "")
     + (rest.length ? `<details class="others" ${ui.showOthers ? "open" : ""}><summary>The other players</summary>${rest.map((r) => movesTable(r, false)).join("")}</details>` : "");
 }
