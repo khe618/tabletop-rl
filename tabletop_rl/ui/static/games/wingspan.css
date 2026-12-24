@@ -37,6 +37,8 @@
 :where(.game-wingspan) .eggs svg { width: 9px; height: 11px; overflow: visible; fill: none; stroke: #9fb0a8; stroke-width: 1.6; }
 :where(.game-wingspan) .eggs .yes { fill: var(--egg); stroke: #3d7a80; }
 :where(.game-wingspan) .sil { display: flex; justify-content: center; width: 100%; min-width: 0; height: 100%; }
+:where(.game-wingspan) .art { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; }
+:where(.game-wingspan) .art img { display: block; width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
 :where(.game-wingspan) .sil svg { width: calc(var(--w) * 100%); height: 100%; fill: #22382f; }
 :where(.game-wingspan) .sil .leg { fill: none; stroke: #22382f; stroke-width: 1.8; }
 :where(.game-wingspan) .sil .trunk { fill: #b9a68d; }
@@ -61,14 +63,16 @@
 :where(.game-wingspan) .pw.p-white { border-color: #a9b5af; }
 :where(.game-wingspan) .pw.p-pink { border-color: var(--pink); background: #fae8f0; }
 :where(.game-wingspan) .pw.p-none { border-color: transparent; color: var(--soft); background: none; }
-:where(.game-wingspan) .bcard { display: flex; flex-direction: column; gap: 5px; width: 172px; height: 208px; flex: none; padding: 7px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; position: relative; text-align: left; }
+:where(.game-wingspan) .bcard { display: flex; flex-direction: column; gap: 5px; width: 172px; height: 244px; flex: none; padding: 7px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; position: relative; text-align: left; }
 :where(.game-wingspan) .bcard .cd-top { display: flex; align-items: center; min-height: 18px; }
 :where(.game-wingspan) .bcard .nm { min-height: 28px; }
 :where(.game-wingspan) .bcard .pic { position: relative; flex: 1 1 34px; min-height: 26px; }
 :where(.game-wingspan) .bcard .pic small { position: absolute; right: 0; bottom: -2px; font-size: 11px; }
+:where(.game-wingspan) .bcard .art + small { top: -2px; bottom: auto; }
 :where(.game-wingspan) .bcard .pw { margin: 0 -7px -7px; border-radius: 0 0 8px 8px; padding: 5px 7px; min-height: 42px; max-height: 78px; overflow: hidden; flex: none; }
 :where(.game-wingspan) .bcard .why { position: absolute; left: 0; right: 0; top: 28px; margin: auto; width: fit-content; background: var(--ink); color: #fff; font-size: 11.5px; border-radius: 9px; padding: 1px 8px; opacity: 0; }
 :where(.game-wingspan) .bcard.no { background: #f3f5f3; }
+:where(.game-wingspan) .bcard.no:has(.art) { background: var(--card); }   /* a faded picture no longer blends */
 :where(.game-wingspan) .bcard.no > :not(.why) { opacity: .55; }
 :where(.game-wingspan) .bcard.no:is(:hover, :focus-visible) .why { opacity: 1; }
 :where(.game-wingspan) .bcard:is([data-act], [data-pick], [data-keep], [data-bonus]) { cursor: pointer; }
@@ -191,6 +195,7 @@
 :where(.game-wingspan) .rc .homes i { width: 9px; }
 :where(.game-wingspan) .rc .stat { grid-area: 2 / 1; }
 :where(.game-wingspan) .rc .pic { grid-area: 2 / 2; height: 24px; }
+:where(.game-wingspan) .rc .pic:has(.art) { height: 58px; margin: 0 0 3px; }
 :where(.game-wingspan) .rc .pw { grid-column: 1 / -1; margin: 0 -8px; }
 :where(.game-wingspan) .rc.none { display: block; background: none; border: 1.5px dashed #a9b9b0; color: var(--soft); padding: 12px; }
 :where(.game-wingspan) .rc { grid-template-columns: minmax(0, 1fr) auto; }
@@ -206,7 +211,7 @@
 :where(.game-wingspan) .setup h2 { font-size: 24px; font-weight: 600; }
 :where(.game-wingspan) .setup .cards { max-width: 100%; padding: 8px 6px; gap: 12px; }
 :where(.game-wingspan) .setup .bcard { width: 190px; }
-:where(.game-wingspan) .setup .bcard:not(.bonus-card) { height: 230px; }
+:where(.game-wingspan) .setup .bcard:not(.bonus-card) { height: 278px; }
 :where(.game-wingspan) .su-row { display: flex; gap: 40px; flex-wrap: wrap; justify-content: center; }
 :where(.game-wingspan) .su-foods, :where(.game-wingspan) .su-bonus { display: flex; gap: 10px; padding-top: 4px; }
 :where(.game-wingspan) .fc.lg { flex-direction: column; background: #fff; border-radius: 9px; padding: 9px 4px 6px; width: 78px; }
@@ -222,6 +227,7 @@
 :where(.game-wingspan).ws-tip { position: fixed; z-index: 60; pointer-events: none; }
 :where(.game-wingspan).ws-tip .bcard { width: 224px; height: auto; box-shadow: 0 8px 28px rgba(16, 35, 29, .34); }
 :where(.game-wingspan).ws-tip .bcard .pic { height: 56px; flex: none; }
+:where(.game-wingspan).ws-tip .bcard .pic:has(.art) { height: 156px; }
 :where(.game-wingspan).ws-tip .bcard .pw { max-height: none; margin-bottom: 0; border-radius: 0; font-size: 12.5px; }
 :where(.game-wingspan).ws-tip .bcard .why { position: static; opacity: 1; background: none; color: var(--soft); padding: 0; margin: 0; font-size: 12px; }
 
@@ -298,6 +304,8 @@
   :where(.game-wingspan) .wide .hand .bcard { height: 152px; gap: 3px; }
   :where(.game-wingspan) .wide .hand .bcard .pic svg { display: none; }
   :where(.game-wingspan) .wide .hand .bcard .pic { position: absolute; right: 8px; top: 62px; min-height: 0; }
+  :where(.game-wingspan) .wide .hand .bcard .pic:has(.art) { top: 48px; width: 64px; height: 38px; }
+  :where(.game-wingspan) .wide .hand .bcard .art + small { display: none; }
   :where(.game-wingspan) .wide .hand .bcard .pic small { position: static; }
   :where(.game-wingspan) .wide .hand .bcard .stat em { margin-left: 2px; }
   :where(.game-wingspan) .goals li:not(.now) small { display: none; }

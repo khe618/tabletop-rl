@@ -13,8 +13,8 @@
 // the rest are buttons beside the question. Setup and "which bird, where" are asked
 // as one and sent together (onAct's `then`).
 //
-// All drawings are our own: birds are plain silhouettes by kind of bird, and as
-// wide as their wingspan says.
+// All drawings are our own: a painting of each bird, or a plain silhouette by kind
+// of bird, as wide as its wingspan says, for one that has none.
 
 import { esc } from "../common.js";
 
@@ -90,7 +90,8 @@ const eggs = (n, room = n) => `<span class="eggs" role="img" aria-label="${n}${r
 
 // As wide as the wingspan says: 8 cm for a hummingbird, near 3 m for a condor, on
 // a log scale (a true one would leave most birds a dot).
-function silhouette(b) {
+function picture(b) {
+  if (b.art) return `<span class="art"><img src="${b.art}" alt="" draggable="false" decoding="async"></span>`;
   const w = b.wingspan || 60;
   const share = 0.34 + 0.66 * Math.min(1, Math.max(0, Math.log(w / 8) / Math.log(290 / 8)));
   return `<span class="sil" style="--w:${share.toFixed(3)}"><svg viewBox="0 0 64 40" aria-hidden="true">${SHAPES[shapeOf(b.name)]}</svg></span>`;
@@ -150,7 +151,7 @@ function placeHtml(seat, h, col, x, owner) {
   const extra = [x.cached && `<span class="ex" title="Cached food">${foodIcon("wild")}${x.cached}</span>`, x.tucked && `<span class="ex tk" title="Tucked cards"><i></i>${x.tucked}</span>`].filter(Boolean).join("");
   return `<div class="pl bird${from}${fresh}" data-bird="${x.bird}" data-key="${owner}-${key}"${now || ` tabindex="0"`}>
     <span class="nm"><b class="pts">${b.points}</b><span>${esc(b.name)}</span></span>
-    <span class="pic">${silhouette(b)}</span>
+    <span class="pic">${picture(b)}</span>
     <span class="stat">${nestIcon(b.nest)}${eggs(x.eggs, b.eggs)}${extra}</span>
     ${b.power ? `<span class="pw p-${b.power.color}">${esc(b.power.text)}</span>` : `<span class="pw p-none"></span>`}
   </div>`;
@@ -168,7 +169,7 @@ function cardHtml(id, { attrs = "", cls = "", note = "" } = {}) {
   return `<div class="bcard ${cls}" data-bird="${id}"${attrs}>
     <span class="cd-top">${costHtml(b.food)}${homes(b)}</span>
     <span class="nm"><b class="pts">${b.points}</b><span>${esc(b.name)}</span></span>
-    <span class="pic">${silhouette(b)}<small>${b.wingspan ? `${b.wingspan} cm` : ""}</small></span>
+    <span class="pic">${picture(b)}<small>${b.wingspan ? `${b.wingspan} cm` : ""}</small></span>
     <span class="stat">${nestIcon(b.nest)}${eggs(0, b.eggs)}${b.symbols.map((s) => `<em>${s}</em>`).join("")}</span>
     ${powerHtml(b)}${note ? `<span class="why">${esc(note)}</span>` : ""}
   </div>`;
@@ -180,7 +181,7 @@ function rowCard(id, attrs) {
   return `<div class="rc" data-bird="${id}"${attrs || ` tabindex="0"`}>
     <span class="nm"><b class="pts">${b.points}</b><span>${esc(b.name)}</span></span>
     <span class="cd-top">${costHtml(b.food)}${homes(b)}</span>
-    <span class="pic">${silhouette(b)}</span><span class="stat">${nestIcon(b.nest)}${eggs(0, b.eggs)}</span>
+    <span class="pic">${picture(b)}</span><span class="stat">${nestIcon(b.nest)}${eggs(0, b.eggs)}</span>
     ${b.power ? `<span class="pw p-${b.power.color}">${esc(b.power.text)}</span>` : `<span class="pw p-none">No power</span>`}</div>`;
 }
 
@@ -232,7 +233,7 @@ function stripHtml(p) {
       const b = bird(y.bird), was = before(p, y.bird);
       const src = ask()?.source;
       const mark = src && src.owner === p && src.place === `${h}:${c}` ? " source" : was === null ? " fresh" : was && (was.eggs !== y.eggs || was.cached !== y.cached || was.tucked !== y.tucked) ? " changed" : "";
-      return `<span class="mn${mark}" data-bird="${y.bird}" tabindex="0" aria-label="${esc(b.name)}">${silhouette(b)}<span class="mi"><b>${b.points}</b>${y.eggs ? `<i class="e">${y.eggs}</i>` : ""}${y.cached ? `<i class="ca">${y.cached}</i>` : ""}${y.tucked ? `<i class="t">${y.tucked}</i>` : ""}</span></span>`;
+      return `<span class="mn${mark}" data-bird="${y.bird}" tabindex="0" aria-label="${esc(b.name)}">${picture(b)}<span class="mi"><b>${b.points}</b>${y.eggs ? `<i class="e">${y.eggs}</i>` : ""}${y.cached ? `<i class="ca">${y.cached}</i>` : ""}${y.tucked ? `<i class="t">${y.tucked}</i>` : ""}</span></span>`;
     }).join("")}</div>`).join("")}</div></section>`;
 }
 

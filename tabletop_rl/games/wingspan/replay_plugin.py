@@ -28,6 +28,7 @@ from .card_text import condition_text, either, goal_text, plural, power_body, sc
 from .env import ACTIONS, CATEGORIES, N_PLAYERS, OBS_LAYOUT, WingspanEnv, replay
 
 DATA = Path(__file__).resolve().parent / "data"
+STATIC, ART = Path(__file__).resolve().parents[2] / "ui" / "static", "games/wingspan_birds"   # scripts/wingspan_art.py
 HABITATS = ("forest", "grassland", "wetland")
 FOODS = ("invertebrate", "seed", "fish", "fruit", "rodent")
 EGG_COST = (0, 1, 1, 2, 2)
@@ -70,6 +71,7 @@ def card_catalog() -> dict[str, Any]:
         birds[b["id"]] = {
             **{k: b[k] for k in ("name", "habitats", "food", "points", "nest", "eggs", "wingspan")},
             "symbols": [t for t in b["tags"] if t in ("predator", "flocking")],
+            "art": f"/static/{ART}/{b['id']}.webp" if (STATIC / ART / f"{b['id']}.webp").is_file() else None,
             "power": p and {"color": p["color"], "when": WHEN[p["color"]], "text": _cap(power_body(p)) + "."},
         }
     return {
