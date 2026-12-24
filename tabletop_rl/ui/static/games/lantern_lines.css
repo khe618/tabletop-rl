@@ -146,8 +146,27 @@
   :where(.game-lantern_lines) .ll-card .ll-i { width: 25px; height: 25px; }
   :where(.game-lantern_lines) .ll-p-contracts { width: 56px; }
   :where(.game-lantern_lines) .ll-row { gap: 5px; }
+  :where(.game-lantern_lines).ll-demo .ll-table .ll-row { gap: 4px; }
+  :where(.game-lantern_lines).ll-demo .ll-table .ll-card, :where(.game-lantern_lines).ll-demo .ll-p-deck { width: 40px; }
+  :where(.game-lantern_lines).ll-demo .ll-p-contracts { width: 54px; font-size: 10px; }
   :where(.game-lantern_lines) .ll-contracts ul { max-height: none; }
   :where(.game-lantern_lines) .ll-contract { min-height: 36px; }
+}
+/* the home page's board: a wide, low box that shows the whole island and the front seat's cards */
+@container (min-width: 600px) and (max-height: 640px) {
+  :where(.game-lantern_lines).ll-demo .ll-grid { display: grid; height: 100%; gap: 10px 14px; padding: 12px;
+    grid-template-areas: "map table" "map hand" "map contracts" "map ." "prompt prompt"; grid-template-columns: minmax(0, 1fr) 222px; grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+  :where(.game-lantern_lines).ll-demo .ll-map { margin: 0; }
+  :where(.game-lantern_lines).ll-demo .ll-map svg { height: 100%; }
+  :where(.game-lantern_lines).ll-demo .ll-prompt { position: static; min-height: 36px; }
+  :where(.game-lantern_lines).ll-demo .ll-seats { display: none; }
+  :where(.game-lantern_lines).ll-demo .ll-card, :where(.game-lantern_lines).ll-demo .ll-pile { width: 40px; height: 52px; gap: 2px; }
+  :where(.game-lantern_lines).ll-demo .ll-card span { display: none; }
+  :where(.game-lantern_lines).ll-demo .ll-p-deck { width: 62px; }
+  :where(.game-lantern_lines).ll-demo .ll-p-contracts { width: 74px; }
+  :where(.game-lantern_lines).ll-demo .ll-contract { min-height: 28px; }
+  :where(.game-lantern_lines).ll-demo .ll-cs { display: none; }
+  :where(.game-lantern_lines).ll-demo .ll-contract { grid-template-columns: 1fr 24px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   :where(.game-lantern_lines) .ll-card, :where(.game-lantern_lines) .ll-pile { transition: transform .12s ease-out; }

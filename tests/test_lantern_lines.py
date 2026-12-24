@@ -5,13 +5,16 @@ from __future__ import annotations
 import itertools
 import json
 import random
+from pathlib import Path
 
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
 from tabletop_rl.games.lantern_lines import PLUGIN, engine as g
 from tabletop_rl.games.lantern_lines.env import OBS_DIM, OBS_LAYOUT, useful_tracks
 from tabletop_rl.rl.env import GameEnv, available_envs, make_env, random_rollout
+from tabletop_rl.ui.app import create_app
 
 GAME = "lantern_lines"
 
@@ -343,3 +346,14 @@ def test_replay_views_and_final_table(tmp_path):
     assert PLUGIN.meta(log)["winner"].endswith(f"({max(totals)})")
     PLUGIN.rename(log, ["Guest", "Bo", "Cy"])
     assert "Ann" not in json.dumps(PLUGIN.views(log)) + json.dumps(PLUGIN.meta(log)) + json.dumps(PLUGIN.context(log))
+
+
+def test_site_page_assets():
+    """The picture, the sample game and the bot the plugin's page names all exist."""
+    root = Path(__file__).resolve().parent.parent
+    client = TestClient(create_app(root / "samples", runs_dir=root / "models", samples_dir=root / "samples"))
+    about = next(x for x in client.get("/api/games").json() if x["name"] == "lantern_lines")["about"]
+    assert client.get(about["image"]).headers["content-type"] == "image/jpeg"
+    log = client.get(f"/api/logs/{about['sample']}").json()
+    assert log["annotations"] and log["views"][-1]["phase"] == "over"
+    assert any(b["run"] == about["bot"]["name"] for b in client.get("/api/play/bots?game=lantern_lines").json() if b["kind"] == "agent")

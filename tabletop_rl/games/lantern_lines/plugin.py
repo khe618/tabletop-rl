@@ -97,6 +97,20 @@ class LanternLinesPlugin:
         "tagline": "Collect cargo, build railways across an island and join the towns on your secret contracts.",
         "players": "3 players",
         "length": "about 15 turns each",
+        "image": "/static/games/lantern_lines.jpg",
+        "sample": "@samples/lantern_lines/lantern1-selfplay_seed53.json",
+        # rl.evaluate --greedy --games 1500 --seed 7000000: one seat against two of the same bot
+        "bot": {
+            "name": "lantern1",
+            "trained_games": 459776,
+            "wins": [
+                {"vs": "builder bots", "rate": 0.579},
+                {"vs": "sprinter bots", "rate": 0.926},
+                {"vs": "random bots", "rate": 0.999},
+            ],
+            "avg_score": 59.4,          # against the builders, the strongest of them
+            "opp_avg_score": 35.0,
+        },
         "learned": ("It began knowing only the rules, and learned by playing, mostly against itself. It sees what "
                     "you would see in its seat: its own cards and contracts, and what lies on the table."),
         "credit": "Lantern Lines is an original game made for this site. Its island, contracts and art are our own.",
