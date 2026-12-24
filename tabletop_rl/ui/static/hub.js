@@ -52,7 +52,7 @@ async function main() {
 
     <section class="sec">
       <h2>How the bot learned</h2>
-      <p>It began knowing only the rules, and learned by playing, mostly against itself. Before it picks a card, it plays its likeliest choices out to the end a few times, guessing the cards it can’t see.</p>
+      <p>${esc(a.learned || "It began knowing only the rules, and learned by playing, mostly against itself. Before it picks a card, it plays its likeliest choices out to the end a few times, guessing the cards it can’t see.")}</p>
       <p><a class="s-link" href="/blog/introducing-tabletop-rl">How the training works</a></p>
     </section>`;
   if (a.strategy) {
