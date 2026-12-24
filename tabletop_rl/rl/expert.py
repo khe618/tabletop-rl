@@ -27,6 +27,7 @@ import torch
 from .agents import ckpt_meta, save_npz, state_dict_to_params
 from .npolicy import log_softmax
 from .policy import PolicyNet
+from .rollout import disable_power_throttling
 from .search import Searcher, thinks_about
 from .vecenv import make_vec_env
 
@@ -138,6 +139,7 @@ def main(argv=None) -> int:
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--seed", type=int, default=1)
     a = ap.parse_args(argv)
+    disable_power_throttling()      # else Windows may move this process to efficiency cores
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     run = Path(a.run_dir)
     run.mkdir(parents=True, exist_ok=True)
