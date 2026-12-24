@@ -274,7 +274,8 @@ class PlayManager:
                     n = make_env(p.name).spec.n_players
                 except ValueError:   # a plugin without a GameEnv cannot be played
                     continue
-                out.append({"name": p.name, "title": p.title, "n_players": n})
+                out.append({"name": p.name, "title": p.title, "n_players": n,
+                            **({"choices": p.play_choices} if getattr(p, "play_choices", None) else {})})
         return out
 
     def _plugin(self, game: str):

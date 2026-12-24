@@ -543,6 +543,7 @@ class RoomManager:
                 "renderer": f"/static/{plugin.renderer}",
                 "stylesheet": f"/static/{plugin.stylesheet}" if plugin.stylesheet else None,
                 "n_players": room.n_players, "options": room.options,
+                "chosen": [c["on"] for c in getattr(plugin, "play_choices", ()) if room.options.get(c["option"])],
                 # the seed determines every hand: shown to everyone once the game is over
                 "seed": room.session.seed if room.state == "over" else None,
                 "state": room.state, "version": room.version, "seats": seats,

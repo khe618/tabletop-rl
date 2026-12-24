@@ -237,6 +237,9 @@ class WingspanPlugin:
     stylesheet = "games/wingspan.css"
     # a new game: without the four strongest birds unless asked for
     play_options = {"strong_birds": False}
+    play_choices = [{"option": "strong_birds", "label": "Include the four strongest birds", "on": "The four strongest birds are in the deck",
+                     "hint": "Common Raven, Chihuahuan Raven, Franklin's Gull and Killdeer. Many players leave them out."}]
+    rules_link = "https://stonemaiergames.com/games/wingspan/rules/"
     first_bot = "greedy"        # of the scripted bots; trained ones come before them
 
     # ------------------------------------------------------------- logs

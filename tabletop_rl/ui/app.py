@@ -948,6 +948,8 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             g = {"name": p.name, "title": p.title}
             if _rules_file(p):
                 g["rules"] = f"/rules/{p.name}"
+            elif getattr(p, "rules_link", None):
+                g["rules"] = p.rules_link
             if _listed(p):
                 g["about"] = p.about
                 g["hub"] = f"/games/{p.name}"

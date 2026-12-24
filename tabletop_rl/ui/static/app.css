@@ -248,6 +248,9 @@ body.mode-setup :is(#btn-mode-play, #toggle-drawer, .step-title, .log-meta, .rul
 .setup-page h1 { margin: 0 0 14px; font-size: clamp(36px, 5vw, 52px); font-weight: 450; line-height: 1.04; letter-spacing: -.035em; text-wrap: balance; }
 .setup-line { margin: 0 0 26px; font-size: 19px; color: var(--muted); text-wrap: pretty; }
 .setup-page button.setup-go { width: 100%; min-height: 58px; border-radius: 12px; font-size: 19px; font-weight: 500; }
+.setup-choice { display: flex; gap: 12px; align-items: baseline; margin: 0 0 20px; cursor: pointer; }
+.setup-choice input { flex: none; width: 18px; height: 18px; margin: 0; translate: 0 3px; accent-color: var(--accent); }
+.setup-choice small { display: block; font-size: 14px; color: var(--muted); }
 .setup-more { margin-top: 22px; }
 .setup-more summary { cursor: pointer; width: fit-content; color: var(--accent-2); }
 .setup-more .seats { margin-top: 14px; }

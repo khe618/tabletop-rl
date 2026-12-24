@@ -96,13 +96,13 @@ async function usualSeats(n, bots) {
 const loadBots = (game) => api(`/api/play/bots?game=${encodeURIComponent(game.name)}`);
 
 // Unnamed trained bots are called by their run; the server's own default is a file name.
-async function deal(game, seats, bots) {
+async function deal(game, seats, bots, options = {}) {
   const body = seats.map((s) => {
     if (s.kind !== "bot") return { kind: s.kind, name: s.name };
     const b = bots.find((x) => x.id === s.bot);
     return { kind: "bot", bot: s.bot, name: s.name || (b?.kind === "agent" ? `Bot ${b.run}` : "") };
   });
-  const data = await api("/api/play/new", { game: game.name, seats: body });
+  const data = await api("/api/play/new", { game: game.name, seats: body, options });
   saveToken(data.id, data.token);
   await startWith(data);
 }
@@ -163,6 +163,12 @@ function leaveGameOnly() {
 const gamePicker = (games, game) => (games.length < 2 ? "" : `<label class="setup-row">Game <select name="game">${games.map((g) =>
   `<option value="${esc(g.name)}"${g.name === game.name ? " selected" : ""}>${esc(short(g.title))}</option>`).join("")}</select></label>`);
 
+// What the players may switch on for this game (the plugin's play_choices).
+const choicesHtml = (game, on = {}) => (game.choices || []).map((c) => `<label class="setup-choice">
+  <input type="checkbox" name="opt-${esc(c.option)}"${on[c.option] ? " checked" : ""}>
+  <span>${esc(c.label)}${c.hint ? `<small>${esc(c.hint)}</small>` : ""}</span></label>`).join("");
+const readChoices = (game, form) => Object.fromEntries((game.choices || []).map((c) => [c.option, form.elements[`opt-${c.option}`].checked]));
+
 // "You against 2 self-taught bots": the table in one line.
 function tableLine(seats, bots) {
   const people = seats.filter((s) => s.kind === "human").length;
@@ -201,6 +207,7 @@ async function drawSetup(games, game, saved, message) {
       <h1>Play ${esc(short(game.title))}</h1>
       ${gamePicker(games, game)}
       <p class="setup-line" id="table-line"></p>
+      ${choicesHtml(game, saved.game === game.name ? saved.options : {})}
       <button type="submit" class="primary setup-go">Start playing</button>
       <details class="setup-more"${changed ? " open" : ""}>
         <summary>Change players</summary>
@@ -243,13 +250,13 @@ async function drawSetup(games, game, saved, message) {
   });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const chosen = read();
-    try { localStorage.setItem(SETUP_KEY, JSON.stringify({ game: game.name, seats: chosen })); } catch { /* ignore */ }
+    const chosen = read(), options = readChoices(game, form);
+    try { localStorage.setItem(SETUP_KEY, JSON.stringify({ game: game.name, seats: chosen, options })); } catch { /* ignore */ }
     const btn = form.querySelector("button[type=submit]");
     btn.disabled = true;
     btn.textContent = "Dealing…";
     try {
-      await deal(game, chosen, bots);
+      await deal(game, chosen, bots, options);
     } catch (err) {
       btn.disabled = false;
       btn.textContent = "Start playing";
@@ -271,6 +278,7 @@ export async function showFriends(name) {
       ${gamePicker(games, game)}
       <p class="setup-line">Everyone plays on their own phone or computer.</p>
       <label class="setup-name">Your name <input name="name" type="text" maxlength="24" value="${esc(await accountName() || roomName())}" required></label>
+      ${choicesHtml(game)}
       <button type="submit" class="primary setup-go">Create a room</button>
     </form>
     <p class="setup-alt">${SAVED_NOTE}</p>
@@ -286,7 +294,7 @@ export async function showFriends(name) {
     btn.disabled = true;
     btn.textContent = "Creating…";
     try {
-      const id = await createRoom(game.name, who);
+      const id = await createRoom(game.name, who, readChoices(game, form));
       location.hash = `room=${encodeURIComponent(id)}`;
     } catch (err) {
       btn.disabled = false;

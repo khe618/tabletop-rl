@@ -188,6 +188,30 @@ def test_a_new_game_offers_greedy_first_and_leaves_out_the_strong_birds(client):
     assert d["context"]["strong_birds"] is False
 
 
+def test_the_strong_birds_can_be_switched_on(client):
+    games = {g["name"]: g for g in client.get("/api/play/games").json()}
+    (c,) = games["wingspan"]["choices"]
+    assert c["option"] in PLUGIN.play_options and "choices" not in games["seven_wonders"]
+    named = {b["name"] for b in BIRDS.values() if "optional" in b["tags"]}
+    assert len(named) == 4 and all(n in c["hint"] for n in named)
+    r = client.post("/api/play/new", json={"game": "wingspan", "seats": [ME, BOT], "options": {c["option"]: True}})
+    assert r.json()["context"]["strong_birds"] is True
+    for on in (True, False):
+        room = client.post("/api/rooms", json={"game": "wingspan", "name": "Ann", "options": {c["option"]: on}}).json()
+        assert room["room"]["chosen"] == ([c["on"]] if on else [])
+        rid, host = room["room"]["id"], {"X-Host-Token": room["host_token"]}
+        assert client.post(f"/api/rooms/{rid}/seats/1", json={"kind": "bot", "bot": "greedy"}, headers=host).status_code == 200
+        started = client.post(f"/api/rooms/{rid}/start", headers=host)
+        assert started.status_code == 200, started.text
+        assert client.get(f"/api/rooms/{rid}").json()["context"]["strong_birds"] is on
+
+
+def test_the_rules_link_goes_to_the_publisher(client):
+    games = {g["name"]: g for g in client.get("/api/games").json()}
+    assert games["wingspan"]["rules"].startswith("https://stonemaiergames.com/")
+    assert games["seven_wonders"]["rules"] == "/rules/seven_wonders"
+
+
 MODELS = Path(__file__).resolve().parents[1] / "models"
 AGENT = "agent:wingspan-v1/latest.npz"
 

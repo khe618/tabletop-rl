@@ -77,8 +77,8 @@ async function api(path, { body, seat, host } = {}) {
 }
 
 // A new room with this browser as host in seat 0; returns its id.
-export async function createRoom(game, name) {
-  const d = await api("/api/rooms", { body: { game, name } });
+export async function createRoom(game, name, options = {}) {
+  const d = await api("/api/rooms", { body: { game, name, options } });
   saveName(name);
   saveCreds(d.room.id, { seat: d.seat, seat_token: d.seat_token, host_token: d.host_token });
   return d.room.id;
@@ -383,6 +383,7 @@ async function renderLobby(g) {
     $("board").innerHTML = `<div class="play-setup room-lobby" id="lobby">
       <div class="setup-card lobby-card">
         <h2>Invite your friends</h2>
+        ${(R.room.chosen || []).map((x) => `<p class="hint">${esc(x)}.</p>`).join("")}
         <div class="room-link">
           <input id="room-url" type="text" readonly value="${esc(roomUrl())}" aria-label="Room link">
           <button class="btn" type="button" data-copy-link>Copy link</button>
