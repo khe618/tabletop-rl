@@ -1,0 +1,189 @@
+@import url("https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700&display=swap");
+
+/* Ticket to Ride: a railway map on a table, drawn here (none of the published art). Gold
+   means "lit": cities on your tickets, and what you can do now. Every selector starts
+   with :where(.game-ticket_to_ride), the class of the renderer's root element. */
+
+:where(.game-ticket_to_ride).ttr {
+  --sea: #1d4450; --land: #e6e8d6; --shoal: #3b7480; --ink: #14272c; --soft: #4d6165;
+  --panel: #f4f5ec; --line: #c6ccb8; --gold: #f3b63a; --gold-2: #8a5a00; --on-sea: #eef4ee;
+  --c0: #c5322b; --c1: #e8781e; --c2: #ecc21c; --c3: #4f9a3a; --c4: #2c7bbd; --c5: #e08bbd; --c6: #fdfdfb; --c7: #2b2f33; --c8: #f3b63a; --grey: #a3a89c;
+  --s0: #00766c; --s1: #a3156e; --s2: #43309c; --s3: #7a4a12; --s4: #54606a;
+  position: absolute; inset: 0; overflow: auto; container-type: size; background: var(--sea); color: var(--ink);
+  font: 400 14px/1.35 "Overpass", "Segoe UI", system-ui, sans-serif;
+}
+:where(.game-ticket_to_ride) * { box-sizing: border-box; }
+:where(.game-ticket_to_ride) button { font: inherit; color: inherit; cursor: pointer; }
+:where(.game-ticket_to_ride) :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+:where(.game-ticket_to_ride) h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--on-sea); letter-spacing: 0; }
+:where(.game-ticket_to_ride) ul { list-style: none; margin: 0; padding: 0; }
+:where(.game-ticket_to_ride) .ttr-grid { display: grid; height: 100%; min-height: 560px; gap: 10px 16px; padding: 12px 16px 14px;
+  grid-template-areas: "map map map seats" "prompt prompt prompt seats" "table hand tickets tickets";
+  grid-template-columns: auto minmax(0, 1fr) 60px 252px; grid-template-rows: minmax(0, 1fr) auto auto; }
+
+/* map */
+:where(.game-ticket_to_ride) .ttr-map { grid-area: map; min-height: 0; }
+:where(.game-ticket_to_ride) .ttr-map svg { display: block; width: 100%; height: 100%; }
+:where(.game-ticket_to_ride) .ttr-shoal { fill: none; stroke: var(--shoal); stroke-width: 20; stroke-linejoin: round; opacity: .55; }
+:where(.game-ticket_to_ride) .ttr-land { fill: var(--land); stroke: #fbfbf2; stroke-width: 2.5; }
+:where(.game-ticket_to_ride) .ttr-hill { fill: none; stroke: #b9c0a2; stroke-width: 2; stroke-linecap: round; }
+:where(.game-ticket_to_ride) .ttr-lake { fill: var(--sea); opacity: .55; }
+:where(.game-ticket_to_ride) .ttr-hit, :where(.game-ticket_to_ride) .ttr-edge, :where(.game-ticket_to_ride) .ttr-bed { fill: none; stroke-linejoin: round; }
+:where(.game-ticket_to_ride) .ttr-hit { stroke: transparent; }
+:where(.game-ticket_to_ride) .ttr-edge { stroke: #8d957f; }
+:where(.game-ticket_to_ride) .ttr-bed { stroke: #f7f7ee; }
+:where(.game-ticket_to_ride) .ttr-slot { fill: var(--c); stroke: rgba(20, 39, 44, .5); stroke-width: .8; }
+:where(.game-ticket_to_ride) .ttr-slot-i { fill: #fff; }
+:where(.game-ticket_to_ride) .ttr-c2 .ttr-slot-i, :where(.game-ticket_to_ride) .ttr-c5 .ttr-slot-i, :where(.game-ticket_to_ride) .ttr-c6 .ttr-slot-i { fill: #3a2a00; }
+:where(.game-ticket_to_ride) .ttr-closed { opacity: .28; }
+:where(.game-ticket_to_ride) .ttr-owned .ttr-edge { stroke: var(--ink); }
+:where(.game-ticket_to_ride) .ttr-owned .ttr-bed { stroke: var(--c); }
+:where(.game-ticket_to_ride) .ttr-owned .ttr-slot { stroke: #fff; stroke-width: 1.8; }
+:where(.game-ticket_to_ride) .ttr-can { cursor: pointer; }
+:where(.game-ticket_to_ride) .ttr-can .ttr-edge { stroke: var(--gold-2); }
+:where(.game-ticket_to_ride) .ttr-can .ttr-bed { stroke: #ffc94d; }
+:where(.game-ticket_to_ride) .ttr-can:hover .ttr-bed, :where(.game-ticket_to_ride) .ttr-picked .ttr-bed { stroke: #ff9d00; }
+:where(.game-ticket_to_ride) .ttr-picked .ttr-edge { stroke: var(--ink); }
+:where(.game-ticket_to_ride) .ttr-route.ttr-next .ttr-edge { stroke: var(--ink); }
+:where(.game-ticket_to_ride) .ttr-route.ttr-next .ttr-bed { stroke: var(--gold); }
+:where(.game-ticket_to_ride) .ttr-owned.ttr-fresh .ttr-edge { stroke: #ffb300; }
+:where(.game-ticket_to_ride) .ttr-glow { fill: none; }
+:where(.game-ticket_to_ride) .ttr-dot { fill: #fff; stroke: var(--ink); stroke-width: 3; }
+:where(.game-ticket_to_ride) .ttr-lit .ttr-glow { fill: var(--gold); opacity: .5; }
+:where(.game-ticket_to_ride) .ttr-lit .ttr-dot { fill: var(--gold); }
+:where(.game-ticket_to_ride) .ttr-point .ttr-glow { fill: var(--gold); opacity: .95; stroke: var(--ink); stroke-width: 2; }
+:where(.game-ticket_to_ride) .ttr-city { pointer-events: none; }
+:where(.game-ticket_to_ride) .ttr-city text { font-size: 14px; font-weight: 700; text-anchor: middle; fill: var(--ink); paint-order: stroke; stroke: var(--land); stroke-width: 4.5px; stroke-linejoin: round; }
+
+/* what to do now */
+:where(.game-ticket_to_ride) .ttr-prompt { grid-area: prompt; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 44px; padding: 4px 14px; border-radius: 8px; background: #143540; color: var(--on-sea); font-size: 15px; }
+:where(.game-ticket_to_ride) .ttr-prompt em { font-style: normal; font-weight: 700; color: var(--gold); }
+:where(.game-ticket_to_ride) .ttr-prompt.ttr-yours { box-shadow: inset 0 0 0 2px var(--gold); }
+:where(.game-ticket_to_ride) .ttr-pay, :where(.game-ticket_to_ride) .ttr-go, :where(.game-ticket_to_ride) .ttr-quiet { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 2px 12px; border-radius: 7px; border: 0; font-weight: 600; }
+:where(.game-ticket_to_ride) .ttr-pay { background: var(--panel); color: var(--ink); }
+:where(.game-ticket_to_ride) .ttr-pay .ttr-i:first-child { color: var(--c); }
+:where(.game-ticket_to_ride) .ttr-pay.ttr-c6 .ttr-i:first-child { color: #8d9488; }
+:where(.game-ticket_to_ride) .ttr-pay .ttr-i.ttr-wild { color: #b17a00; }
+:where(.game-ticket_to_ride) .ttr-pay .ttr-i { width: 17px; height: 17px; color: #b17a00; }
+:where(.game-ticket_to_ride) .ttr-go { background: var(--gold); color: #241800; }
+:where(.game-ticket_to_ride) .ttr-go[disabled] { opacity: .5; cursor: default; }
+:where(.game-ticket_to_ride) .ttr-quiet { background: transparent; color: var(--on-sea); text-decoration: underline; }
+:where(.game-ticket_to_ride) .ttr-i { width: 20px; height: 20px; fill: currentColor; flex: none; }
+
+/* seats */
+:where(.game-ticket_to_ride) .ttr-seats { grid-area: seats; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; }
+:where(.game-ticket_to_ride) .ttr-seat { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; width: 100%; padding: 9px 12px 10px; text-align: left; border: 2px solid transparent; border-radius: 9px; background: var(--panel); }
+:where(.game-ticket_to_ride) .ttr-acting { border-color: var(--gold); }
+:where(.game-ticket_to_ride) .ttr-name { font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
+:where(.game-ticket_to_ride) .ttr-name::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 7px; border-radius: 3px; background: var(--c); }
+:where(.game-ticket_to_ride) .ttr-pts b { font-size: 17px; }
+:where(.game-ticket_to_ride) .ttr-bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: #d8dccb; overflow: hidden; }
+:where(.game-ticket_to_ride) .ttr-bar i { display: block; height: 100%; background: var(--c); }
+:where(.game-ticket_to_ride) .ttr-facts, :where(.game-ticket_to_ride) .ttr-recent { grid-column: 1 / -1; font-size: 13px; color: var(--soft); }
+:where(.game-ticket_to_ride) .ttr-recent { color: var(--ink); min-height: 1.35em; }
+
+/* cards */
+:where(.game-ticket_to_ride) .ttr-table { grid-area: table; }
+:where(.game-ticket_to_ride) .ttr-hand { grid-area: hand; min-width: 0; }
+:where(.game-ticket_to_ride) .ttr-tickets, :where(.game-ticket_to_ride) .ttr-offer { grid-area: tickets; min-width: 0; }
+:where(.game-ticket_to_ride) .ttr-row { display: flex; flex-wrap: wrap; gap: 7px; }
+:where(.game-ticket_to_ride) .ttr-card, :where(.game-ticket_to_ride) .ttr-pile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 62px; height: 84px; padding: 4px 2px; border: 2px solid #fbfbf4; border-radius: 8px; background: var(--c); color: #fff; font-size: 12px; font-weight: 600; }
+:where(.game-ticket_to_ride) .ttr-card .ttr-i { width: 32px; height: 32px; }
+:where(.game-ticket_to_ride) .ttr-card.ttr-c2, :where(.game-ticket_to_ride) .ttr-card.ttr-c5, :where(.game-ticket_to_ride) .ttr-card.ttr-c6, :where(.game-ticket_to_ride) .ttr-card.ttr-c8 { color: #241800; }
+:where(.game-ticket_to_ride) .ttr-card b { position: absolute; top: -6px; right: -6px; min-width: 23px; height: 23px; padding: 0 5px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 14px; line-height: 24px; text-align: center; }
+:where(.game-ticket_to_ride) .ttr-hand .ttr-card { flex: 0 1 62px; min-width: 42px; }
+@container (min-width: 1081px) { :where(.game-ticket_to_ride) .ttr-hand .ttr-row { flex-wrap: nowrap; } }
+:where(.game-ticket_to_ride) .ttr-pile { background: #143540; border-color: #6d97a1; color: var(--on-sea); }
+:where(.game-ticket_to_ride) .ttr-pile b { font-size: 18px; }
+:where(.game-ticket_to_ride) .ttr-p-tickets { width: 76px; }
+:where(.game-ticket_to_ride) button.ttr-card:hover, :where(.game-ticket_to_ride) button.ttr-pile:hover { transform: translateY(-3px); }
+:where(.game-ticket_to_ride) button.ttr-card, :where(.game-ticket_to_ride) button.ttr-pile { border-color: var(--gold); }
+:where(.game-ticket_to_ride) .ttr-card.ttr-next, :where(.game-ticket_to_ride) .ttr-pile.ttr-next { outline: 3px solid var(--gold); outline-offset: 2px; }
+:where(.game-ticket_to_ride) .ttr-none { margin: 0; color: var(--on-sea); }
+
+/* tickets */
+:where(.game-ticket_to_ride) .ttr-tickets ul, :where(.game-ticket_to_ride) .ttr-offer ul { display: grid; gap: 4px; max-height: 92px; overflow: auto; }
+:where(.game-ticket_to_ride) .ttr-offer ul { max-height: none; }
+:where(.game-ticket_to_ride) .ttr-ticket { display: grid; grid-template-columns: 1fr auto 24px; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 2px 9px; text-align: left; border: 2px solid transparent; border-radius: 6px; background: var(--panel); font-size: 13px; }
+:where(.game-ticket_to_ride) .ttr-ct { font-weight: 600; }
+:where(.game-ticket_to_ride) .ttr-ct i { font-style: normal; font-weight: 400; color: var(--soft); margin: 0 4px; }
+:where(.game-ticket_to_ride) .ttr-cs { font-size: 12px; color: var(--soft); white-space: nowrap; }
+:where(.game-ticket_to_ride) .ttr-ticket b { text-align: right; font-size: 15px; }
+:where(.game-ticket_to_ride) .ttr-done { background: #cfe8d6; }
+:where(.game-ticket_to_ride) .ttr-lost .ttr-ct { text-decoration: line-through; }
+:where(.game-ticket_to_ride) .ttr-lost { background: #ecd9d2; }
+:where(.game-ticket_to_ride) button.ttr-ticket { border-color: #93a59b; min-height: 32px; }
+:where(.game-ticket_to_ride) .ttr-ticket.ttr-on { border-color: var(--gold); background: #fff1cc; }
+:where(.game-ticket_to_ride) .ttr-c0 { --c: var(--c0); }
+:where(.game-ticket_to_ride) .ttr-c1 { --c: var(--c1); }
+:where(.game-ticket_to_ride) .ttr-c2 { --c: var(--c2); }
+:where(.game-ticket_to_ride) .ttr-c3 { --c: var(--c3); }
+:where(.game-ticket_to_ride) .ttr-c4 { --c: var(--c4); }
+:where(.game-ticket_to_ride) .ttr-c5 { --c: var(--c5); }
+:where(.game-ticket_to_ride) .ttr-c6 { --c: var(--c6); }
+:where(.game-ticket_to_ride) .ttr-c7 { --c: var(--c7); }
+:where(.game-ticket_to_ride) .ttr-c8 { --c: var(--c8); }
+:where(.game-ticket_to_ride) .ttr-any { --c: var(--grey); }
+:where(.game-ticket_to_ride) .ttr-s0 { --c: var(--s0); }
+:where(.game-ticket_to_ride) .ttr-s1 { --c: var(--s1); }
+:where(.game-ticket_to_ride) .ttr-s2 { --c: var(--s2); }
+:where(.game-ticket_to_ride) .ttr-s3 { --c: var(--s3); }
+:where(.game-ticket_to_ride) .ttr-s4 { --c: var(--s4); }
+
+/* a spectator has no cards */
+:where(.game-ticket_to_ride).ttr-watching .ttr-grid { grid-template-areas: "map map map seats" "prompt prompt prompt seats" "table table table seats"; }
+
+@container (max-width: 1080px) {
+  :where(.game-ticket_to_ride) .ttr-grid { grid-template-columns: auto minmax(0, 1fr) 96px 214px; }
+  :where(.game-ticket_to_ride) .ttr-card { width: 52px; height: 74px; font-size: 11px; }
+  :where(.game-ticket_to_ride) .ttr-pile { width: 52px; height: 74px; font-size: 11px; }
+  :where(.game-ticket_to_ride) .ttr-p-tickets { width: 66px; }
+}
+/* a hand of every color has to fit in the height of the cards beside it */
+@container (min-width: 861px) and (max-width: 1080px) {
+  :where(.game-ticket_to_ride) .ttr-hand .ttr-row { gap: 6px; }
+  :where(.game-ticket_to_ride) .ttr-hand .ttr-card { flex-direction: row; width: 44px; height: 34px; gap: 5px; border-width: 1px; }
+  :where(.game-ticket_to_ride) .ttr-hand .ttr-card span { display: none; }
+  :where(.game-ticket_to_ride) .ttr-hand .ttr-card .ttr-i { width: 18px; height: 18px; }
+  :where(.game-ticket_to_ride) .ttr-hand .ttr-card b { position: static; min-width: 0; height: auto; padding: 0; background: none; color: inherit; line-height: 1; }
+}
+@container (max-width: 860px) {
+  :where(.game-ticket_to_ride) .ttr-grid { display: flex; flex-direction: column; height: auto; min-height: 0; gap: 12px; padding: 8px 10px 20px; }
+  :where(.game-ticket_to_ride) .ttr-prompt { order: -1; position: sticky; top: 0; z-index: 2; }
+  :where(.game-ticket_to_ride) .ttr-map { order: -2; margin: 0 -6px; }
+  :where(.game-ticket_to_ride) .ttr-prompt, :where(.game-ticket_to_ride) .ttr-map { flex: none; }
+  :where(.game-ticket_to_ride) .ttr-map svg { height: auto; }
+  :where(.game-ticket_to_ride) .ttr-table { order: 1; } :where(.game-ticket_to_ride) .ttr-hand { order: 2; } :where(.game-ticket_to_ride) .ttr-tickets, :where(.game-ticket_to_ride) .ttr-offer { order: 3; } :where(.game-ticket_to_ride) .ttr-seats { order: 4; overflow: visible; }
+  :where(.game-ticket_to_ride) .ttr-offer { order: 0; }
+  :where(.game-ticket_to_ride) .ttr-city text { font-size: 18px; stroke-width: 5px; }
+  :where(.game-ticket_to_ride) .ttr-city text { transform: translateY(2px); }
+  :where(.game-ticket_to_ride) .ttr-card, :where(.game-ticket_to_ride) .ttr-pile { width: 44px; height: 66px; font-size: 10.5px; }
+  :where(.game-ticket_to_ride) .ttr-card .ttr-i { width: 25px; height: 25px; }
+  :where(.game-ticket_to_ride) .ttr-p-tickets { width: 56px; }
+  :where(.game-ticket_to_ride) .ttr-hand .ttr-card { flex-basis: 44px; }
+  :where(.game-ticket_to_ride) .ttr-row { gap: 5px; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-table .ttr-row { gap: 4px; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-table .ttr-card, :where(.game-ticket_to_ride).ttr-demo .ttr-p-deck { width: 40px; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-p-tickets { width: 54px; font-size: 10px; }
+  :where(.game-ticket_to_ride) .ttr-tickets ul { max-height: none; }
+  :where(.game-ticket_to_ride) .ttr-ticket { min-height: 36px; }
+}
+/* the home page's board: a wide, low box that shows the whole map and the front seat's cards */
+@container (min-width: 600px) and (max-height: 640px) {
+  :where(.game-ticket_to_ride).ttr-demo .ttr-grid { display: grid; height: 100%; gap: 10px 14px; padding: 12px;
+    grid-template-areas: "map table" "map hand" "map tickets" "map ." "prompt prompt"; grid-template-columns: minmax(0, 1fr) 222px; grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-map { margin: 0; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-map svg { height: 100%; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-prompt { position: static; min-height: 36px; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-seats { display: none; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-card, :where(.game-ticket_to_ride).ttr-demo .ttr-pile { width: 40px; height: 52px; gap: 2px; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-card span { display: none; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-p-deck { width: 62px; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-p-tickets { width: 74px; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-ticket { min-height: 28px; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-cs { display: none; }
+  :where(.game-ticket_to_ride).ttr-demo .ttr-ticket { grid-template-columns: 1fr 24px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(.game-ticket_to_ride) .ttr-card, :where(.game-ticket_to_ride) .ttr-pile { transition: transform .12s ease-out; }
+}
