@@ -237,7 +237,7 @@ class WingspanPlugin:
     stylesheet = "games/wingspan.css"
     # a new game: without the four strongest birds unless asked for
     play_options = {"strong_birds": False}
-    first_bot = "greedy"        # the usual opponent until there is a trained one
+    first_bot = "greedy"        # of the scripted bots; trained ones come before them
 
     # ------------------------------------------------------------- logs
     def matches(self, raw: dict) -> bool:

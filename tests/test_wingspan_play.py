@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import random
+from pathlib import Path
 
 import pytest
 
@@ -185,6 +186,37 @@ def test_a_new_game_offers_greedy_first_and_leaves_out_the_strong_birds(client):
     assert client.get("/api/play/bots?game=wingspan").json()[0]["id"] == "greedy"
     d, _ = new(client, ME, BOT)
     assert d["context"]["strong_birds"] is False
+
+
+MODELS = Path(__file__).resolve().parents[1] / "models"
+AGENT = "agent:wingspan-v1/latest.npz"
+
+
+def test_the_trained_bot_is_offered_first_and_reviews_a_game_with_undos(tmp_path):
+    with TestClient(create_app(tmp_path / "logs", runs_dir=MODELS)) as client:
+        bots = client.get("/api/play/bots?game=wingspan").json()
+        assert [b["id"] for b in bots][:2] == [AGENT, "greedy"]
+        assert AGENT not in [b["id"] for b in client.get("/api/play/bots?game=seven_wonders").json()]
+        d, h = new(client, ME, {"kind": "bot", "bot": AGENT})
+        url = f"/api/play/{d['id']}"
+        st, rng, undone = set_up(client, d, h), random.Random(4), 0
+        while not st["done"]:
+            assert st["reviewed"] == []
+            act = rng.choice(ask_of(client, d, h)["options"])[0]
+            st = client.post(f"{url}/act", json={"seat": 0, "action_index": act}, headers=h).json()
+            if st["undo"] == 0 and rng.random() < 0.3:
+                st = client.post(f"{url}/undo", json={"seat": 0}, headers=h).json()
+                undone += 1
+        assert undone and st["reviewed"] == [0]
+        got = client.get(f"/api/logs/{st['log_path']}").json()
+    log = json.loads((tmp_path / "logs" / st["log_path"]).read_text(encoding="utf-8"))
+    mine = [i for i, step in enumerate(log["actions"]) if any(p == 0 for p, _ in step)]
+    assert log["review"] == {"by": AGENT, "steps": {"0": mine}}
+    rows = [r for per in got["annotations"].values() for r in per]
+    assert len(rows) == sum(len(step) for step in log["actions"])
+    assert all(sum(m["chosen"] for m in r["moves"]) == 1 for r in rows)
+    scores = [s["total"] for s in log["final"]["scores"]]
+    assert scores[1] > scores[0] + 20          # against random moves
 
 
 def test_setup_in_one_go(client):
