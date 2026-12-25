@@ -106,26 +106,28 @@ class SplendorPlugin:
     renderer = "games/splendor.js"
     stylesheet = "games/splendor.css"
     rules_page = "games/splendor_rules.html"
-    # The bot's numbers are from `evaluate --agent models/splendor-v1/latest.npz --games 9000
-    # --seed 900000` on 2026-12-25; refresh them, and the sample, when the model changes.
+    # The bot's numbers are with its thinking ahead, from `python -m tabletop_rl.rl.search --game splendor
+    # --a models/splendor-v2/latest.npz --a-sims 16 --a-horizon 3 --a-eta 40 --a-top 10
+    # --a-min-prob 0.003 --b planner --games 1800`
+    # on 2026-12-25; refresh them, and the sample, when the model changes.
     about: dict[str, Any] = {
         "tagline": "Collect gems and buy cards that make the next ones cheaper. The first to 15 points ends the game.",
         "players": "3 players",
         "length": "about 25 to 30 turns each",
         "image": "/static/games/splendor.jpg",
-        "sample": "@samples/splendor/splendor-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py
-        "learned": ("It first copied a simple scripted player, then played about 3.5 million games, mostly against "
-                    "itself. It plays the move it likes best straight away, without trying it out first."),
+        "sample": "@samples/splendor/splendor-v2-agent-selfplay_seed19.json",     # scripts/make_play_sample.py
+        "learned": ("It first copied a simple scripted player, then played about 4.4 million games, mostly against "
+                    "itself. Before each move it tries its best few ideas out a few turns ahead."),
         "bot": {
-            "name": "splendor-v1",
-            "trained_games": 3486720,
+            "name": "splendor-v2",
+            "trained_games": 4368128,
             "wins": [
-                {"vs": "planner bots", "rate": 0.776},
-                {"vs": "shopper bots", "rate": 0.823},
-                {"vs": "random bots", "rate": 0.994},
+                {"vs": "planner bots", "rate": 0.92},
+                {"vs": "shopper bots", "rate": 0.936},
+                {"vs": "random bots", "rate": 0.997},
             ],
-            "avg_score": 15.4,          # against planner bots
-            "opp_avg_score": 10.1,
+            "avg_score": 15.9,          # against planner bots
+            "opp_avg_score": 9.0,
         },
         "credit": ("Splendor is a game by Marc André, published by Space Cowboys. This is an unofficial fan project "
                    "with its own artwork; the name and the game belong to their owners."),

@@ -7,7 +7,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `tabletop_rl/games/seven_wonders`: the 7 Wonders rules engine, scripted bots and UI plugin.
 - `rust/wonders_core`: the Rust version of the 7 Wonders engine (built with PyO3 and maturin), used for training and for the bots' thinking ahead.
 - `tabletop_rl/games/splendor`: Splendor (base game), with its rules for 2 to 4 players, the three-player environment, scripted bots and UI plugin in Python.
-- `rust/splendor_core`: the same Splendor rules in Rust, for training only.
+- `rust/splendor_core`: the same Splendor rules in Rust, for training and for the bots' thinking ahead.
 - `tabletop_rl/games/carcassonne`: Carcassonne, the base game with its original rules and our own artwork, for three players: its environment, bot, trainer and UI plugin. The rules are only in Rust, in `rust/carcassonne_core`.
 - `tabletop_rl/games/patchwork`: Patchwork, for two players: its environment, bot, trainer (on tree search) and UI plugin. The rules are only in Rust, in `rust/patchwork_core`.
 - `tabletop_rl/games/azul`: Azul (base game) for two on the site; its environment, UI plugin and a trainer that learns from tree search (`train.py`).

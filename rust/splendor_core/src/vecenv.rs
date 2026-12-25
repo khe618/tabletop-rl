@@ -88,6 +88,25 @@ impl VecEnv {
         Ok(())
     }
 
+    /// Copy game `src_env` of `src` into slots `env_ids`, each with everything `seat`
+    /// can't see redealt from its own seed. The copies have no history or seed of their
+    /// own, so they can't be exported as logs.
+    fn fork(&mut self, src: PyRef<'_, VecEnv>, src_env: i64, seat: usize, env_ids: &Bound<'_, PyAny>,
+            seeds: &Bound<'_, PyAny>) -> PyResult<()> {
+        let (ids, seeds) = (idx_vec(env_ids)?, idx_vec(seeds)?);
+        if ids.len() != seeds.len() || seat >= N {
+            return Err(verr("env_ids and seeds differ in length, or the seat is out of range"));
+        }
+        let from = src.slot(src_env)?;
+        for (&e, &sd) in ids.iter().zip(&seeds) {
+            self.slot(e)?;
+            let mut g = from.g.clone();
+            g.redeal(seat, &mut Rng(sd as u64));
+            self.slots[e as usize] = Slot { g, seed: 0, history: Vec::new() };
+        }
+        Ok(())
+    }
+
     /// (env_ids, seats): the seat to act in every game that isn't over (int64).
     fn to_act<'py>(&self, py: Python<'py>) -> (Bound<'py, PyArray1<i64>>, Bound<'py, PyArray1<i64>>) {
         let on = self.slots.iter().enumerate().filter(|x| !x.1.g.is_over());

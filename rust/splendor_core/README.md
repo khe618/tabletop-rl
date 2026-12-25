@@ -34,3 +34,8 @@ Measured 2026-12-24 on a 4-core cloud machine without a GPU.
 | Self-play in training, 4 workers, 2 x 512 network | 150 games/s | 1,000 games/s |
 
 In training the network now takes most of the time.
+
+## Linux wheel for the site
+
+As for `rust/wonders_core`: after changing this crate or the game's data, replace the file in
+`rust/wheels` with the one from the "Rust wheel" workflow.
