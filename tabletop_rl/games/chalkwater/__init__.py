@@ -1,0 +1,27 @@
+"""Chalkwater: bring an abandoned chalk quarry back to life, card by card.
+
+An original engine-building card game for two, with its own cards, rules, name and drawings. The
+rules, observations and scripted bots are in Rust (``rust/chalkwater_core``);
+``rust/chalkwater_core/src/state.rs`` explains the rules and ``cards.rs`` has the cards. Here
+are the environment (``env.py``), the batched one for training (``vec_env.py``), thinking ahead
+(``search.py``, ``lookahead.py``), what a move cost in a game review (``analysis.py``) and what
+the site shows (``plugin.py``).
+
+There is no Python version of the rules, so without a ``chalkwater_core`` that loads the game is
+left out.
+"""
+
+try:
+    from .env import ENV_FACTORY, ChalkwaterEnv
+    from .plugin import PLUGIN, ChalkwaterPlugin
+except ImportError as e:
+    if getattr(e, "name", None) != "chalkwater_core":     # there, but too old: say so
+        import sys
+        print(f"warning: Chalkwater is left out: {e}", file=sys.stderr, flush=True)
+    __all__ = []
+else:
+    VEC_ENV_FACTORY = "tabletop_rl.games.chalkwater.vec_env:ChalkwaterVecEnv"
+    LOOKAHEAD_FACTORY = "tabletop_rl.games.chalkwater.lookahead:Lookahead"
+    ANALYSIS_FACTORY = "tabletop_rl.games.chalkwater.analysis:Analyst"
+    __all__ = ["ANALYSIS_FACTORY", "ENV_FACTORY", "LOOKAHEAD_FACTORY", "PLUGIN", "ChalkwaterEnv", "ChalkwaterPlugin",
+               "VEC_ENV_FACTORY"]

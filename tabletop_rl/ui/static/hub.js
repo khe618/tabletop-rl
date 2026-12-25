@@ -19,8 +19,9 @@ async function main() {
   }
   if (!game) { hub.innerHTML = `<p class="note" style="padding-top:40px">There's no game called ${esc(name)}. <a href="/games">See the games</a>.</p>`; return; }
   const a = game.about;
-  document.title = `${shortTitle(game)}: play against a self-taught bot · tabletop-rl`;
-  document.querySelector('meta[name="description"]').content = `${a.tagline} Play against a bot that taught itself by self-play, or watch annotated replays.`;
+  // a game can be listed before its bot is trained
+  document.title = `${shortTitle(game)}: play against a ${a.bot ? "self-taught " : ""}bot · tabletop-rl`;
+  document.querySelector('meta[name="description"]').content = `${a.tagline} Play against ${a.bot ? "a bot that taught itself by self-play" : "bots or with friends"}, or watch annotated replays.`;
   document.getElementById("credits").innerHTML = creditHtml(game);
 
   let logs = [];
@@ -52,7 +53,7 @@ async function main() {
 
     <section class="sec">
       <h2>How the bot learned</h2>
-      <p>It began knowing only the rules, and learned by playing, mostly against itself. Before it picks a card, it plays its likeliest choices out to the end a few times, guessing the cards it can’t see.</p>
+      <p>${esc(a.learned || "It began knowing only the rules, and learned by playing, mostly against itself. Before it picks a card, it plays its likeliest choices out to the end a few times, guessing the cards it can’t see.")}</p>
       <p><a class="s-link" href="/blog/introducing-tabletop-rl">How the training works</a></p>
     </section>`;
   if (a.strategy) {
