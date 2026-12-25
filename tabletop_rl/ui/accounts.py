@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from .play import GONE_NAME, PlayError
+from .profile import VERSION as FACTS
 from .rooms import clean_name
 from .saved import SavedGames
 
@@ -50,8 +51,12 @@ MAX_CACHED = 5000
 ATTEMPTS, ATTEMPT_WINDOW = 20, 600.0    # sign-ins per address
 PAGE = 20                      # games per request
 
+PUBLIC_ID = re.compile(r"[0-9a-f]{12}")
 _TOKEN = re.compile(r"([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})")
 _NEXT = re.compile(r"/(?![/\\])[^\\\x00-\x20\x7f]{0,400}")
+
+# for others' eyes: only games listed on the site, that the account did play
+LISTED = "AND (NOT %s OR u.played AND EXISTS (SELECT 1 FROM saved_games s WHERE s.path = u.path AND s.shared))"
 
 
 class SignInFailed(Exception):
@@ -243,15 +248,31 @@ class Accounts:
         self._forget(user.id)
 
     # ------------------------------------------------------------- games
-    def games(self, user: User, before: str | None = None) -> dict:
+    def player(self, public_id: str) -> User | None:
+        """Whose public profile that is; nobody's until they choose a name."""
+        if not PUBLIC_ID.fullmatch(public_id):
+            return None
+        row = self.db.run(lambda con: con.execute(
+            "SELECT id, name FROM users WHERE public_id = %s AND name <> ''", (public_id,)).fetchone())
+        return User(*row) if row else None
+
+    def players_of(self, path: str) -> list[dict]:
+        """The seats of a listed game that have a public profile."""
+        return [{"seat": seat, "id": pid} for seat, pid in self.db.run(lambda con: con.execute(
+            "SELECT g.seat, u.public_id FROM user_games g JOIN users u ON u.id = g.user_id "
+            "JOIN saved_games s ON s.path = g.path WHERE g.path = %s AND s.shared AND g.played "
+            "AND g.seat IS NOT NULL AND u.name <> '' ORDER BY g.seat", (path,)).fetchall())]
+
+    def games(self, user: User, before: str | None = None, public: bool = False) -> dict:
         """A page of the account's games, newest first, and its numbers.
         Those leave out seats taken over part-way and games once added from a
-        browser's list (``played`` false), which anyone could have claimed."""
+        browser's list (``played`` false), which anyone could have claimed.
+        ``public``: only what others may see, games listed on the site."""
 
         def read(con) -> dict:
             rows = con.execute(
-                "SELECT path, seat FROM user_games WHERE user_id = %s AND (%s::text IS NULL OR path < %s) "
-                "ORDER BY path DESC LIMIT %s", (user.id, before, before, PAGE + 1)).fetchall()
+                "SELECT u.path, u.seat FROM user_games u WHERE u.user_id = %s AND (%s::text IS NULL OR u.path < %s) "
+                f"{LISTED} ORDER BY u.path DESC LIMIT %s", (user.id, before, before, public, PAGE + 1)).fetchall()
             played, won, agreed, decisions = con.execute(
                 "SELECT count(*), count(*) FILTER (WHERE place = 1), coalesce(sum(agreed), 0), "
                 "coalesce(sum(decisions), 0) FROM user_games WHERE user_id = %s AND played AND place IS NOT NULL",
@@ -259,6 +280,37 @@ class Accounts:
             return {"games": [{"path": p, "seat": s} for p, s in rows[:PAGE]], "more": len(rows) > PAGE,
                     "numbers": {"played": played, "won": won, "agreed": int(agreed), "decisions": int(decisions)}}
         return self.db.run(read)
+
+    def counted(self, user: User, public: bool = False) -> dict:
+        """Every game in the account's numbers, oldest first, for its profile:
+        ``facts`` as last worked out (or None), ``stale`` if they lack a move
+        analysis that is there by now. ``public``: as in ``games``."""
+
+        def read(con) -> dict:
+            who = con.execute("SELECT to_char(created_at, 'YYYY-MM-DD'), public_id FROM users WHERE id = %s", (user.id,)).fetchone()
+            rows = con.execute(
+                "SELECT u.path, u.seat, u.place, u.agreed, u.decisions, u.facts, a.path IS NOT NULL "
+                "FROM user_games u LEFT JOIN game_analysis a ON a.path = u.path "
+                "WHERE u.user_id = %s AND u.played AND u.place IS NOT NULL "
+                f"{LISTED} ORDER BY u.path", (user.id, public)).fetchall()
+            keys = ("path", "seat", "place", "agreed", "decisions", "facts")
+            out = []
+            for *row, analysed in rows:
+                r = dict(zip(keys, row))
+                if r["facts"] and r["facts"].get("v") != FACTS:
+                    r["facts"] = None
+                out.append({**r, "stale": bool(r["facts"] and analysed and not r["facts"]["analysed"])})
+            return {"since": who and who[0], "id": who and who[1], "games": out}
+        return self.db.run(read)
+
+    def keep_facts(self, user: User, facts: dict[str, dict]) -> None:
+        """``facts``: by path (nothing happens for an account deleted since)."""
+        def write(con) -> None:
+            for path, f in facts.items():
+                con.execute("UPDATE user_games SET facts = %s::jsonb WHERE user_id = %s AND path = %s",
+                            (json.dumps(f), user.id, path))
+        if facts:
+            self.db.run(write)
 
     # ------------------------------------------------------------- deleting
     def delete(self, user: User, rename: Callable[[dict, list[str]], None]) -> dict[str, str]:

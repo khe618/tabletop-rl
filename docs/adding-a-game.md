@@ -53,6 +53,8 @@ Add tests next to the others in `tests/`: `test_rl.py` shows how the toy game is
 
 Game reviews need no work of their own. Once a game has play mode, `annotations(log)` and a trained agent, every person's finished game can be gone over with the bot (`tabletop_rl/ui/review.py`). A renderer that accepts `{seat}` opens the review from that player's place.
 
+Nor do players' profiles (`/me`, `tabletop_rl/ui/profile.py`): places come from `final(log)["placing"]`, and points by category from the rows above its `total` row, if they add up to it.
+
 To show the game in the viewer, export `PLUGIN` from the game package: an object implementing `GamePlugin` in `tabletop_rl/ui/plugins.py`. The module docstring there defines each contract precisely. In short:
 
 - **Replays:** `matches(raw)`, `load_log(path)`, `meta(log)`, `views(log)` (one JSON view per decision), `final(log)` (the score table), `annotations(log)` (the bot's odds per move) and `context(log)` (static data for the renderer).

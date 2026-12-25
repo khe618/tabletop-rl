@@ -43,8 +43,10 @@ export const latestGames = async () => newest(await fetchLogs());
 export function drawReplays(box, logs) {
   const seat = (l) => (l.review.find((p) => p.seat === l.seat) || l.review[0]).seat;      // l.seat: the account's
   const plain = (s) => String(s ?? "").replace(/^P\d+\s*/, "");
+  const several = new Set(logs.map((l) => l.game)).size > 1;       // then say which game
   box.innerHTML = `<ol class="reps">${logs.map((l) => `<li><a href="${esc(l.review ? reviewHref(l.path, seat(l)) : logHref(l.path))}">
       <span class="r-text"><strong>${esc(l.note || l.title)}</strong>
+        ${several ? `<span>${esc(l.game_title)}</span>` : ""}
         <span>${l.winner ? `Won by ${esc(plain(l.winner))}` : ""}</span>
         ${(l.review || []).map((p) => `<span>${esc(plain(p.name).split(" · ")[0])} matched the bot ${p.agreed} of ${p.decisions} times</span>`).join("")}</span>
       ${l.closest ? `<div class="r-call"><span>The closest call, ${esc(plain(l.players?.[l.closest.seat]).split(" · ")[0])} at step ${l.closest.step}</span>${movesHtml(l.closest.moves, { count: 3 })}</div>` : ""}

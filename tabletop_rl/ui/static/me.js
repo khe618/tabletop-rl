@@ -1,8 +1,9 @@
-// The account's own page: its games on any device, and how they went.
+// The account's own page: how its games went (profile.js), and the list of them.
 
 import { $, esc } from "./common.js";
 import { account, change, signInHref } from "./account.js";
-import { drawReplays, listedGames } from "./site.js";
+import { showProfile } from "./profile.js";
+import { listedGames } from "./site.js";
 
 const box = $("me");
 // where the sign-in started, if not here: a page of this site
@@ -20,8 +21,8 @@ const PROBLEMS = {
 
 function signedOut({ available, down }) {
   const why = down ? PROBLEMS.down : PROBLEMS[new URLSearchParams(location.search).get("signin")];
-  box.innerHTML = `<section class="head"><h1>Your games</h1>
-    <p class="stand">${available ? "Sign in to keep your games together on every device." : "This site doesn't have accounts."}</p>
+  box.innerHTML = `<section class="head"><h1>Your profile</h1>
+    <p class="stand">${available ? "Sign in to see how you're doing and keep your games together on every device." : "This site doesn't have accounts."}</p>
     ${why ? `<p class="me-problem" role="status">${esc(why)}</p>` : ""}
     ${available ? `<div class="s-acts"><a class="s-act main big" href="${esc(signInHref(next || "/me"))}">Sign in with Google</a>${next ? `<a class="s-act big" href="${esc(next)}">Go back</a>` : ""}</div>
     <p class="note">We use your Google first name to suggest a name, which you can change. We don't get your email address. <a href="/privacy">Privacy</a></p>` : ""}</section>`;
@@ -47,47 +48,21 @@ function page(user) {
     onName((name) => { if (next) { location.replace(next); return; } user.name = name; page(user); });
     return;
   }
-  box.innerHTML = `<section class="head"><h1>Your games</h1><div id="numbers"></div></section>
-    <div id="replays"><p class="note">Loading your games…</p></div>
+  box.innerHTML = `<section class="head"><h1 id="me-name">${esc(user.name)}</h1><p class="note" id="since"></p><div id="numbers"></div></section>
+    <section class="pf" id="profile"></section>
+    <section class="pf"><h2>Your games</h2><div id="replays"><p class="note">Loading your games…</p></div></section>
     <section class="me-account"><h2>Account</h2>
       ${askName(user.name)}
       <div class="s-acts"><button class="s-act" id="sign-out">Sign out</button><button class="s-act" id="delete">Delete account</button></div>
-      <div id="really" hidden><p>This can't be undone. Your name changes to "Guest" in the games you played, and those games stay public.</p>
+      <div id="really" hidden><p>This can't be undone. Your name changes to "Guest" in the games you played, and those games stay public. Your profile goes away.</p>
         <div class="s-acts"><button class="s-act main" id="delete-yes">Delete my account</button><button class="s-act" id="delete-no">Keep it</button></div></div>
       <p class="me-problem" id="me-says" role="status"></p></section>`;
-  onName((name) => { $("me-says").textContent = `Saved. New games will show ${name}.`; });
+  onName((name) => { $("me-name").textContent = name; $("me-says").textContent = `Saved. New games will show ${name}.`; });
   $("sign-out").onclick = () => change("signout").then(() => location.replace("/"), say);
   $("delete").onclick = () => { $("really").hidden = false; $("delete-no").focus(); };
   $("delete-no").onclick = () => { $("really").hidden = true; };
   $("delete-yes").onclick = () => change("delete", { confirm: true }).then(() => location.replace("/"), say);
-  loadGames();
-}
-
-async function fetchGames(before) {
-  const r = await fetch(`/api/me/games${before ? `?${new URLSearchParams({ before })}` : ""}`);
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
-  return r.json();
-}
-
-async function loadGames() {
-  let d;
-  try { d = await fetchGames(); } catch (err) {
-    $("replays").innerHTML = `<p class="note">Your games didn't load: ${esc(err.message)}</p>`;
-    return;
-  }
-  const { played, won, agreed, decisions } = d.numbers;
-  $("numbers").innerHTML = played ? `<dl class="me-numbers"><div><dt>Played</dt><dd>${played}</dd></div><div><dt>Won</dt><dd>${won}</dd></div>
-    ${decisions ? `<div><dt>Same move as the bot</dt><dd>${Math.round((100 * agreed) / decisions)}%</dd></div>` : ""}</dl>` : "";
-  let games = d.games;
-  const draw = () => {
-    if (!games.length) { $("replays").innerHTML = `<p class="note">Games you finish while signed in show up here. <a href="/play#play">Play one</a></p>`; return; }
-    $("replays").innerHTML = `<div></div>${d.more ? `<button class="s-act" id="more">Show more</button>` : ""}`;
-    drawReplays($("replays").firstElementChild, games);
-    if (d.more) $("more").onclick = async () => {
-      try { d = await fetchGames(d.last); games = [...games, ...d.games]; draw(); } catch (err) { say(err); }
-    };
-  };
-  draw();
+  showProfile("/api/me", { profile: "/profile", me: true });
 }
 
 listedGames().catch(() => {});     // the footer's credits
