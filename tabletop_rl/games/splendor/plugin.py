@@ -106,15 +106,27 @@ class SplendorPlugin:
     renderer = "games/splendor.js"
     stylesheet = "games/splendor.css"
     rules_page = "games/splendor_rules.html"
-    # no "sample" and no "bot" yet: both need a trained bot
+    # The bot's numbers are from `evaluate --agent models/splendor-v1/latest.npz --games 9000
+    # --seed 900000` on 2026-12-24; refresh them, and the sample, when the model changes.
     about: dict[str, Any] = {
         "tagline": "Collect gems and buy cards that make the next ones cheaper. The first to 15 points ends the game.",
         "players": "3 players",
         "length": "about 25 to 30 turns each",
         "image": "/static/games/splendor.jpg",
-        "learned": ("It hasn't yet: a self-taught bot is still to be trained for this game. Until then you play "
-                    "against a scripted one, which weighs every card by its points, by what it saves on later cards "
-                    "and by how soon it can buy it."),
+        "sample": "@samples/splendor/splendor-v1-agent-selfplay_seed5.json",     # scripts/make_play_sample.py
+        "learned": ("It first copied a simple scripted player, then played about 1.6 million games, mostly against "
+                    "itself. It plays the move it likes best straight away, without trying it out first."),
+        "bot": {
+            "name": "splendor-v1",
+            "trained_games": 1633280,
+            "wins": [
+                {"vs": "planner bots", "rate": 0.707},
+                {"vs": "shopper bots", "rate": 0.765},
+                {"vs": "random bots", "rate": 0.990},
+            ],
+            "avg_score": 15.1,          # against planner bots
+            "opp_avg_score": 10.6,
+        },
         "credit": ("Splendor is a game by Marc André, published by Space Cowboys. This is an unofficial fan project "
                    "with its own artwork; the name and the game belong to their owners."),
         "official_rules": "https://www.spacecowboys.fr/splendor-english",

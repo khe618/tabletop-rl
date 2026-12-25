@@ -416,8 +416,10 @@ def test_a_game_through_the_play_api(tmp_path):
     root = Path(__file__).resolve().parent.parent
     client = TestClient(create_app(tmp_path, runs_dir=root / "models", samples_dir=root / "samples"))
     assert {"name": GAME, "title": "Splendor", "n_players": 3} in client.get("/api/play/games").json()
+    bots = client.get(f"/api/play/bots?game={GAME}").json()
+    assert bots[0]["id"] == "agent:splendor-v1/latest.npz"          # the trained bot is offered first
     game = client.post("/api/play/new", json={"game": GAME, "seats": [
-        {"kind": "human", "name": "Ann"}, {"kind": "bot", "bot": "planner"}, {"kind": "bot", "bot": "shopper"}]}).json()
+        {"kind": "human", "name": "Ann"}, {"kind": "bot", "bot": "planner"}, {"kind": "bot", "bot": bots[0]["id"]}]}).json()
     head, rng = {"X-Play-Token": game["token"]}, random.Random(1)
     while not game["done"]:
         view = client.get(f"/api/play/{game['id']}/view?seat=0", headers=head).json()["view"]
@@ -428,6 +430,23 @@ def test_a_game_through_the_play_api(tmp_path):
     assert client.get(f"/rules/{GAME}").status_code == client.get(f"/games/{GAME}").status_code == 200
     about = next(x for x in client.get("/api/games").json() if x["name"] == GAME)["about"]
     assert client.get(about["image"]).headers["content-type"] == "image/jpeg"
+    sample = client.get(f"/api/logs/{about['sample']}").json()       # what the home page plays, with the bot's odds
+    assert sample["game"] == GAME and len(sample["annotations"]) > 80
+
+
+def test_the_trained_bot_beats_the_scripted_ones():
+    from tabletop_rl.rl.agents import PolicyAgent, load_npz
+    params, meta = load_npz(Path(__file__).resolve().parent.parent / "models/splendor-v1/latest.npz")
+    assert meta["game"] == GAME and meta["total_games"] == PLUGIN.about["bot"]["trained_games"]
+    bot, env, rng, first = PolicyAgent(params), make_env(GAME), random.Random(0), 0
+    for seed in range(30):
+        env.reset(seed)
+        while not env.done:
+            p, = env.to_act()
+            env.step({p: bot.act(env, p, rng) if p == seed % 3 else env.scripted("planner")(env, p, rng)})
+        keys = env.state.rank_keys()
+        first += keys[seed % 3] == max(keys)
+    assert first >= 15                                              # 71% over thousands of games
 
 
 def test_a_head_start_from_a_scripted_bot(tmp_path):
