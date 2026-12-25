@@ -110,6 +110,7 @@ class SplendorPlugin:
     # --a models/splendor-v2/latest.npz --a-sims 16 --a-horizon 3 --a-eta 40 --a-top 10
     # --a-min-prob 0.003 --b planner --games 1800`
     # on 2026-12-25; refresh them, and the sample, when the model changes.
+    # They are for three players; docs/experiments/splendor-13-two-and-four-players.md has the others.
     about: dict[str, Any] = {
         "tagline": "Collect gems and buy cards that make the next ones cheaper. The first to 15 points ends the game.",
         "players": "3 players",
@@ -117,7 +118,8 @@ class SplendorPlugin:
         "image": "/static/games/splendor.jpg",
         "sample": "@samples/splendor/splendor-v2-agent-selfplay_seed19.json",     # scripts/make_play_sample.py
         "learned": ("It first copied a simple scripted player, then played about 4.4 million games, mostly against "
-                    "itself. Before each move it tries its best few ideas out a few turns ahead."),
+                    "itself. Before each move it tries its best few ideas out a few turns ahead. Tables for two and for "
+                    "four have bots of their own, which started from this one and practiced at their size of table."),
         "bot": {
             "name": "splendor-v2",
             "trained_games": 4368128,
