@@ -415,7 +415,7 @@ def test_replay_views_and_final_table(tmp_path):
 def test_a_game_through_the_play_api(tmp_path):
     root = Path(__file__).resolve().parent.parent
     client = TestClient(create_app(tmp_path, runs_dir=root / "models", samples_dir=root / "samples"))
-    assert {"name": GAME, "title": "Splendor", "n_players": 3} in client.get("/api/play/games").json()
+    assert {"name": GAME, "title": "Splendor", "n_players": 3, "player_counts": [3]} in client.get("/api/play/games").json()
     bots = client.get(f"/api/play/bots?game={GAME}").json()
     assert bots[0]["id"] == "agent:splendor-v2/latest.npz"          # the trained bot is offered first
     game = client.post("/api/play/new", json={"game": GAME, "seats": [
