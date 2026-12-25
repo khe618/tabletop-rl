@@ -6,7 +6,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `tabletop_rl/ui`: game-agnostic replay viewer and hot-seat play mode, served by FastAPI. Game-specific rendering comes from plugins.
 - `tabletop_rl/games/seven_wonders`: the 7 Wonders rules engine, scripted bots and UI plugin.
 - `rust/wonders_core`: the Rust version of the 7 Wonders engine (built with PyO3 and maturin), used for training and for the bots' thinking ahead.
-- `tabletop_rl/games/chalkwater`: Chalkwater, an original two-player engine-building card game: its environment, bot and UI plugin. The rules are only in Rust, in `rust/chalkwater_core`.
+- `tabletop_rl/games/chalkwater`: Chalkwater, an engine-building card game for two with the rules of Terraforming Mars and its own cards, map and art: its environment, bot and UI plugin. The rules are only in Rust, in `rust/chalkwater_core`.
 - `tabletop_rl/games/toy`: a tiny test game that proves the pipeline is game-agnostic.
 
 ## Common commands (from the repo root, with `.venv`)

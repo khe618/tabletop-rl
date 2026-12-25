@@ -71,11 +71,11 @@ fn turns_and_years() {
 fn paying() {
     let mut s = table(&["Quarry Railway", "Rope Crane", "Star Moss"]);
     let (rail, crane) = (card("Quarry Railway"), card("Rope Crane"));
-    assert_eq!(s.payment(0, crane), Some((9, 0, 0)));
+    assert_eq!(s.payment(0, crane), Some((11, 0, 0)));
     s.seats[0].goods = [1, 9, 9, 0, 0, 0];
-    assert_eq!((s.payment(0, crane), s.payment(0, rail)), (Some((1, 4, 0)), Some((1, 0, 4))));
+    assert_eq!((s.payment(0, crane), s.payment(0, rail)), (Some((1, 5, 0)), Some((1, 0, 4))));
     s.seats[0].goods = [0, 9, 0, 0, 0, 0]; // more than it costs, rather than nothing
-    assert_eq!((s.payment(0, crane), s.payment(0, rail)), (Some((0, 5, 0)), Some((0, 7, 0))));
+    assert_eq!((s.payment(0, crane), s.payment(0, rail)), (Some((0, 6, 0)), Some((0, 7, 0))));
     s.seats[0].goods = [2, 0, 1, 0, 0, 0];
     assert_eq!(s.payment(0, rail), None);
     s.seats[0].goods = [50, 0, 0, 0, 0, 0];
@@ -151,7 +151,7 @@ fn cards_answer() {
     let coins = s.seats[0].goods[COIN];
     (s.turn, s.acted) = (0, 0);
     go(&mut s, &[USES + card("Hazel Coppice")]);
-    assert_eq!((s.seats[0].goods[SEED], s.seats[0].goods[COIN]), (5, coins + 4));
+    assert_eq!((s.seats[0].goods[SEED], s.seats[0].goods[COIN]), (5, coins + 5));
     assert!(!s.is_legal(USES + card("Hazel Coppice")));
     s.seats[1].goods[SEED] = 2;
     play(&mut s, "Last Blast");

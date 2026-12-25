@@ -1,6 +1,6 @@
 # chalkwater_core
 
-Chalkwater, an original two-player engine-building card game, in Rust, as the Python module
+Chalkwater, an engine-building card game for two with the rules of Terraforming Mars and its own cards, in Rust, as the Python module
 `chalkwater_core` (PyO3, abi3 for Python >= 3.12). It is the only version of the rules: the
 site, the trainer and the tests all use it. `src/state.rs` explains the rules. `src/cards.rs` has
 the cards as data, and writes the words the site shows from that data.
@@ -34,5 +34,5 @@ python -m tabletop_rl.games.chalkwater.balance runs/chalkwater/latest.npz
 ```
 
 `training.json` has the settings of the site's bot: one set of weights that reads and scores
-every card (`ITEMS` in `env.py`). Small minibatches (1,024) learn twice as fast on a CPU as 4,096.
+every card, and one for every cell of the map (`ITEMS` in `env.py`). Small minibatches (1,024) learn twice as fast on a CPU as 4,096.
 `balance.py` says how much each card adds to a player's chance to win.
