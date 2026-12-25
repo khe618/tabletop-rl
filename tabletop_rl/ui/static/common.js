@@ -27,10 +27,22 @@ let infos = null;
 export const gameInfos = () => (infos ??= fetch("/api/games").then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
   .then((games) => new Map(games.map((g) => [g.name, g]))).catch(() => { infos = null; return new Map(); }));
 
+// "3–7 players", for a game from /api/play/games or a room.
+export function playersText({ n_players, player_counts: c = [n_players] }) {
+  const last = c[c.length - 1];
+  if (c.length < 2) return `${last} players`;
+  return `${last - c[0] === c.length - 1 ? `${c[0]}–${last}` : `${c.slice(0, -1).join(", ")} or ${last}`} players`;
+}
+
+// Radio buttons "count" for how many play; nothing for a game with one number.
+export const countPickerHtml = (counts, n) => (counts.length < 2 ? "" : `<div class="lob-count" role="radiogroup" aria-label="Number of players">
+  <span class="lob-count-l" aria-hidden="true">Players</span><span class="lob-seg">${counts.map((k) =>
+    `<label><input type="radio" name="count" value="${k}"${k === n ? " checked" : ""} aria-label="${k} players"><span>${k}</span></label>`).join("")}</span></div>`);
+
 // "2 players · about 20 turns each · Rules", under a game's name in the lobby.
-export function gameFactsHtml(info, n) {
+export function gameFactsHtml(info, game) {
   const a = info?.about || {};
-  return [esc(a.players || `${n} players`), a.length && esc(a.length),
+  return [esc(playersText(game)), a.length && esc(a.length),
     info?.rules && `<a href="${esc(info.rules)}" target="_blank" rel="noopener">Rules</a>`].filter(Boolean).map((x) => `<span>${x}</span>`).join("");
 }
 

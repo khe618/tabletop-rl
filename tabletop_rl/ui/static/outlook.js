@@ -7,7 +7,7 @@ import { esc } from "./common.js";
 
 export const seatName = (s) => String(s).split(" · ")[0].replace(/^P\d+\s*/, "");
 export const signed = (v) => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(2)}`;
-const color = (i) => `var(--seat-${(i % 6) + 1})`;
+const color = (i) => `var(--seat-${(i % 7) + 1})`;
 
 // {step: [{seat, value}]} (a log's annotations) -> [[value or null per step] per seat]
 export function outlookOf(annotations, seats, steps) {

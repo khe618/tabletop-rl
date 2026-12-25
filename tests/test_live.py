@@ -199,15 +199,19 @@ def test_a_dead_database_costs_nobody_a_move(tmp_path):
         assert c.get("/api/play/0123456789ab").status_code == 503       # not "gone": it may be there
 
 
-@pytest.mark.parametrize("game", ["seven_wonders", "azul", "carcassonne", "patchwork", "dominion"])
-def test_every_game_comes_back_the_same(tmp_path, game):
-    """With its trained bots, through JSON, at several moments."""
+@pytest.mark.parametrize("game, players", [("seven_wonders", None), ("azul", None), ("azul", 4), ("carcassonne", None),
+                                           ("patchwork", None), ("dominion", None)])
+def test_every_game_comes_back_the_same(tmp_path, monkeypatch, game, players):
+    """With its trained bots, through JSON, at several moments. ``players``: not the usual number."""
     if game != GAME:
         pytest.importorskip(f"{game}_core")
+    usual = play_module.make_env(game)
+    if players:
+        monkeypatch.setattr(type(usual), "player_counts", (usual.spec.n_players, players), raising=False)
     play = PlayManager(Registry(discover()), tmp_path, MODELS)
     play.samples = 0
-    bot = play.bots(game)[0]["id"]
-    n = play_module.make_env(game).spec.n_players
+    n = players or usual.spec.n_players
+    bot = play.bots(game, n)[0]["id"]
     s = play.new(game, [{"kind": "human", "name": "A"}] + [{"kind": "bot", "bot": bot}] * (n - 1), register=False)
     rng = random.Random(4)
     for turn in range(12):

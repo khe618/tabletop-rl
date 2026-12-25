@@ -7,6 +7,7 @@ import json
 import random
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 wc = pytest.importorskip(
@@ -15,6 +16,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from tabletop_rl.games.wingspan import PLUGIN  # noqa: E402
+from tabletop_rl.games.wingspan.analysis import Analyst, candidates  # noqa: E402
 from tabletop_rl.games.wingspan.env import ACTIONS, WingspanEnv, replay  # noqa: E402
 from tabletop_rl.games.wingspan.replay_plugin import ALL, BIRDS, BONUS, bonus_progress, goal_count  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
@@ -235,7 +237,8 @@ MODELS = Path(__file__).resolve().parents[1] / "models"
 AGENT = "agent:wingspan-v1/latest.npz"
 
 
-def test_the_trained_bot_is_offered_first_and_reviews_a_game_with_undos(tmp_path):
+def test_the_trained_bot_is_offered_first_and_reviews_a_game_with_undos(tmp_path, monkeypatch):
+    monkeypatch.setattr("tabletop_rl.ui.play.random_seed", lambda: 4)      # one deal: the margin below isn't left to luck
     with TestClient(create_app(tmp_path / "logs", runs_dir=MODELS)) as client:
         bots = client.get("/api/play/bots?game=wingspan").json()
         assert [b["id"] for b in bots][:2] == [AGENT, "greedy"]
@@ -445,3 +448,46 @@ def test_a_game_with_undos_and_answers_in_advance_goes_on_after_a_restart(tmp_pa
             now = [play_.view(s, p) for p in (0, 1)]
             assert [(v["view"], v["history"]) for v in now] == [(v["view"], v["history"]) for v in views]
     assert undone > 10
+
+
+# ------------------------------------------------------------------ game reviews
+def small_params() -> dict:
+    """An untrained network: these tests are about the bookkeeping."""
+    rng = np.random.default_rng(0)
+    layer = lambda a, b: (rng.normal(0, .05, (a, b)).astype(np.float32), np.zeros(b, np.float32))  # noqa: E731
+    return {"trunk": [layer(wc.OBS_DIM, 8)], "pi": layer(8, len(ACTIONS)), "v": layer(8, 1)}
+
+
+def test_win_chances_and_what_moves_cost():
+    env = WingspanEnv(False)
+    env.reset(4)
+    rng, notes, steps, turns = random.Random(4), {}, [], 0
+    while not env.done:
+        i = len(env._actions)
+        turns += i == 0 or env.game.current()["kind"] == "turn"
+        if 0 in env.to_act() and i % 12 == 0:
+            legal = np.flatnonzero(env.legal_mask(0))
+            notes[i] = {0: {"probs": {int(a): 1 / len(legal) for a in legal[:3]}, "value": 0.0}}
+            steps.append(i)
+        env.step({p: env.scripted("random")(env, p, rng) for p in env.to_act()})
+    log = env.export_log(annotations=notes)
+    log["review"] = {"by": "x", "steps": {"0": steps}}
+    raw, small = json.loads(json.dumps(log)), dict(rough=2, more=2, few=2, many=2)
+    *_, (share, block) = Analyst(small_params(), **small).run(raw)
+    assert share == 1.0 and len(block["wins"]) == turns + 1
+    assert all(sum(w) == pytest.approx(1) for w in block["wins"].values())
+    assert np.argmax(block["wins"][str(len(raw["actions"]))]) in raw["final"]["winners"]
+    assert block["moves"]
+    for i, seats in block["moves"].items():
+        played = dict(raw["actions"][int(i)])[0]
+        assert str(played) in seats["0"] and min(x[1] for x in seats["0"].values()) == 0
+    # going on from there does nothing twice
+    *_, (_, again) = Analyst(small_params(), seed=1, **small).run(raw, block)
+    assert again == block
+
+
+def test_an_answer_the_bot_would_give_is_not_tried():
+    assert candidates(5, {5: 0.7, 6: 0.3}) == []
+    assert candidates(6, {5: 0.7, 6: 0.3}) == [5, 6]
+    assert candidates(9, {5: 0.96, 6: 0.04}) == [5, 9]
+    assert candidates(5, {5: 1.0}) == []
