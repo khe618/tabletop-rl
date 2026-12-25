@@ -47,7 +47,8 @@ class Agent:
     ``seconds`` a move."""
 
     def __init__(self, net: tc.Net, name: str = "carcassonne", sims: int = 0, seconds: float = 1.5):
-        self.net, self.name, self.sims, self.seconds = net, name, int(sims), float(seconds)
+        self.net = self.params = net        # ``params``: what the game's ``Analyst`` gets
+        self.name, self.sims, self.seconds = name, int(sims), float(seconds)
         self.moves, self.total, self.longest = 0, 0.0, 0.0
 
     def ahead(self, samples: int, seconds: float) -> "Agent":

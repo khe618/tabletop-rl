@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to play Splendor · tabletop-rl</title>
+  <meta name="description" content="The rules of Splendor: take gems, reserve and buy cards, attract nobles and reach 15 points.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
+  <style>
+    body { margin: 0; background: #fbf8f3; color: #271d2d; font: 400 19px/1.5 "Alegreya Sans", "Segoe UI", system-ui, sans-serif; }
+    header { background: #2f2436; color: #f4edf6; padding: 20px 24px 36px; }
+    header { padding-inline: max(24px, calc(50% - 360px)); }
+    main { max-width: 720px; margin: 0 auto; }
+    header a { color: inherit; }
+    h1 { font-size: clamp(34px, 5vw, 50px); font-weight: 800; line-height: 1.1; margin: 28px 0 0; }
+    h2 { font-size: 26px; line-height: 1.25; margin: 36px 0 8px; }
+    main { padding: 4px 24px 64px; }
+    p { margin: 0 0 12px; }
+    header p { margin: 12px 0 0; }
+    li { margin-bottom: 8px; }
+    :focus-visible { outline: 3px solid #8a5a00; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/games/splendor">Back to Splendor</a>
+    <h1>How to play Splendor</h1>
+    <p>Collect gems and buy cards. Every card makes later ones cheaper. The first to 15 points ends the game. The rules are those of the base game.</p>
+  </header>
+  <main>
+    <h2>Setup</h2>
+    <p>With three players the bank holds 5 gems each of white, blue, green, red and black, and 5 gold. Four cards of each of the three levels lie face up, beside their decks. Four nobles wait for visits.</p>
+
+    <h2>Your turn</h2>
+    <p>Do one of these:</p>
+    <ul>
+      <li><b>Take 3 gems of different colors.</b> If fewer than three colors are left in the bank, you take one of each that is left.</li>
+      <li><b>Take 2 gems of the same color.</b> Only if the bank has at least 4 of that color.</li>
+      <li><b>Reserve a card.</b> Take a face-up card, or the top card of a deck without showing it, into your hand. You also get a gold, if there is one. You can hold 3 reserved cards at most, and the only way to get rid of one is to buy it.</li>
+      <li><b>Buy a card.</b> Pay for a face-up card or one you reserved. Its gap on the table is filled from the deck.</li>
+    </ul>
+    <p>Each card you own takes one gem of its color off the price of every card you buy later. Gold stands in for any gem.</p>
+    <p>If you hold more than 10 gems at the end of your turn, gold included, you give back gems of your choice until you have 10.</p>
+
+    <h2>Nobles</h2>
+    <p>At the end of your turn, a noble visits you if you own the cards it asks for. That is worth 3 points and isn't optional. Gems don't count, only cards. If several would come, you choose one.</p>
+
+    <h2>The end</h2>
+    <p>When someone has 15 points at the end of their turn, the round is played out, so that everyone has had the same number of turns. The most points win. On a tie, the player who bought fewer cards wins; if that is equal too, they share the win.</p>
+
+    <h2>On this site</h2>
+    <p>Games here have three players, and the first seat starts.</p>
+    <p>Click gems in the bank to pick them, then take them. Click a card to buy or reserve it; the ones you can buy are outlined. On each card, the costs your own cards already cover are struck through.</p>
+    <p>You pay with gems first and use gold only for what is missing. When you have gold to spare you can choose "Pay with more gold" to keep a gem instead.</p>
+    <p>Cards reserved from the table stay visible to everyone, since everyone saw them. Of a card reserved from a deck, others see only the level.</p>
+    <p>In the rare case that you can do nothing at all, you pass, and the game ends if everyone passes in a row. A game also ends after 150 rounds; real ones take about 25 to 30.</p>
+    <p>Splendor is a game by Marc André, published by Space Cowboys. This is an unofficial fan version with its own artwork.</p>
+  </main>
+</body>
+</html>

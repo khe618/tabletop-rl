@@ -7,6 +7,7 @@ import json
 import random
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 wc = pytest.importorskip(
@@ -15,6 +16,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from tabletop_rl.games.wingspan import PLUGIN  # noqa: E402
+from tabletop_rl.games.wingspan.analysis import Analyst, candidates  # noqa: E402
 from tabletop_rl.games.wingspan.env import ACTIONS, WingspanEnv, replay  # noqa: E402
 from tabletop_rl.games.wingspan.replay_plugin import ALL, BIRDS, BONUS, bonus_progress, goal_count  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
@@ -42,6 +44,7 @@ class Swapped:
     def __init__(self, env, game):
         self.game, self.done, self.to_act = game, env.done, game.to_act
         self.observe = game.observe
+        self.last = env.last
 
 
 @pytest.mark.parametrize("seed", range(GAMES))
@@ -74,6 +77,24 @@ def test_events_name_no_hidden_card(seed):
                 # a card may have a longer name that holds a shorter one
                 public = " | ".join(BIRDS[b]["name"] for b in BIRDS if b not in hidden)
                 assert not [b for b in hidden if BIRDS[b]["name"] in text and BIRDS[b]["name"] not in public]
+
+
+def test_what_led_to_a_position_names_no_hidden_card():
+    """The cause of a step: the same for everyone, and a bird only if it is on a mat."""
+    kinds = set()
+    for env, prev, step in play(2):
+        causes = [PLUGIN.play_view(env, seat, prev, step)["cause"] for seat in (0, 1, None)]
+        assert causes[0] == causes[1] == causes[2]
+        c = causes[0]
+        if prev is None or prev["setup"]:
+            assert c is None
+            continue
+        assert c["seat"] in prev["asked"] and not c.get("answer", "").startswith(("bird", "food", "bonus"))
+        kinds.add(c["kind"])
+        if "bird" in c:
+            h, _, col = c["place"].partition(":")
+            assert prev["players"][c["owner"]]["board"][h][int(col)]["bird"] == c["bird"]
+    assert {"turn", "take_die"} <= kinds
 
 
 @pytest.mark.parametrize("seed", range(GAMES))
@@ -260,6 +281,43 @@ def test_two_people_set_up_without_waiting_for_each_question(client):
     assert not client.get(f"/api/play/{d['id']}/view?seat=0", headers=h).json()["view"]["setup"]
 
 
+def test_the_moves_a_seat_missed_come_as_it_would_have_seen_them(tmp_path):
+    from tabletop_rl.ui.play import TRAIL, PlayManager
+    from tabletop_rl.ui.plugins import Registry, discover
+
+    play_ = PlayManager(Registry(discover()), tmp_path / "logs", MODELS)
+    s = play_.new("wingspan", [ME, {"kind": "human", "name": "You"}], seed=3)
+    rng, seen = random.Random(1), {0: {}, 1: {}, None: {}}
+    while not s.env.done:
+        for p in seen:
+            seen[p][s.step] = {**play_.view(s, p)["view"], "ask": None}
+        since = max(0, s.step - rng.randint(0, 12))
+        for p, views in seen.items():
+            assert play_.view(s, p, since)["steps"] == [views[i] for i in range(since, s.step)]
+        for seat in s.env.to_act():
+            if seat not in s.chosen:
+                play_.act(s, seat, rng.choice([o[0] for o in play_.view(s, seat)["view"]["ask"]["options"]]))
+                if s.undos and rng.random() < 0.3:
+                    play_.undo(s, seat)
+                    break
+    assert "steps" not in play_.view(s, 0) and play_.view(s, 0, s.step)["steps"] == []
+    assert len(play_.view(s, 0, 0)["steps"]) == TRAIL
+
+
+def test_a_bots_turn_is_sent_move_by_move(client):
+    d, h = new(client, ME, BOT)
+    url, st, rng, most = f"/api/play/{d['id']}", set_up(client, d, h), random.Random(3), 0
+    while not st["done"]:
+        since = st["step"]
+        act = rng.choice(ask_of(client, d, h)["options"])[0]
+        st = client.post(f"{url}/act", json={"seat": 0, "action_index": act}, headers=h).json()
+        got = client.get(f"{url}/view?seat=0&since={since}", headers=h).json()
+        assert [v["step"] for v in got["steps"]] == list(range(since, st["step"]))
+        assert all(v["players"][1]["hand"] is None and v["ask"] is None for v in got["steps"])
+        most = max(most, len(got["steps"]))
+    assert most > 4
+
+
 def test_answers_in_advance_stop_at_one_that_is_not_legal(client):
     d, h = new(client, ME, BOT)
     set_up(client, d, h)
@@ -390,3 +448,46 @@ def test_a_game_with_undos_and_answers_in_advance_goes_on_after_a_restart(tmp_pa
             now = [play_.view(s, p) for p in (0, 1)]
             assert [(v["view"], v["history"]) for v in now] == [(v["view"], v["history"]) for v in views]
     assert undone > 10
+
+
+# ------------------------------------------------------------------ game reviews
+def small_params() -> dict:
+    """An untrained network: these tests are about the bookkeeping."""
+    rng = np.random.default_rng(0)
+    layer = lambda a, b: (rng.normal(0, .05, (a, b)).astype(np.float32), np.zeros(b, np.float32))  # noqa: E731
+    return {"trunk": [layer(wc.OBS_DIM, 8)], "pi": layer(8, len(ACTIONS)), "v": layer(8, 1)}
+
+
+def test_win_chances_and_what_moves_cost():
+    env = WingspanEnv(False)
+    env.reset(4)
+    rng, notes, steps, turns = random.Random(4), {}, [], 0
+    while not env.done:
+        i = len(env._actions)
+        turns += i == 0 or env.game.current()["kind"] == "turn"
+        if 0 in env.to_act() and i % 12 == 0:
+            legal = np.flatnonzero(env.legal_mask(0))
+            notes[i] = {0: {"probs": {int(a): 1 / len(legal) for a in legal[:3]}, "value": 0.0}}
+            steps.append(i)
+        env.step({p: env.scripted("random")(env, p, rng) for p in env.to_act()})
+    log = env.export_log(annotations=notes)
+    log["review"] = {"by": "x", "steps": {"0": steps}}
+    raw, small = json.loads(json.dumps(log)), dict(rough=2, more=2, few=2, many=2)
+    *_, (share, block) = Analyst(small_params(), **small).run(raw)
+    assert share == 1.0 and len(block["wins"]) == turns + 1
+    assert all(sum(w) == pytest.approx(1) for w in block["wins"].values())
+    assert np.argmax(block["wins"][str(len(raw["actions"]))]) in raw["final"]["winners"]
+    assert block["moves"]
+    for i, seats in block["moves"].items():
+        played = dict(raw["actions"][int(i)])[0]
+        assert str(played) in seats["0"] and min(x[1] for x in seats["0"].values()) == 0
+    # going on from there does nothing twice
+    *_, (_, again) = Analyst(small_params(), seed=1, **small).run(raw, block)
+    assert again == block
+
+
+def test_an_answer_the_bot_would_give_is_not_tried():
+    assert candidates(5, {5: 0.7, 6: 0.3}) == []
+    assert candidates(6, {5: 0.7, 6: 0.3}) == [5, 6]
+    assert candidates(9, {5: 0.96, 6: 0.04}) == [5, 9]
+    assert candidates(5, {5: 1.0}) == []

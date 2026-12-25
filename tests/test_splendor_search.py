@@ -1,0 +1,139 @@
+"""Looking ahead in Splendor: copies of a game must look the same to the player who
+thinks and be freshly dealt otherwise, and the search and its trainer must run on them."""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pytest
+
+sc = pytest.importorskip("splendor_core", reason="splendor_core is not built (see rust/splendor_core/README.md)")
+
+from tabletop_rl.games.splendor.env import OBS_LAYOUT  # noqa: E402
+from tabletop_rl.games.splendor.search import Searcher  # noqa: E402
+from tabletop_rl.games.splendor.vec_env import SplendorVecEnv  # noqa: E402
+from tabletop_rl.rl import search  # noqa: E402
+from tabletop_rl.rl.npolicy import forward, log_softmax  # noqa: E402
+
+GAMES, COPIES = 24, 8
+
+
+def look(v, e, s):
+    o, m = np.empty((len(e), sc.OBS_DIM), np.float32), np.empty((len(e), sc.N_ACTIONS), bool)
+    v.observe_into(o, e, s)
+    v.masks_into(m, e, s)
+    return o, m
+
+
+def positions(every: int = 4):
+    """Positions of random games: the games, and who is to act."""
+    v, rng = SplendorVecEnv(GAMES, seed=5)._v, np.random.default_rng(0)
+    for t in range(400):
+        e, s = v.to_act()
+        if not len(e):
+            return
+        o, m = look(v, e, s)
+        if t % every == 0:
+            yield v, e, s, o, m
+        v.step(e, s, np.array([rng.choice(np.flatnonzero(x)) for x in m]))
+
+
+def test_copies_look_the_same_to_the_player_but_not_to_the_others():
+    f, ids, rng = SplendorVecEnv(COPIES)._v, np.arange(COPIES), np.random.default_rng(1)
+    hands = [OBS_LAYOUT["hand"]]
+    checked = redealt = 0
+    for v, e, s, _, _ in positions():
+        for i, p in zip(e.tolist(), s.tolist()):
+            f.fork(v, i, p, ids, rng.integers(0, 2 ** 62, COPIES))
+            for q in range(3):
+                real, copy = look(v, [i], [q])[0], look(f, ids, np.full(COPIES, q))[0]
+                if q != p:                    # another seat's hand may hold a card drawn blind
+                    redealt += any((copy[:, h] != real[:, h]).any() for h in hands)
+                    for h in hands:
+                        copy[:, h] = real[:, h]
+                assert (copy == real).all()
+                checked += 1
+    assert checked > 1000 and redealt > 100
+
+
+def test_copies_are_dealt_the_unseen_cards_fairly():
+    """The next level-1 card of a new game is any of the 36 left, equally often."""
+    v, n = SplendorVecEnv(1, seed=3)._v, 7200
+    f = SplendorVecEnv(n)._v
+    f.fork(v, 0, 0, np.arange(n), np.arange(n) * 977)
+    e, first = np.arange(n), next(a for a in range(sc.N_ACTIONS) if look(v, [0], [0])[1][0, a] and a >= 30)
+    f.step(e, np.zeros(n, int), np.full(n, first))         # reserve a face-up card: the deck fills the gap
+    board = look(f, e, np.zeros(n, int))[0][:, OBS_LAYOUT["board"]]
+    counts = np.unique(board[:, :board.shape[1] // 12], axis=0, return_counts=True)[1]
+    assert len(counts) == 36 and counts.min() > 130 and counts.max() < 275      # 200 each, sd 14
+
+
+def small_net():
+    pytest.importorskip("torch")
+    from tabletop_rl.rl.policy import PolicyNet
+    return PolicyNet(sc.OBS_DIM, sc.N_ACTIONS, (16,)).numpy_params()
+
+
+def test_search_keeps_probabilities_and_the_real_game():
+    net = small_net()
+    v, e, s, o, m = next(positions())
+    logits = forward(net, o, m)[0]
+    old = log_softmax(logits)
+    for horizon in (0, 1, None):
+        new, info = Searcher(net, sims=6, top=4, min_prob=0.0, horizon=horizon).improve(v, e, s, o, logits)
+        np.testing.assert_allclose(np.exp(new).sum(1), 1, atol=1e-4)
+        assert (np.exp(new)[~m] < 1e-6).all()
+        for i, q in enumerate(info):
+            best, worst = max(q, key=q.get), min(q, key=q.get)
+            assert len(q) == 4 and new[i, best] - old[i, best] >= new[i, worst] - old[i, worst]
+    assert (look(v, e, s)[0] == o).all()
+
+
+def test_a_match_counts_each_first_place_once():
+    share, searched, _ = search._match(("splendor", small_net(), "random", 6, 1, dict(sims=2, horizon=0), None))
+    assert len(share) == 6 and ((share >= 0) & (share <= 1)).all() and searched > 0
+
+
+def test_training_from_search_runs_and_goes_on(tmp_path):
+    torch = pytest.importorskip("torch")
+    from tabletop_rl.rl.policy import PolicyNet
+    from tabletop_rl.rl.search_train import main
+    net = {"obs_dim": sc.OBS_DIM, "action_dim": sc.N_ACTIONS, "hidden": [16], "blocks": 0}
+    model = PolicyNet(net["obs_dim"], net["action_dim"], net["hidden"])
+    torch.save({"model": model.state_dict(), "net": net, "config": {"game": "splendor", "hidden": [16]}, "iteration": 0,
+                "total_games": 0}, tmp_path / "start.pt")
+    args = ["--game", "splendor", "--start", str(tmp_path / "start.pt"), "--run-dir", str(tmp_path / "run"),
+            "--minutes", "0.001", "--games", "4", "--workers", "1", "--sims", "2", "--horizon", "0",
+            "--minibatch", "64", "--eval-every", "2", "--eval-games", "30"]
+    assert main(args) == 0 and main(args) == 0
+    rows = [json.loads(x) for x in (tmp_path / "run" / "metrics.jsonl").read_text().splitlines()]
+    assert [r["round"] for r in rows] == [1, 2] and rows[0]["searched"] > 0 and "first_vs_start" in rows[1]
+    from tabletop_rl.rl.train import Trainer          # the ordinary trainer can take over
+    trainer = Trainer(None, tmp_path / "run", resume=True)
+    saved = torch.load(tmp_path / "run" / "latest.pt", weights_only=False)["model"]
+    assert all(torch.equal(v, saved[k]) for k, v in trainer.model.state_dict().items())
+
+
+def test_a_live_game_is_copied_exactly_and_thought_about():
+    import random
+
+    from tabletop_rl.games.splendor.env import SplendorEnv
+    from tabletop_rl.games.splendor.lookahead import Lookahead
+    from tabletop_rl.rl.agents import PolicyAgent
+    net = small_net()
+    ahead = Lookahead(net, samples=2, seconds=60)
+    ahead._search.min_prob = 0.0                  # an untrained network finds every move likely enough
+    agent, env, rng = PolicyAgent(net, think=ahead.think), SplendorEnv(), random.Random(2)
+    for seed in (4, 2 ** 40 + 1):
+        env.reset(seed)
+        for _ in range(60):
+            if env.done:
+                break
+            p = env.to_act()[0]
+            v = ahead.mirror(env)
+            o, m = look(v, np.zeros(3, int), np.arange(3))
+            assert all((o[q] == env.observe(q)).all() for q in range(3)) and (m[p] == env.legal_mask(p)).all()
+            env.step({p: agent.act(env, p, rng)})
+    assert ahead.stats()["moves"] > 40 and ahead.stats()["failed"] == ahead.stats()["too_slow"] == 0
+

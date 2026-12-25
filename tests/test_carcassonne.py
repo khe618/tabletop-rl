@@ -14,12 +14,14 @@ tc = pytest.importorskip("carcassonne_core", reason="carcassonne_core is not bui
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from tabletop_rl.games.carcassonne import PLUGIN, agent as ag  # noqa: E402
+from tabletop_rl.games.carcassonne import PLUGIN, agent as ag, analysis  # noqa: E402
 from tabletop_rl.games.carcassonne.env import KINDS, OBS_DIM, PLAYER_COUNTS, CarcassonneEnv  # noqa: E402
 from tabletop_rl.rl.env import GameEnv, make_env, random_rollout  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 
 GAME = "carcassonne"
+MODELS = Path(__file__).resolve().parents[1] / "models"
+BOTS = {n: MODELS / f"carcassonne{'' if n == 3 else f'-{n}p'}-v1/latest.npz" for n in PLAYER_COUNTS}
 
 
 def layers(seed: int = 0) -> list[tuple[np.ndarray, np.ndarray]]:
@@ -36,6 +38,58 @@ def played(seed: int = 3, bot: str = "planner", players: int = 3):
         p, = env.to_act()
         env.step({p: policy(env, p, rng)})
     return env
+
+
+# ------------------------------------------------------------------ game reviews
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_futures_can_be_played_to_the_end(n):
+    env, net = played(5, players=n), tc.Net(layers())
+    actions = [a for _, a in env.history]
+    env.reset(5)
+    for a in actions[:-40]:
+        env.step({env.to_act()[0]: a})
+    first = env.game.legal()[:2]
+    x = net.outlook(env.game, first, 72, 3, 1)
+    assert x.shape == (2, 3, n, 3) and (x[..., 2] == -1).all() and np.allclose(x[..., 0].sum(-1), 1)
+    assert (x == net.outlook(env.game, first, 72, 3, 1)).all()
+    x = net.outlook(env.game, [-1], n, 3, 1)
+    left = env.view()["left"]
+    assert sorted(x[0, 0, :, 2]) == list(range(left - n, left))     # all have moved
+    with pytest.raises(ValueError):
+        net.outlook(env.game, [9999], 3, 1, 1)
+
+
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_reviews(monkeypatch, n):
+    monkeypatch.setattr(analysis, "CHANCES", 2)
+    env = played(2, players=n)
+    log = env.export_log()
+    legal = {}
+    env.reset(2)
+    for i, (p, a) in enumerate(log["actions"]):
+        legal[i] = [int(x) for x in env.game.legal()]
+        env.step({p: a})
+    steps = [i for i in legal if len(legal[i]) > 2 and log["actions"][i][0] == 0][-3:]
+    log["annotations"] = {str(i): {"0": {"probs": {str(a): 0.3 for a in legal[i][:3]}}} for i in steps}
+    log["review"] = {"by": "x", "steps": {"0": steps}}
+    *_, (share, block) = analysis.Analyst(tc.Net(layers())).run(json.loads(json.dumps(log)))
+    assert share == 1.0 and len(block["wins"]) == 72        # where each of 71 tiles is drawn, and the end
+    assert all(sum(w) == pytest.approx(1, abs=1e-3) for w in block["wins"].values())
+    score = [s["total"] for s in env.game.scores()]
+    assert block["wins"][str(len(log["actions"]))][score.index(max(score))] > 0
+    for i in steps:
+        worth = block["moves"][str(i)]["0"]
+        assert min(x[1] for x in worth.values()) == 0 and str(log["actions"][i][1]) in worth
+
+
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_win_chances_match_how_games_end(n):
+    """The site's networks, on games ``FIT`` wasn't made from."""
+    rows = ag.load(BOTS[n]).trace(100, 77, n)
+    p = 1 / (1 + np.exp(-analysis.features(*rows[:, :3].T.astype(float)) @ np.array(analysis.FIT[n])))
+    for lo, hi in ((0, .15), (.15, .5), (.5, .85), (.85, 1)):
+        m = (p >= lo) & (p < hi)
+        assert abs(p[m].mean() - rows[m, 3].mean()) < 0.1
 
 
 # ------------------------------------------------------------------ the environment
@@ -225,7 +279,7 @@ def test_a_game_on_the_site(tmp_path, n):
 
 
 def test_the_site_has_a_bot_for_every_count(tmp_path):
-    client = TestClient(create_app(tmp_path / "logs", runs_dir=Path(__file__).resolve().parents[1] / "models"))
+    client = TestClient(create_app(tmp_path / "logs", runs_dir=MODELS))
     for n in PLAYER_COUNTS:
         first = client.get("/api/play/bots", params={"game": GAME, "players": n}).json()[0]
         assert first["kind"] == "agent" and first["players"] == [n]

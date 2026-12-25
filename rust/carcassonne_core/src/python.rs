@@ -1,8 +1,8 @@
 //! The Python module: `Game` (one game, for the site and tests), `Net` (the trained
 //! network as a player) and batches of games on all cores (`lessons`, `arena`).
 
-use numpy::ndarray::Array2;
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::ndarray::{Array2, Array4};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyArray4, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -12,7 +12,7 @@ use crate::net::{Cache, Layer, Net as Weights};
 use crate::obs::{encode, F, G, H};
 use crate::players::{bot_move, moves, total, value, Bot, Move, BOT_NAMES};
 use crate::rng::Rng;
-use crate::search::{deepen, Depth};
+use crate::search::{deepen, outlook, trace, Depth};
 use crate::selfplay::{game, lesson, spread, Learn, Player, Sample};
 use crate::state::{Phase, State, CATEGORIES, MAX_PLAYERS, N_ACTIONS};
 use crate::view;
@@ -179,6 +179,43 @@ impl Net {
             }
             out
         }))
+    }
+
+    /// Where every seat stands after each of `actions` (-1: the network's choice) and `turns`
+    /// more turns, in `n` futures, the network in every seat: (actions, n, seats, 3), the
+    /// last being `search::Standing`. Every action meets the same futures.
+    fn outlook<'py>(&self, py: Python<'py>, game: &Game, actions: Vec<i64>, turns: usize, n: usize, seed: u64)
+                    -> PyResult<Bound<'py, PyArray4<f32>>> {
+        if game.s.is_over() {
+            return Err(verr("the game is over"));
+        }
+        let out: Option<Vec<f32>> = py.detach(|| {
+            let (s, ms, mut c, mut rng) = (&game.s, moves(&game.s), Cache::default(), Rng(seed));
+            let v: Vec<f32> = ms.iter().map(|m| total(value(&self.w, &m.after, s.turn, &mut c))).collect();
+            let seeds: Vec<u64> = (0..n).map(|_| rng.next()).collect();
+            let mut out = Vec::with_capacity(actions.len() * n * s.n * 3);
+            for &a in &actions {
+                // the best way to go on with the turn
+                let k = (0..ms.len()).filter(|&i| a == -1 || game.action(&ms[i]) as i64 == a)
+                    .max_by(|&i, &j| v[i].total_cmp(&v[j]))?;
+                for &sd in &seeds {
+                    out.extend(outlook(&self.w, &ms[k].after, s.turn, turns, sd, &mut c).concat());
+                }
+            }
+            Some(out)
+        });
+        let out = out.ok_or_else(|| verr("illegal action"))?;
+        Ok(Array4::from_shape_vec((actions.len(), n, game.s.n, 3), out).unwrap().into_pyarray(py))
+    }
+
+    /// `games` games of the network against itself, `players` at the table: a row per turn, how the mover stood
+    /// after it (placing, margin, tiles left) and its share of first place in the end.
+    #[pyo3(signature = (games, seed, players = 3, threads = 4))]
+    fn trace<'py>(&self, py: Python<'py>, games: usize, seed: u64, players: usize, threads: usize)
+                  -> PyResult<Bound<'py, PyArray2<f32>>> {
+        seats(players)?;
+        let rows = py.detach(|| spread(games, threads, |i, c| trace(&self.w, players, seed.wrapping_add(i as u64), c))).concat();
+        Ok(Array2::from_shape_vec((rows.len(), 4), rows.concat()).unwrap().into_pyarray(py))
     }
 }
 
