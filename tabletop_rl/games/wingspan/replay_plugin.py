@@ -247,6 +247,8 @@ class WingspanPlugin:
         "tagline": "Bring birds to your woods, fields and wetlands, and make each turn there worth more than the last.",
         "players": "2 players",
         "length": "4 rounds, 26 turns each",
+        "image": "/static/games/wingspan.jpg",
+        "tile": "/static/games/wingspan_tile.jpg",
         "sample": "@samples/wingspan/wingspan-v1-agent-selfplay_seed8.json",     # scripts/make_play_sample.py
         "learned": ("It began knowing only the rules and played about a million games against itself. For the last "
                     "140,000 it also tried out moves by playing on from them, and learned from what worked. At the "

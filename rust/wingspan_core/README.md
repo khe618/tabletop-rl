@@ -74,3 +74,12 @@ which skips if the module isn't built (in CI a skip fails the run). To build it:
 
 or, without installing anything, `cargo build --release` and copy
 `target/release/wingspan_core.dll` to a folder on `PYTHONPATH` as `wingspan_core.pyd`.
+
+## The site
+
+The site installs the wheel in `rust/wheels`. After changing this crate or the card data, replace it with the one that
+`.github/workflows/rust-wheel.yml` builds, or build it the same way:
+
+```bash
+maturin build --release --locked --zig --compatibility manylinux_2_28 -m rust/wingspan_core/Cargo.toml --out rust/wheels
+```
