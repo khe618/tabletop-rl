@@ -69,8 +69,8 @@ class AzulPlugin:
     rules_page = "games/azul_rules.html"
     about: dict[str, Any] = {
         "tagline": "Take tiles from the factories, fill your lines, and build the wall that scores the most.",
-        "players": "2 players",
-        "length": "5 rounds, about 25 turns each",
+        "players": "2–4 players",
+        "length": "usually 5 rounds",
         "image": "/static/games/azul.jpg",
         "tile": "/static/games/azul_tile.jpg",
         "sample": "@samples/azul/azul-v1-agent-selfplay_seed5.json",     # scripts/make_play_sample.py
