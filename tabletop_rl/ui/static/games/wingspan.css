@@ -106,7 +106,9 @@
 :where(.game-wingspan) .fc { display: inline-flex; align-items: center; gap: 3px; border-radius: 12px; padding-right: 3px; }
 :where(.game-wingspan) .fc b { font-weight: 600; }
 :where(.game-wingspan) .fc.zero { opacity: .35; }
-:where(.game-wingspan) .mat { display: grid; gap: 6px; flex: 1; min-height: 0; grid-template-rows: repeat(3, minmax(0, 1fr)); }
+:where(.game-wingspan) .mat { display: grid; gap: 6px; flex: 1; min-height: 0; grid-template-rows: auto repeat(3, minmax(0, 1fr)); }
+:where(.game-wingspan) .tolls { display: grid; grid-template-columns: 104px repeat(5, minmax(0, 1fr)); gap: 6px; padding: 0 6px; margin-bottom: -3px; font-size: 12px; color: var(--soft); text-align: center; white-space: nowrap; }
+:where(.game-wingspan) .tolls span:first-child { text-align: left; overflow: visible; }
 :where(.game-wingspan) .row { display: grid; grid-template-columns: 104px repeat(5, minmax(0, 1fr)); gap: 6px; padding: 6px; border-radius: 10px; min-height: 0; }
 :where(.game-wingspan) .row.h-forest { background: var(--forest-2); }
 :where(.game-wingspan) .row.h-grassland { background: var(--grassland-2); }
@@ -129,8 +131,17 @@
 :where(.game-wingspan) .ex .fd { width: 13px; height: 13px; }
 :where(.game-wingspan) .ex.tk i { width: 9px; height: 12px; border-radius: 2px; background: #fff; border: 1.5px solid var(--ink); box-shadow: 2px 1px 0 -0.5px #9fb0a8; margin-right: 3px; }
 :where(.game-wingspan) .pl.empty { background: rgba(255, 255, 255, .34); display: grid; place-content: center; justify-items: center; gap: 4px; }
-:where(.game-wingspan) .pl.empty .eggs svg { width: 12px; height: 15px; stroke: rgba(20, 37, 31, .4); }
-:where(.game-wingspan) .pl.empty .eggs .yes { fill: none; }
+:where(.game-wingspan) .pl.next { background: rgba(255, 255, 255, .8); }
+:where(.game-wingspan) .gv { display: grid; justify-items: center; gap: 5px; }
+:where(.game-wingspan) .pl:not(.next) .gv { opacity: .75; }
+:where(.game-wingspan) .gv > span { display: flex; align-items: center; justify-content: center; gap: 4px; }
+:where(.game-wingspan) .th { height: 21px; width: auto; flex: none; overflow: visible; fill: #fff; stroke: #4b5f56; stroke-width: 1.4; }
+:where(.game-wingspan) .th circle { stroke: none; }
+:where(.game-wingspan) .th.egg { fill: var(--egg); stroke: #3d7a80; }
+:where(.game-wingspan) .th .mk { fill: #3a8db3; stroke: #3a8db3; stroke-width: 1; }
+:where(.game-wingspan) .gv .tr { border-top: 1px solid rgba(20, 37, 31, .3); padding: 5px 8px 0; }
+:where(.game-wingspan) .tr .th, :where(.game-wingspan) .tr .fd { height: 15px; width: auto; }
+:where(.game-wingspan) .tr .to { width: 12px; height: 9px; fill: none; stroke: var(--ink); stroke-width: 1.5; }
 :where(.game-wingspan) .pl.here { background: #fff; cursor: pointer; box-shadow: 0 0 0 2px var(--mark); }
 :where(.game-wingspan) .pl.here:hover { box-shadow: 0 0 0 4px var(--mark); }
 
@@ -244,6 +255,12 @@
 :where(.game-wingspan) .narrow .own { flex: 1; min-height: 0; }
 :where(.game-wingspan) .narrow .mat { grid-template-rows: none; flex: none; }
 :where(.game-wingspan) .narrow .row { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 4px; }
+:where(.game-wingspan) .narrow .tolls { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px 4px; padding: 0 4px; }
+:where(.game-wingspan) .narrow .tolls span:first-child { grid-column: 1 / -1; }
+:where(.game-wingspan) .narrow .gv > span { gap: 2px; }
+:where(.game-wingspan) .narrow .gv .th { height: 17px; }
+:where(.game-wingspan) .narrow .gv .tr { padding-inline: 3px; }
+:where(.game-wingspan) .narrow .gv .tr .th { height: 14px; }
 :where(.game-wingspan) .narrow .ra { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 9px; padding: 7px 10px; min-height: 40px; }
 :where(.game-wingspan) .narrow .ra strong { font-size: 17px; }
 :where(.game-wingspan) .narrow .ra small { margin-left: auto; }
@@ -298,6 +315,10 @@
   :where(.game-wingspan) .own { flex-basis: 240px; min-height: 240px; }
   :where(.game-wingspan) .mat { gap: 4px; }
   :where(.game-wingspan) .row { padding: 4px; }
+  :where(.game-wingspan) .gv { gap: 3px; }
+  :where(.game-wingspan) .wide .gv .th { height: 17px; }
+  :where(.game-wingspan) .wide .gv .tr { padding-top: 3px; }
+  :where(.game-wingspan) .wide .gv .tr :is(.th, .fd) { height: 13px; }
   :where(.game-wingspan) .ra { padding: 3px 8px; line-height: 1.15; }
   :where(.game-wingspan) .pl .pw { height: 17px; padding-block: 1px; }
   :where(.game-wingspan) .wide .mn { height: 38px; }

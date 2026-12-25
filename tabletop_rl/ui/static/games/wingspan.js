@@ -72,7 +72,7 @@ const NESTS = {
   bowl: `<path d="M3 11h18c0 7-4 10-9 10s-9-3-9-10zM6 14h12M8 17h8"/>`,
   cavity: `<path d="M6 3h12v18H6z"/><circle cx="12" cy="11" r="3.5" fill="currentColor"/>`,
   ground: `<path d="M2 17c4-5 16-5 20 0M5 20h14"/><circle cx="9.500" cy="13" r="1.500" fill="currentColor"/><circle cx="14.500" cy="13" r="1.500" fill="currentColor"/>`,
-  star: `<path fill="currentColor" d="M12 3l2.600 6 6.400.500-4.900 4.200 1.500 6.300L12 16.600 6.400 20l1.500-6.300L3 9.500 9.400 9z"/>`,
+  star: `<path fill="currentColor" d="M12 3l2.600 6 6.400.500-4.900 4.200 1.500 6.3L12 16.600 6.400 20l1.500-6.3L3 9.500 9.400 9z"/>`,
   none: `<path d="M7 12h10"/>`,
 };
 const EGG = "M8 1c3 0 6 6 6 10a6 6 0 01-12 0C2 7 5 1 8 1z";
@@ -141,9 +141,11 @@ function placeHtml(seat, h, col, x, owner) {
   if (!x) {
     const n = ui.view.players[seat].board[h].length;
     const open = ui.picked && seat === ui.seat && col === n && ask()?.plays?.[ui.picked]?.includes(h);
-    const cost = EGG_COST[col];
-    return `<div class="pl empty${open ? " here" : ""}"${open ? ` data-play="${h}" role="button" tabindex="0" aria-label="Play here"` : ""}>
-      ${open ? `<b>Play here</b>` : ""}${cost && col >= n ? `<span class="toll">${eggs(cost)}</span>` : ""}</div>`;
+    if (open) {
+      const cost = eggWords(EGG_COST[col]);
+      return `<div class="pl empty here" data-play="${h}" role="button" tabindex="0"><b>Play here</b><small>${cost ? `costs ${cost}` : "no egg to pay"}</small></div>`;
+    }
+    return `<div class="pl empty${col === n ? " next" : ""}">${givesHtml(h, col)}</div>`;
   }
   const b = bird(x.bird);
   const was = before(seat, x.bird);
@@ -212,9 +214,28 @@ function gives(h, n) {
   return { what: "Draw cards", n: k, unit: k > 1 ? "cards" : "card", more: extra && "+1 for an egg" };
 }
 
+const eggWords = (n) => (n ? `${n} egg${n > 1 ? "s" : ""}` : "");
+
+// The same in pictures, printed on the space a bird would cover, as on the real
+// mat: the first open space of a row is what its action gives now.
+const THING = {
+  forest: () => `<svg class="th" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="4.5"/>${FOODS.slice(0, 4).map((f, i) => `<circle class="f-${f}" cx="${i % 2 ? 13.7 : 6.3}" cy="${i > 1 ? 13.7 : 6.3}" r="2.9"/>`).join("")}</svg>`,
+  grassland: () => `<svg class="th egg" viewBox="0 0 16 18"><path d="${EGG}"/></svg>`,
+  wetland: () => `<svg class="th" viewBox="0 0 15 20"><rect x="1" y="1" width="13" height="18" rx="2.5"/><path class="mk" d="M4 13c0-5 3-7 7-7 0 5-3 7-7 7zm0 0l-.5 2.5"/></svg>`,
+};
+const PAYS = { forest: () => THING.wetland(), grassland: () => foodIcon("wild"), wetland: () => THING.grassland() };
+const PAID = { forest: "a card for 1 more die", grassland: "a food for 1 more egg", wetland: "an egg for 1 more card" };
+function givesHtml(h, n) {
+  const g = gives(h, n);
+  const words = `${n} bird${n === 1 ? "" : "s"} here: ${g.what.toLowerCase()}, ${g.n} ${g.unit}${g.more ? `; you may trade ${PAID[h]}` : ""}`;
+  return `<span class="gv" role="img" aria-label="${words}" title="${words}"><span>${THING[h]().repeat(g.n)}</span>${g.more
+    ? `<span class="tr">${PAYS[h]()}<svg class="to" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4"/></svg>${THING[h]()}</span>` : ""}</span>`;
+}
+
 function matHtml(p) {
   const x = ui.view.players[p];
-  return `<div class="mat">${HABITATS.map((h) => {
+  const costs = `<div class="tolls"><span>Egg cost to play</span>${EGG_COST.map((n) => `<span>${eggWords(n) || "no eggs"}</span>`).join("")}</div>`;
+  return `<div class="mat">${costs}${HABITATS.map((h) => {
     const row = x.board[h], g = gives(h, row.length);
     const act = p === ui.seat && asksMe() && !ui.picked ? target(ROW_ACTION[h]) : "";
     return `<div class="row h-${h}"><div class="ra"${act}><b>${g.what}</b><span><strong>${g.n}</strong> ${g.unit}</span>${g.more ? `<small>${g.more}</small>` : ""}</div>
