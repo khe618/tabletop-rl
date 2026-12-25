@@ -129,6 +129,7 @@ table.final thead th { font-size: 12px; color: var(--text); font-weight: 600; ve
 table.final tr.total td { font-weight: 700; color: var(--text); border-bottom: none; }
 table.final .winner { color: var(--accent-2); }
 .final-note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+ol.final-note { padding-left: 1.6em; font-size: 13px; }
 .final-wrap.at-end { outline: 1px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
 
 .error-box { background: #f8ddd5; border: 1px solid #c46a55; color: #6b1f12; padding: 10px 12px; border-radius: var(--radius); }
