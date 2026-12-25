@@ -155,7 +155,7 @@ def main(argv=None) -> int:
             searched = int(b["done"].sum())
             row = {"round": r, "rows": len(b["z"]), "searched": searched, "t_play": t1 - t0, "t_learn": time.time() - t1,
                    "kl_search": kl_, "kl_keep": keep, "gain": gain_, "value_loss": vl_}
-            if r % a.eval_every == 0:
+            if a.eval_every and r % a.eval_every == 0:
                 me = state_dict_to_params(ck["model"])
                 for name, opp in against.items():
                     x = match(a.game, me, opp, a.eval_games, seed=900 + r, workers=a.workers)
