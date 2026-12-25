@@ -15,7 +15,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 |---|---|
 | Tests | `.venv/Scripts/python -m pytest -q` (every pull request runs them all: `.github/workflows/tests.yml`) |
 | Train / resume | `python -m tabletop_rl.rl.train --game seven_wonders --run-dir runs/v1 --resume --minutes 60 --workers 8 --envs-per-worker 64 --games-per-iter 1024` |
-| Train Ticket to Ride | `python -m tabletop_rl.games.ticket_to_ride.clone --out runs/ttr_clone.pt`, then `python -m tabletop_rl.rl.train --game ticket_to_ride --run-dir runs/ttr3 --minutes 112 --workers 4 --envs-per-worker 64 --games-per-iter 1024 --set init_from='"runs/ttr_clone.pt"' --set epochs=3 --set minibatch=8192 --set ent_coef=0.006 --set ent_coef_final=0.002 --set ent_anneal_iters=300 --set eval_every=10` (add `--resume` to go on) |
+| Train Ticket to Ride | `python -m tabletop_rl.games.ticket_to_ride.clone --out runs/ttr_clone.pt`, then `python -m tabletop_rl.rl.train --game ticket_to_ride --run-dir runs/ttr3 --minutes 112 --workers 4 --envs-per-worker 64 --games-per-iter 1024 --set init_from='"runs/ttr_clone.pt"' --set epochs=3 --set minibatch=8192 --set ent_coef=0.006 --set ent_coef_final=0.002 --set ent_anneal_iters=300 --set eval_every=10` (add `--resume` to go on; ttr3 ran six such stretches, with `--set lr=0.0002` from the third and `0.0001` from the fifth) |
 | Evaluate | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --games 1200` |
 | Ladder | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --ladder runs/v1` |
 | Training curves | `python -m tabletop_rl.rl.curves runs/v1` writes `runs/v1/curves.html` |
