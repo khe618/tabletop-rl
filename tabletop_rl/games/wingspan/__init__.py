@@ -2,13 +2,15 @@
 in Rust (``rust/wingspan_core``); the card data is in ``data/``.
 
 ``ENV_FACTORY`` builds the training environment (``env.WingspanEnv``) and
-``VEC_ENV_FACTORY`` names the batched one (``vec_env.py``). Both need the
-``wingspan_core`` module. There is no Python version of the rules, so without a
-module that loads neither name exists and the game is left out.
+``VEC_ENV_FACTORY`` names the batched one (``vec_env.py``); ``PLUGIN`` shows it on
+the site (``replay_plugin.py``). All need the ``wingspan_core`` module. There is no
+Python version of the rules, so without a module that loads none of the names
+exists and the game is left out.
 """
 
 try:
     from .env import ENV_FACTORY, WingspanEnv, replay
+    from .replay_plugin import PLUGIN
 except ImportError as e:
     if getattr(e, "name", None) != "wingspan_core":     # there, but too old: say so
         import sys
@@ -16,4 +18,4 @@ except ImportError as e:
     __all__ = []
 else:
     VEC_ENV_FACTORY = "tabletop_rl.games.wingspan.vec_env:WingspanVecEnv"
-    __all__ = ["ENV_FACTORY", "VEC_ENV_FACTORY", "WingspanEnv", "replay"]
+    __all__ = ["ENV_FACTORY", "PLUGIN", "VEC_ENV_FACTORY", "WingspanEnv", "replay"]
