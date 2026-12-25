@@ -11,14 +11,12 @@ Matches, one seat of A against B in all the others, each seat as often:
 from __future__ import annotations
 
 import argparse
-import multiprocessing as mp
-import os
 import time
 
 import numpy as np
 
 from tabletop_rl.rl import search
-from tabletop_rl.rl.npolicy import forward
+from tabletop_rl.rl.npolicy import forward, obs_dim
 
 from .env import BOTS, MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, PLAYER_COUNTS, _sc, shape
 
@@ -27,8 +25,7 @@ HORIZON = 5        # of the player's own decisions, one or two turns
 
 def players_of(params: dict) -> int:
     """The number of players a network was trained for: how much it reads says so."""
-    items = params.get("items")
-    dim = len(items["rest"]) + sum(g[0][1] * g[0][2] for g in items["groups"]) if items else len(params["trunk"][0][0])
+    dim = obs_dim(params)
     for n in PLAYER_COUNTS:
         if shape(n)[2] == dim:
             return n
@@ -37,9 +34,9 @@ def players_of(params: dict) -> int:
 
 class Searcher(search.Searcher):
     def __init__(self, params, horizon: int | None = HORIZON, **kw):
-        self.n_players = n = players_of(params)
+        n = players_of(params)
         super().__init__(params, lambda k: _sc.VecEnv(k, 0, MARGIN_COEF, MARGIN_CLIP, n_players=n), shape(n)[2], N_ACTIONS,
-                         lambda obs: np.ones(len(obs), dtype=bool), horizon=horizon, **kw)
+                         lambda obs: np.ones(len(obs), dtype=bool), horizon=horizon, n_players=n, **kw)
 
 
 def _match(job) -> tuple[list[float], float, int]:
@@ -86,9 +83,7 @@ def match(a: dict, b: dict | str, games: int, kw_a: dict | None = None, kw_b: di
     batch = seats * (10 if kw_a or kw_b else 125)
     n = max(1, round(games / batch))
     jobs = [(a, b, batch, seed * 10_000_000 + i * batch, (kw_a, kw_b)) for i in range(n)]
-    # the batches are small: more threads in every worker only get in each other's way (40 times slower)
-    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-    with mp.get_context("spawn").Pool(workers) as pool:
+    with search.one_thread_pool(workers) as pool:
         res = pool.map(_match, jobs, chunksize=1)
     x = np.array([w for r in res for w in r[0]])
     deals = x.reshape(-1, seats).mean(1)     # the games of a deal aren't independent
