@@ -1,20 +1,33 @@
-//! Looking ahead in the two-player game, with a network to say what is worth trying and how
+//! Looking ahead, with a network to say what is worth trying and how
 //! good a position is: the tree search of Danihelka et al., "Policy improvement by planning
 //! with Gumbel" (ICLR 2022).
 //!
 //! Until a round ends nothing is random, so the tree is exact. It stops where the next round
 //! would be dealt: the network values that position before the tiles are known, so it is
 //! already an average over the deals.
+//!
+//! With more than two players every seat plays for its own result, so the values are one per
+//! seat (`Values`).
 
 use std::time::Instant;
 
 use crate::net::{Net, Scratch};
 use crate::obs::{obs_dim, observe};
 use crate::rng::Rng;
-use crate::state::{Phase, State};
+use crate::state::{Phase, State, MAX_SEATS};
 
 pub const MARGIN_COEF: f64 = 0.005;
 pub const MARGIN_CLIP: f64 = 40.0;
+
+/// What a position is worth to each seat.
+pub type Values = [f32; MAX_SEATS];
+
+/// How many numbers a network's value head has for a game of `players`. For two it is the seat
+/// to act's own, and the other's is the opposite; for more it is everyone's, that seat's first
+/// and then in turn order.
+pub fn n_values(players: usize) -> usize {
+    if players == 2 { 1 } else { players }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Settings {
@@ -37,8 +50,8 @@ impl Default for Settings {
 
 struct Node {
     state: State,
-    /// The network's value, or the result if the game is over, for seat 0.
-    value: f32,
+    /// The network's values, or the results if the game is over.
+    value: Values,
     /// Empty where the search stops: at the end of a round.
     edges: Vec<Edge>,
     visits: u32,
@@ -49,16 +62,16 @@ struct Edge {
     child: u32, // 0: not visited yet (the root is nobody's child)
     n: u32,
     logit: f32,
-    /// Sum of the results, for the seat to act.
-    w: f32,
+    /// Sum of the results.
+    w: Values,
 }
 
 pub struct Outcome {
     pub action: usize,
     /// (action, improved log-odds, average result or None if never tried)
     pub moves: Vec<(usize, f32, Option<f32>)>,
-    /// What the position is worth to the seat to act, if it follows the improved policy.
-    pub value: f32,
+    /// What the position is worth to each seat, if the one to act follows the improved policy.
+    pub values: Values,
     pub sims: usize,
     pub nodes: usize,
 }
@@ -78,18 +91,19 @@ const VISITS: f32 = 50.0;
 /// Average results for all edges, for the seat to act; the untried ones get the value that the
 /// tried ones suggest.
 fn completed(node: &Node, out: &mut Vec<f32>) {
-    let own = if node.state.turn == 0 { node.value } else { -node.value };
+    let turn = node.state.turn;
+    let own = node.value[node.state.turn];
     let most = node.edges.iter().fold(f32::NEG_INFINITY, |m, e| m.max(e.logit));
     let (mut n, mut p, mut pq) = (0u32, 0.0f32, 0.0f32);
     for e in node.edges.iter().filter(|e| e.n > 0) {
         let x = (e.logit - most).exp().max(1e-12);
         n += e.n;
         p += x;
-        pq += x * e.w / e.n as f32;
+        pq += x * e.w[turn] / e.n as f32;
     }
     let mix = if n > 0 { (own + n as f32 * pq / p) / (1 + n) as f32 } else { own };
     out.clear();
-    out.extend(node.edges.iter().map(|e| if e.n > 0 { e.w / e.n as f32 } else { mix }));
+    out.extend(node.edges.iter().map(|e| if e.n > 0 { e.w[turn] / e.n as f32 } else { mix }));
 }
 
 /// Turns average results into the improved log-odds, in place.
@@ -101,29 +115,35 @@ fn improve(node: &Node, scale: f32, q: &mut [f32]) {
 
 impl<'a> Search<'a> {
     pub fn new(net: &'a Net, cfg: Settings) -> Self {
-        let obs = vec![0.0; obs_dim(2)];
-        Search { net, cfg, nodes: Vec::new(), obs, scratch: Scratch::default(), path: Vec::new(), prob: Vec::new() }
+        Search { net, cfg, nodes: Vec::new(), obs: Vec::new(), scratch: Scratch::default(), path: Vec::new(), prob: Vec::new() }
     }
 
     pub fn set(&mut self, cfg: Settings) {
         self.cfg = cfg;
     }
 
-    /// The network's value of a position for seat 0, and its logits in `scratch`.
-    fn ask(&mut self, s: &State) -> f32 {
+    /// The network's values of a position, and its logits in `scratch`.
+    fn ask(&mut self, s: &State) -> Values {
         observe(s, s.turn, &mut self.obs);
-        let v = self.net.eval(&self.obs, &mut self.scratch, s.phase == Phase::Take);
-        if s.turn == 0 { v } else { -v }
+        self.net.eval(&self.obs, &mut self.scratch, s.phase == Phase::Take);
+        let (v, mut out) = (&self.scratch.values, [0.0; MAX_SEATS]);
+        if s.n == 2 {
+            out[s.turn] = v[0];
+            out[1 - s.turn] = -v[0];
+        } else {
+            (0..s.n).for_each(|i| out[(s.turn + i) % s.n] = v[i]);
+        }
+        out
     }
 
     fn add(&mut self, state: State) -> u32 {
         let value = match state.phase {
-            Phase::Over => state.rewards(MARGIN_COEF, MARGIN_CLIP)[0],
+            Phase::Over => state.rewards(MARGIN_COEF, MARGIN_CLIP),
             _ => self.ask(&state),
         };
         let mut edges = Vec::new();
         let logits = &self.scratch.logits;
-        state.each_legal(|a| edges.push(Edge { action: a as u16, child: 0, n: 0, logit: logits[a], w: 0.0 }));
+        state.each_legal(|a| edges.push(Edge { action: a as u16, child: 0, n: 0, logit: logits[a], w: [0.0; MAX_SEATS] }));
         self.nodes.push(Node { state, value, edges, visits: 0 });
         self.nodes.len() as u32 - 1
     }
@@ -175,13 +195,15 @@ impl<'a> Search<'a> {
             node.visits += 1;
             let e = &mut node.edges[edge as usize];
             e.n += 1;
-            e.w += if node.state.turn == 0 { value } else { -value };
+            e.w.iter_mut().zip(&value).for_each(|(w, v)| *w += v);
         }
     }
 
     /// Choose a move for the seat to act; the game must not be over.
     pub fn run(&mut self, state: &State, rng: &mut Rng) -> Outcome {
-        assert!(state.n == 2 && state.phase == Phase::Take);
+        assert!(state.phase == Phase::Take);
+        assert_eq!(self.net.v.b.len(), n_values(state.n));
+        self.obs.resize(obs_dim(state.n), 0.0);
         self.nodes.clear();
         self.add(*state);
         let k = self.nodes[0].edges.len();
@@ -214,21 +236,36 @@ impl<'a> Search<'a> {
         }
         let root = &self.nodes[0];
         completed(root, &mut q);
+        let mut values = [0.0; MAX_SEATS];
+        // an untried move leaves the others where the tried ones on average do
+        let tried_n = root.edges.iter().map(|e| e.n).sum::<u32>();
+        let mean: Values = std::array::from_fn(|p| match tried_n {
+            0 => root.value[p],
+            n => root.edges.iter().map(|e| e.w[p]).sum::<f32>() / n as f32,
+        });
         let results = q.clone();
         improve(root, self.cfg.scale, &mut q);
         let top = q.iter().fold(f32::NEG_INFINITY, |a, &b| a.max(b));
-        let (sum, total) = q.iter().zip(&results).fold((0.0, 0.0), |(s, t), (x, r)| {
+        let mut sum = 0.0;
+        for ((x, own), e) in q.iter().zip(&results).zip(&root.edges) {
             let p = (x - top).exp();
-            (s + p, t + p * r)
-        });
+            sum += p;
+            for (i, v) in values[..state.n].iter_mut().enumerate() {
+                *v += p * if i == state.turn { *own } else if e.n > 0 { e.w[i] / e.n as f32 } else { mean[i] };
+            }
+        }
+        values.iter_mut().for_each(|v| *v /= sum);
+        if state.n == 2 {
+            values[1 - state.turn] = -values[state.turn];
+        }
         let most = root.edges.iter().map(|e| e.n).max().unwrap_or(0);
         let tried = (0..k).filter(|&i| root.edges[i].n == most);
         let best = tried.max_by(|&a, &b| (q[a] + noise[a]).total_cmp(&(q[b] + noise[b]))).expect("a move");
-        let result = |e: &Edge| (e.n > 0).then(|| e.w / e.n as f32);
+        let result = |e: &Edge| (e.n > 0).then(|| e.w[state.turn] / e.n as f32);
         Outcome {
             action: root.edges[best].action as usize,
             moves: root.edges.iter().zip(&q).map(|(e, &x)| (e.action as usize, x, result(e))).collect(),
-            value: total / sum,
+            values,
             sims: self.cfg.sims - left,
             nodes: self.nodes.len(),
         }

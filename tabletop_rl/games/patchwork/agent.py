@@ -14,9 +14,10 @@ import patchwork_core as _lc
 import numpy as np
 
 from tabletop_rl.rl.agents import arrays_to_params
+from tabletop_rl.rl.browser import network_file
 
 SIMS_PER_SAMPLE = 1000      # ``samples`` is the site's setting for all games (8 by default)
-SHOWN = 24                  # moves whose odds are kept in a log; a piece can have 448 places
+SHOWN = 24                  # moves whose odds are kept in a log; a piece can have 448 places (as in page.rs)
 
 
 def rust_net(params: dict) -> _lc.Net:
@@ -26,7 +27,9 @@ def rust_net(params: dict) -> _lc.Net:
 
 class Agent:
     """Looks at ``sims`` positions per move (0: only the network's opinion), for up to
-    ``seconds``."""
+    ``seconds``. In a player's browser (``rust/patchwork_core/src/page.rs``) it can look at more."""
+
+    brain = {"module": "games/patchwork.wasm", "positions": 24_000}
 
     def __init__(self, params: dict, name: str = "patchwork", sims: int = 0, seconds: float = 1.5):
         self.params, self.name, self.sims, self.seconds = params, name, int(sims), float(seconds)
@@ -37,6 +40,13 @@ class Agent:
     def ahead(self, samples: int, seconds: float) -> "Agent":
         """This player, thinking ahead in live games (``play.py``)."""
         return Agent(self.params, self.name, SIMS_PER_SAMPLE * int(samples), seconds)
+
+    def position(self, env, p: int) -> bytes:
+        """What the browser needs to choose for ``p``. Nothing in this game is hidden."""
+        return env.game.position()
+
+    def network(self) -> bytes:
+        return network_file([*self.params["trunk"], self.params["pi"], self.params["v"]])
 
     def stats(self) -> dict:
         """How long its moves took, for ``/api/thinking``."""
