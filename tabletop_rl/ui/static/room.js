@@ -66,7 +66,7 @@ function api(path, { body, seat, host } = {}) {
 }
 
 // A new room with this browser as host in seat 0; returns its id.
-export async function createRoom(game, name, options) {
+export async function createRoom(game, name, options = {}) {
   const d = await api("/api/rooms", { body: { game, name, options } });
   saveName(name);
   saveCreds(d.room.id, { seat: d.seat, seat_token: d.seat_token, host_token: d.host_token });
@@ -81,7 +81,7 @@ const fresh = () => ({
   ws: null, wsDelay: WS_MIN, wsTimer: null, pollTimer: null, pingTimer: null, tickTimer: null,
   down: false, downAt: 0, stuck: null, briefTimer: null, syncing: false, again: false, gone: false,
   mode: null,          // what the board shows: "lobby" | "game" | "gone"
-  renderer: null, ctx: null, ctxKey: "", view: null, viewVersion: null,
+  renderer: null, ctx: null, ctxKey: "", view: null, viewVersion: null, answered: null,
   busy: false, overDismissed: false, overWaiting: false,
   confirm: null,       // seat whose "remove / free" is awaiting its confirm click
   floatHtml: "",
@@ -390,6 +390,7 @@ async function renderLobby(g) {
       </section>
       <section class="lob-table" aria-labelledby="lobby-title">
         <h2 id="lobby-title"></h2>
+        ${(R.room.chosen || []).map((x) => `<p class="lob-hint lob-chosen">${esc(x)}.</p>`).join("")}
         <div class="room-link">
           <input id="room-url" type="text" readonly value="${esc(roomUrl())}" aria-label="Room link">
           <button class="btn" type="button" data-copy-link>Copy link</button>
@@ -650,10 +651,11 @@ function paintGame() {
   const d = R.view;
   const s = d.status;
   const you = d.you ?? null;
-  const mine = you != null && !s.done && s.waiting.includes(you);
+  // a table already answered may be drawn again before the next one arrives
+  const mine = you != null && !s.done && s.waiting.includes(you) && s.step !== R.answered;
   const board = $("board");
   try {
-    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i) => act(i), locked: !mine, waiting: s.waiting, final: s.done ? s.final : null });
+    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i, then) => act(i, then), onUndo: you != null && s.undo === you && s.step !== R.answered ? undo : null, locked: !mine, waiting: s.waiting, history: d.history, final: s.done ? s.final : null });
   } catch (e) {
     console.error(e);
     board.innerHTML = `<div class="error-box">${you == null
@@ -685,23 +687,28 @@ function paintGame() {
   }
 }
 
-async function act(index) {
+const act = (index, then = []) => send("act", { action_index: index, then }, "Move refused");
+const undo = () => send("undo", {}, "Could not take it back");
+
+async function send(what, body, failed) {
   if (R.busy || !R.creds.seat_token) return;
   const g = gen;   // a late reply must not touch a page that left this room
   const r = R;
-  const step = R.view?.status?.step, token = R.creds.seat_token, path = `/api/rooms/${rid()}/act`;
+  const step = R.view?.status?.step, token = R.creds.seat_token, path = `/api/rooms/${rid()}/${what}`;
   let asked = 0, refused = false;
   r.busy = true;
+  r.answered = r.view?.status.step ?? null;
   document.body.classList.add("play-busy");
   try {
-    await untilAnswered(() => { asked++; return api(path, { body: { action_index: index, step }, seat: token }); },
+    await untilAnswered(() => { asked++; return api(path, { body: { ...body, step }, seat: token }); },
       { alive: () => g === gen && !r.gone, tell: (since, slow) => { r.stuck = since === null ? null : { since, slow }; renderChrome(); } });
   } catch (e) {
     if (g === gen) {
       refused = true;
       // sent more than once: the first may have arrived, so look at the table before complaining
-      if (asked === 1 && e.status !== 409 && !r.gone) toast(`Move refused: ${e.message}`);
+      if (asked === 1 && e.status !== 409 && !r.gone) toast(`${failed}: ${e.message}`);
       R.viewVersion = null;   // redraw the table as the server has it
+      R.answered = null;
     }
   } finally {
     r.busy = false;
