@@ -55,7 +55,7 @@ def test_each_table_gets_the_bots_trained_for_it(client):
     game = next(g for g in client.get("/api/play/games").json() if g["name"] == "azul")
     assert game["n_players"] == 2 and game["player_counts"] == [2, 3, 4]
     about = {g["name"]: g["about"] for g in client.get("/api/games").json() if "about" in g}
-    assert about["azul"]["players"] == "2–4 players" and about["carcassonne"]["players"] == "3 players"
+    assert about["azul"]["players"] == "2–4 players" and about["patchwork"]["players"] == "2 players"
     assert bots(client) == bots(client, players=2) == [TWO]
     assert bots(client, players=4) == [FOUR] and bots(client, players=3) == []
     for n in (1, 5):

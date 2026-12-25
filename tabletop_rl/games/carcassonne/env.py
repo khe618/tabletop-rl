@@ -40,6 +40,7 @@ LOG_VERSION = 1
 
 class CarcassonneEnv:
     name = "carcassonne"
+    player_counts = PLAYER_COUNTS
     scripted_names = tuple(tc.BOT_NAMES)
     eval_opponents = ("planner", "greedy")
     obs_layout = OBS_LAYOUT
@@ -128,7 +129,7 @@ class CarcassonneEnv:
 
     def export_log(self, annotations: Mapping | None = None, players: Sequence[str] | None = None) -> dict:
         d: dict[str, Any] = {
-            "game": self.name, "version": LOG_VERSION, "seed": self.seed,
+            "game": self.name, "version": LOG_VERSION, "seed": self.seed, "n_players": self.spec.n_players,
             "players": list(players) if players else ["?"] * self.spec.n_players,
             "actions": [[p, a] for p, a in self.history],
         }

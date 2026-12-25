@@ -67,7 +67,7 @@ class CarcassonnePlugin:
     about: dict[str, Any] = {
         "tagline": "Lay a tile, grow cities, roads and fields, and place your meeples where they will score.",
         "players": "3 players",
-        "length": "about 24 turns each",
+        "length": "72 tiles",
         "image": "/static/games/carcassonne.jpg",
         "tile": "/static/games/carcassonne_tile.jpg",
         "sample": "@samples/carcassonne/carcassonne-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py

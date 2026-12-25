@@ -22,8 +22,8 @@ import carcassonne_core as tc
 TEMPERATURE = 0.03     # of the odds shown: values this far apart are played 1 : e
 
 
-def save(path: Path, layers: list[tuple[np.ndarray, np.ndarray]], games: int) -> None:
-    meta = {"game": "carcassonne", "total_games": games, "net": {}}
+def save(path: Path, layers: list[tuple[np.ndarray, np.ndarray]], games: int, players: int = 3) -> None:
+    meta = {"game": "carcassonne", "env_kwargs": {"n_players": players}, "total_games": games, "net": {}}
     tmp = Path(path).with_suffix(".tmp")
     with open(tmp, "wb") as f:
         np.savez(f, meta=np.array(json.dumps(meta)), **{f"W{i}": w for i, (w, _) in enumerate(layers)},

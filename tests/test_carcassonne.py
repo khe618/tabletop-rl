@@ -195,15 +195,18 @@ def test_every_choice_has_its_own_label():
             env.step({env.to_act()[0]: rng.choice(legal)})
 
 
-def test_a_game_on_the_site(tmp_path):
+@pytest.mark.parametrize("n", [2, 3, 5])
+def test_a_game_on_the_site(tmp_path, n):
     run = tmp_path / "runs" / "t"
     run.mkdir(parents=True)
-    ag.save(run / "latest.npz", layers(), 10)
+    ag.save(run / "latest.npz", layers(), 10, players=n)
     client = TestClient(create_app(tmp_path / "logs", runs_dir=tmp_path / "runs"))
-    bots = [b["id"] for b in client.get("/api/play/bots", params={"game": GAME}).json()]
+    bots = [b["id"] for b in client.get("/api/play/bots", params={"game": GAME, "players": n}).json()]
+    others = [b["id"] for b in client.get("/api/play/bots", params={"game": GAME, "players": 4}).json()]
+    assert others == list(tc.BOT_NAMES)
     assert bots == ["agent:t/latest.npz", *tc.BOT_NAMES]
     r = client.post("/api/play/new", json={"game": GAME, "seats": [
-        {"kind": "human", "name": "Ann"}, {"kind": "bot", "bot": bots[0]}, {"kind": "bot", "bot": "greedy"}]}).json()
+        {"kind": "human", "name": "Ann"}, {"kind": "bot", "bot": bots[0]}, *[{"kind": "bot", "bot": "greedy"}] * (n - 2)]}).json()
     sid, auth = r["id"], {"X-Play-Token": r["token"]}
     done = False
     while not done:

@@ -243,7 +243,7 @@ class Run:
               "seconds": self.seconds}
         torch.save(ck, self.dir / "latest.tmp")
         os.replace(self.dir / "latest.tmp", self.dir / "latest.pt")
-        save(self.dir / "latest.npz", self.mean.layers(), self.games)
+        save(self.dir / "latest.npz", self.mean.layers(), self.games, self.c.players)
 
 
 def main(argv=None) -> None:
