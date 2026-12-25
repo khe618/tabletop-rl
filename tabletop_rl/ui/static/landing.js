@@ -128,6 +128,7 @@ async function showGame(g) {
     if (turn !== showing) return;
     show?.close();
     $("board").replaceChildren();
+    $("moves").replaceChildren();     // the last game's moves
     $("board").setAttribute("aria-label", `Bots playing ${shortTitle(g)}`);
     show = new Showcase(log, renderer);
     show.setPaused(false);

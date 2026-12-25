@@ -175,6 +175,7 @@ function tableLine(seats, bots) {
 }
 
 async function drawSetup(games, game, saved, message) {
+  shell.setRulesGame?.(game.name);
   const board = $("board");
   let bots;
   try {
@@ -264,6 +265,7 @@ export async function showFriends(name) {
   const games = await playable();
   if (!games) return;
   const game = games.find((g) => g.name === name) || games[0];
+  shell.setRulesGame?.(game.name);
   $("board").innerHTML = `<div class="play-setup"><div class="setup-page">
     <form id="room-form" autocomplete="off">
       <h1>Play ${esc(short(game.title))} with friends</h1>
@@ -322,6 +324,7 @@ async function startWith(data, resumed = false) {
   st.status = data;
   st.shown = null;
   st.overDismissed = false;
+  shell.setRulesGame?.(data.game);
   st.renderer = await loadGame(data);
   document.body.classList.remove("mode-setup");
   history.replaceState(null, "", `#play=${encodeURIComponent(data.id)}`);
