@@ -14,6 +14,10 @@ Residual networks add ``"blocks": [((g, b), (Wa, ba), (Wb, bb)), ...]`` and
 ``"norm": (g, b)`` (layer-norm gain and bias); the last trunk layer then has no
 ReLU of its own, each block adds ``relu(norm(h) Wa) Wb``, and a final norm +
 ReLU precedes the heads.
+
+``"items"`` (``ItemLayers`` below) is for games whose table holds sets of like things,
+such as cards: each thing goes through the same weights wherever it lies, so the
+network can't judge a card by its place, and what it learns about one place holds for all.
 """
 
 from __future__ import annotations
@@ -31,9 +35,55 @@ def _norm(h: np.ndarray, gb: tuple) -> np.ndarray:
     return x
 
 
+def _items_in(it: dict, obs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """What the trunk reads (the rest of the observation, and each group's average and
+    largest values), and all things: ``(things, n, width)``, group after group.
+
+    ``it``: ``rest`` (columns outside the groups), ``ctx`` and ``mix`` and ``out`` (W, b),
+    ``z`` (W), and ``groups``: ``(start, things, width, action starts), (W, b), (W, b)`` each."""
+    n, rest = len(obs), obs[:, it["rest"]]
+    about = rest @ it["ctx"][0]
+    about += it["ctx"][1]
+    d, k_all = about.shape[1], sum(g[0][1] for g in it["groups"])
+    x, at = np.empty((k_all, n, d), np.float32), 0
+    for (start, k, width, _), (W, b), _ in it["groups"]:
+        own = obs[:, start:start + k * width].reshape(n, k, width).transpose(1, 0, 2).reshape(k * n, width)
+        np.matmul(own, W, out=x[at:at + k].reshape(k * n, d))
+        x[at:at + k] += b
+        at += k
+    x += about
+    np.maximum(x, 0.0, out=x)
+    x = x.reshape(k_all * n, d) @ it["mix"][0]
+    x += it["mix"][1]
+    x = np.maximum(x, 0.0, out=x).reshape(k_all, n, d)
+    parts, at = [rest], 0
+    for (_, k, _, _), _, _ in it["groups"]:
+        parts += [x[at:at + k].sum(0) / np.float32(k), x[at:at + k].max(0)]
+        at += k
+    return np.concatenate(parts, axis=1), x
+
+
+def _items_out(it: dict, h: np.ndarray, x: np.ndarray, logits: np.ndarray) -> None:
+    """Each thing's own actions, from the thing and the trunk's view of everything."""
+    n, d, at = len(h), x.shape[2], 0
+    view = h @ it["z"]
+    view += it["out"][1]
+    for (_, k, _, acts), _, (W, b) in it["groups"]:
+        if acts:
+            y = (x[at:at + k].reshape(k * n, d) @ it["out"][0]).reshape(k, n, d)
+            y += view
+            y = (np.maximum(y, 0.0, out=y).reshape(k * n, d) @ W + b).reshape(k, n, -1)
+            for j, a in enumerate(acts):
+                logits[:, a:a + k] = y[:, :, j].T
+        at += k
+
+
 def forward(params: dict, obs: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """``(masked_logits (n, A) float32, value (n,) float32)``."""
     h = np.asarray(obs, dtype=np.float32)
+    items = params.get("items")
+    if items:
+        h, things = _items_in(items, h)
     blocks = params.get("blocks")
     last = len(params["trunk"]) - 1
     for i, (W, b) in enumerate(params["trunk"]):
@@ -52,6 +102,8 @@ def forward(params: dict, obs: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray
     Wp, bp = params["pi"]
     logits = h @ Wp
     logits += bp
+    if items:
+        _items_out(items, h, things, logits)
     logits = np.where(mask, logits, np.float32(MASK_VALUE))
     Wv, bv = params["v"]
     value = (h @ Wv + bv)[:, 0]
