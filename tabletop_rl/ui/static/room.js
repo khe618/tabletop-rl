@@ -18,7 +18,7 @@
 // socket is down the page polls every 3 s and reconnects with backoff
 // (1 s doubling to 15 s), showing a "Reconnecting…" pill.
 
-import { $, afterMoment, BOT, botOptionsHtml, esc, finalTableHtml, gameFactsHtml, gameInfos, loadGame, PERSON, reviewLink, SAVED_NOTE, showOverDialog, toast } from "./common.js";
+import { $, afterMoment, BOT, BRIEF, botOptionsHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, reviewLink, SAVED_NOTE, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
 import { accountName } from "./account.js";
 let signedInAs = "";
 accountName().then((name) => { signedInAs = name; });
@@ -58,22 +58,11 @@ function saveCreds(id, c) {
   } catch { /* ignore */ }
 }
 
-async function api(path, { body, seat, host } = {}) {
+function api(path, { body, seat, host } = {}) {
   const headers = {};
   if (seat) headers["X-Seat-Token"] = seat;
   if (host) headers["X-Host-Token"] = host;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  const res = await fetch(path, body === undefined ? { headers } : {
-    method: "POST", headers, body: JSON.stringify(body),
-  });
-  let data = null;
-  try { data = await res.json(); } catch { /* empty body */ }
-  if (!res.ok) {
-    const err = new Error((data && data.detail) || res.statusText || `HTTP ${res.status}`);
-    err.status = res.status;
-    throw err;
-  }
-  return data;
+  return fetchJson(path, headers, body);
 }
 
 // A new room with this browser as host in seat 0; returns its id.
@@ -90,7 +79,7 @@ let gen = 0;        // bumped on every open/leave: late async results of an old 
 const fresh = () => ({
   active: false, id: null, creds: {}, room: null, at: 0, bots: null,
   ws: null, wsDelay: WS_MIN, wsTimer: null, pollTimer: null, pingTimer: null, tickTimer: null,
-  down: false, syncing: false, again: false, gone: false,
+  down: false, downAt: 0, stuck: null, briefTimer: null, syncing: false, again: false, gone: false,
   mode: null,          // what the board shows: "lobby" | "game" | "gone"
   renderer: null, ctx: null, ctxKey: "", view: null, viewVersion: null,
   busy: false, overDismissed: false, overWaiting: false,
@@ -119,6 +108,7 @@ function stopLive() {
   clearInterval(R.pingTimer);
   clearInterval(R.tickTimer);
   clearTimeout(R.retryTimer);
+  clearTimeout(R.briefTimer);
   R.wsTimer = R.pollTimer = R.pingTimer = R.tickTimer = null;
   if (R.ws) {
     const ws = R.ws;
@@ -351,7 +341,11 @@ function setDown(down) {
   if (down) {
     const g = gen;
     R.pollTimer = setInterval(() => { if (g === gen) sync(); }, POLL_MS);
+    R.downAt = Date.now();
+    R.briefTimer = setTimeout(() => { if (g === gen) renderChrome(); }, BRIEF + 50);     // now it says more
   } else {
+    clearTimeout(R.briefTimer);
+    if (Date.now() - R.downAt > BRIEF) toast("The server is back. Your room carries on.", "info");
     sync();
   }
   renderChrome();
@@ -680,20 +674,27 @@ async function act(index) {
   if (R.busy || !R.creds.seat_token) return;
   const g = gen;   // a late reply must not touch a page that left this room
   const r = R;
+  const step = R.view?.status?.step, token = R.creds.seat_token, path = `/api/rooms/${rid()}/act`;
+  let asked = 0, refused = false;
   r.busy = true;
   document.body.classList.add("play-busy");
   try {
-    await api(`/api/rooms/${rid()}/act`, { body: { action_index: index, step: R.view?.status?.step }, seat: R.creds.seat_token });
+    await untilAnswered(() => { asked++; return api(path, { body: { action_index: index, step }, seat: token }); },
+      { alive: () => g === gen && !r.gone, tell: (since, slow) => { r.stuck = since === null ? null : { since, slow }; renderChrome(); } });
   } catch (e) {
     if (g === gen) {
-      toast(`Move refused: ${e.message}`);
+      refused = true;
+      // sent more than once: the first may have arrived, so look at the table before complaining
+      if (asked === 1 && e.status !== 409 && !r.gone) toast(`Move refused: ${e.message}`);
       R.viewVersion = null;   // redraw the table as the server has it
     }
   } finally {
     r.busy = false;
     document.body.classList.remove("play-busy");
   }
-  if (g === gen) await sync();
+  if (g !== gen) return;
+  await sync();
+  if (g === gen && refused && R.view?.status?.step < step) toast(LOST_MOVE);
 }
 
 function setDrawer({ events = null, final = null, done = false, logPath = null, reviewed = [], seat = null } = {}) {
@@ -725,7 +726,8 @@ function renderChrome() {
   }
 
   const parts = [];
-  if (R.down) parts.push(`<div class="pill" role="status">Reconnecting…</div>`);
+  if (R.down) parts.push(waitingHtml(R.downAt, "a day"));
+  else if (R.stuck) parts.push(waitingHtml(R.stuck.since, "a day", R.stuck.slow));
   if (room.state === "playing") {
     if (host) {
       room.seats.forEach((s, i) => {
