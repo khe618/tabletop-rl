@@ -228,8 +228,9 @@ class RoomManager:
 
     def _bot_ids(self, game: str, players: int) -> dict[str, str]:
         """The bots for ``players`` seats: each one's id and the name it plays under."""
-        return {b["id"]: f"Bot {b['run']}" if b.get("kind") == "agent" else b["label"]
-                for b in self.play.bots(game, players)}
+        bots = self.play.bots(game, players)
+        only = sum(b.get("kind") == "agent" for b in bots) == 1        # then its version says nothing
+        return {b["id"]: b["label"] if b.get("kind") != "agent" else "Bot" if only else f"Bot {b['run']}" for b in bots}
 
     def _resize(self, room: Room, n: int) -> None:
         """Make it a table for ``n``. Open seats go first, then bots, the last ones first;
@@ -572,14 +573,26 @@ class RoomManager:
             room.seats[seat] = RoomSeat("bot", name, bot=bot, replaced_by_bot=True)
             self._after_step(room)
 
-    def act(self, room: Room, token: str | None, index: int, step: int | None = None) -> int:
+    def act(self, room: Room, token: str | None, index: int, then: list[int] | None = None,
+            step: int | None = None) -> int:
         """The move ``index`` by the seat whose token is ``token``; returns that seat."""
         with room.lock:
             seat = self.require_seat(room, token)
             if room.state != "playing":
                 raise PlayError("there is no game in progress", 409)
             self._seen(room, seat)
-            self.play.act(room.session, seat, index, step)
+            self.play.act(room.session, seat, index, then, step)
+            self._after_step(room)
+            return seat
+
+    def undo(self, room: Room, token: str | None, step: int | None = None) -> int:
+        """Take back the last move of the seat whose token is ``token``."""
+        with room.lock:
+            seat = self.require_seat(room, token)
+            if room.state != "playing":
+                raise PlayError("there is no game in progress", 409)
+            self._seen(room, seat)
+            self.play.undo(room.session, seat, step)
             self._after_step(room)
             return seat
 
@@ -665,6 +678,7 @@ class RoomManager:
                 "stylesheet": f"/static/{plugin.stylesheet}" if plugin.stylesheet else None,
                 "n_players": room.n_players, "player_counts": list(player_counts(make_env(room.game))),
                 "options": room.options,
+                "chosen": [c["on"] for c in getattr(plugin, "play_choices", ()) if room.options.get(c["option"])],
                 # the seed determines every hand: shown to everyone once the game is over
                 "seed": room.session.seed if room.state == "over" else None,
                 "state": room.state, "version": room.version, "seats": seats,

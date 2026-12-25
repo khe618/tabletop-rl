@@ -138,3 +138,10 @@ def test_a_host_changes_the_size_of_the_table(client):
     r = client.post(f"/api/rooms/{rid}/start", headers=host)
     assert r.status_code == 200 and len(r.json()["status"]["seats"]) == 3
     assert resize(4).status_code == 409
+
+
+def test_bots_with_one_name_are_told_apart(client):
+    bot = {"kind": "bot", "bot": SCRIPTED}
+    seats = [{"kind": "human", "name": "Kim"}, {**bot, "name": "Bot"}, {**bot, "name": "Ada"}, {**bot, "name": "Bot"}]
+    d = client.post("/api/play/new", json={"game": "azul", "seats": seats}).json()
+    assert [s.name for s in client.app.state.play.sessions[d["id"]].seats] == ["Kim", "Bot 1", "Ada", "Bot 2"]
