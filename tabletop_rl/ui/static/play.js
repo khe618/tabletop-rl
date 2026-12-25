@@ -233,6 +233,7 @@ function seatsHint(seats) {
 // The chosen game's side of the lobby. Drawn at once, and again when its bots are in.
 async function drawTable(L) {
   const { game, online } = L;
+  shell.setRulesGame?.(game.name);
   const current = () => L.turn === lobby && L.game === game && L.online === online && $("lob-table");
   const info = L.infos.get(game.name);
   let bots = L.bots.get(game.name) || null;
@@ -358,6 +359,7 @@ async function startWith(data, resumed = false) {
   st.status = data;
   st.shown = null;
   st.overDismissed = false;
+  shell.setRulesGame?.(data.game);
   st.renderer = await loadGame(data);
   document.body.classList.remove("mode-setup");
   history.replaceState(null, "", `#play=${encodeURIComponent(data.id)}`);
