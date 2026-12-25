@@ -22,8 +22,8 @@ pub fn act(bot: usize, s: &State, rng: &mut Rng) -> usize {
         Phase::Look | Phase::Recover => best(s, |k| worth(s, k)),
         Phase::Stow => best(s, |k| if is(k, Type::Company) && s.light == 0 { 10 + worth(s, k) } else { -worth(s, k) }),
         Phase::Sweep => {
-            let me = &s.seats[s.turn];
-            let salt: u8 = (0..KINDS).map(|k| me.owned()[k] * CARDS[k].salt).sum();
+            let (me, all) = (&s.seats[s.turn], s.owned(s.turn));
+            let salt: u8 = (0..KINDS).map(|k| all[k] * CARDS[k].salt).sum();
             if me.hand[SAND] > 0 {
                 CHOOSE + SAND
             } else if me.hand[PINCH] > 0 && salt > 6 {
@@ -80,7 +80,7 @@ fn road(bot: usize, s: &State) -> usize {
 }
 
 fn market(bot: usize, s: &State) -> usize {
-    let all = s.seats[s.turn].owned();
+    let all = s.owned(s.turn);
     let late = s.day + 7 > DAYS || s.supply[COLOSSUS] <= 3;
     let last = s.day + 3 > DAYS || s.supply[COLOSSUS] <= 1;
     let mut want: Vec<usize> = vec![COLOSSUS];

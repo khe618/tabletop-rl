@@ -105,7 +105,8 @@ pub struct Seat {
 }
 
 impl Seat {
-    pub fn owned(&self) -> Pile {
+    /// All its cards, apart from those the player is looking at: see `State::owned`.
+    fn piles(&self) -> Pile {
         let mut all: Pile = std::array::from_fn(|k| self.hand[k] + self.deck[k] + self.discard[k] + self.played[k] + self.bag[k]);
         self.top.iter().for_each(|&k| all[k as usize] += 1);
         all
@@ -519,14 +520,21 @@ impl State {
         self.say(What::Dawn, q, None, self.day as usize, false);
     }
 
+    /// All cards of a caravan. The ones being looked at count: if they went missing from the totals,
+    /// which everyone sees, the other seat could tell what they are.
+    pub fn owned(&self, p: usize) -> Pile {
+        let all = self.seats[p].piles();
+        if p == self.turn { std::array::from_fn(|k| all[k] + self.look[k]) } else { all }
+    }
+
     pub fn score(&self, p: usize) -> u32 {
-        let (a, b) = prestige(&self.seats[p].owned());
+        let (a, b) = prestige(&self.owned(p));
         a + b
     }
 
     /// The seat that wins, or would if the game were over now.
     pub fn leader(&self) -> usize {
-        let key = |p: usize| (self.score(p), std::cmp::Reverse(size(&self.seats[p].owned())), p);
+        let key = |p: usize| (self.score(p), std::cmp::Reverse(size(&self.owned(p))), p);
         usize::from(key(1) > key(0))
     }
 

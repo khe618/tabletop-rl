@@ -19,16 +19,16 @@ fn go(s: &mut State, acts: &[usize]) {
 }
 
 fn total(s: &State) -> usize {
-    s.seats.iter().map(|q| size(&q.owned())).sum::<usize>() + size(&s.supply) + size(&s.look)
+    (0..2).map(|p| size(&s.owned(p))).sum::<usize>() + size(&s.supply)
 }
 
 #[test]
 fn the_deal() {
     let s = State::deal(1);
     assert_eq!(s.market[BASIC..].iter().filter(|&&x| x).count(), MARKET);
-    for q in &s.seats {
+    for (p, q) in s.seats.iter().enumerate() {
         assert_eq!((size(&q.hand), q.deck_size()), (5, 5));
-        assert_eq!((q.owned()[PINCH], q.owned()[SAND], q.owned()[MULE]), (6, 3, 1));
+        assert_eq!((s.owned(p)[PINCH], s.owned(p)[SAND], s.owned(p)[MULE]), (6, 3, 1));
     }
     assert_eq!((s.light, s.room, s.day, s.score(0)), (2, 1, 1, 0));
     assert!(!s.is_legal(BUY + SACK));
@@ -74,7 +74,9 @@ fn daylight() {
 #[test]
 fn choices() {
     let mut s = table(&[PATHFINDER, PINCH], &[SAND, SLAB, SAND, IDOL]);
+    let before = (s.owned(0), s.score(0));
     go(&mut s, &[PLAY + PATHFINDER]);
+    assert_eq!((s.owned(0), s.score(0)), before);         // or the other seat could tell what it looks at
     assert_eq!((s.phase, s.look[SLAB], s.look[SAND], s.look[IDOL]), (Phase::Look, 1, 1, 1));
     assert!(!s.is_legal(DONE));
     go(&mut s, &[CHOOSE + SLAB]);
@@ -180,9 +182,9 @@ fn random_games_keep_every_card() {
 fn varied_deals_are_even() {
     for seed in 0..50 {
         let s = State::deal_varied(seed);
-        assert_eq!(s.seats[0].owned(), s.seats[1].owned());
+        assert_eq!(s.owned(0), s.owned(1));
         assert_eq!(size(&s.seats[0].hand), 5);
-        assert!(size(&s.seats[0].owned()) > 7);
+        assert!(size(&s.owned(0)) > 7);
     }
 }
 

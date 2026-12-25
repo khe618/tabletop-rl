@@ -219,7 +219,7 @@ impl VecEnv {
     fn scores<'py>(&self, py: Python<'py>, env_id: i64) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let g = &self.slot(env_id)?.g;
         let one = |p: usize| {
-            let all = g.seats[p].owned();
+            let all = g.owned(p);
             let (_, chroniclers) = prestige(&all);
             let d = PyDict::new(py);
             for (key, k) in [("trinkets", TRINKET), ("idols", IDOL), ("colossi", COLOSSUS)] {
@@ -276,7 +276,7 @@ impl VecEnv {
         d.set_item("leader", g.leader())?;
         let seats = (0..N).map(|p| {
             let (q, d) = (&g.seats[p], PyDict::new(py));
-            for (key, x) in [("hand", &q.hand), ("discard", &q.discard), ("played", &q.played), ("bag", &q.bag), ("all", &q.owned())] {
+            for (key, x) in [("hand", &q.hand), ("discard", &q.discard), ("played", &q.played), ("bag", &q.bag), ("all", &g.owned(p))] {
                 d.set_item(key, pile(x)?)?;
             }
             d.set_item("deck", q.deck_size())?;

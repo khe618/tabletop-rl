@@ -32,7 +32,7 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     let mut o = Out { row, at: 0 };
     let (me, other) = (&s.seats[p], &s.seats[1 - p]);
     let mine = s.turn == p && !s.over;
-    let (own, theirs) = (me.owned(), other.owned());
+    let (own, theirs) = (s.owned(p), s.owned(1 - p));
     let goods = s.goods(p);
     let today = |x: u8| if mine { x as usize } else { 0 };
 
