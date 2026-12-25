@@ -288,7 +288,7 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
             o.put(f32::from(missing(have, c)) - f32::from(missing(&then, c)));
         }
         (1..N).for_each(|k| o.put(seat(k).map_or(0.0, |q| hands[q][get] / 4.0)));
-        (0..3).for_each(|d| o.flag(legal(A_QUICK + d * PAIRS + k)));
+        (0..3).for_each(|d| o.flag(legal(A_QUICK + d * PAIRS + k) && !s.refused));
     }
     debug_assert_eq!(o.at, AT_RES);
 

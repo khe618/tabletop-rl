@@ -167,7 +167,7 @@ fn day(bot: usize, s: &State, p: usize) -> usize {
         }
         if bot == 2 {
             let quick = |give: usize| A_QUICK + pair_index(give, want);
-            if let Some(&give) = gives.iter().find(|&&give| s.is_legal(quick(give))) {
+            if let Some(&give) = gives.iter().find(|&&give| s.for_bots(quick(give))) {
                 return quick(give);
             }
         }

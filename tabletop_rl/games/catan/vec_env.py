@@ -14,7 +14,7 @@ from .env import MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, N_PLAYERS, OBS_DIM, CatanE
 
 # Asking costs nothing in the rules, so self-play learned to make every offer it could, 150 a game, of
 # which one in five was taken. This small cost, in training only, keeps the bot from pestering people.
-VAIN_COST = 0.006
+VAIN_COST = 0.01
 
 
 class CatanVecEnv:

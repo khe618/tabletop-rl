@@ -338,6 +338,7 @@ fn quick_offers() {
     go(&mut s, &[A_QUICK + PAIRS + k, A_NO]); // the same offer
     assert_eq!((s.made.clone(), s.offers, s.vain), (long.made, long.offers, long.vain));
     assert!(!s.is_legal(A_QUICK + PAIRS + k));
+    assert!(s.is_legal(A_QUICK + k) && !s.for_bots(A_QUICK + k)); // a bot asks no more this turn
     go(&mut s, &[A_QUICK + k, A_YES]);
     assert_eq!((s.hand[0], s.hand[1], s.phase), ([1, 0, 1, 0, 0], [1, 0, 0, 0, 0], Phase::Main));
 }

@@ -203,6 +203,8 @@ pub struct State {
     pub offers: u8,
     /// Offers of each seat, in the whole game, that nobody took.
     pub vain: [u16; N],
+    /// An offer was turned down by everybody this turn.
+    pub refused: bool,
     pub made: Vec<(Cards, Cards)>,
     /// `sure[v][q]`: cards that seat v knows seat q has. The rest of q's hand is a guess.
     pub sure: [[Cards; N]; N],
@@ -264,7 +266,7 @@ impl State {
             bank: [EACH; RES], dev: [[0; DEVS]; N], fresh: [0; DEVS], played: [[0; DEVS]; N], deck: DEV_CARDS,
             road_len: [0; N], longest: NONE, army: NONE, phase: Phase::Place, turn: 0, actor: 0, turns: 0, placed: 0,
             dice: [0; 2], rolled: false, dev_played: false, more: 0, discard: [0; N], give: [0; RES], get: [0; RES],
-            yes: [false; N], offers: 0, vain: [0; N], made: Vec::new(), sure: [[[0; RES]; N]; N], over: false, events: Vec::new(),
+            yes: [false; N], offers: 0, vain: [0; N], refused: false, made: Vec::new(), sure: [[[0; RES]; N]; N], over: false, events: Vec::new(),
             quiet: false, last_house: 0, rng,
         }
     }
@@ -469,9 +471,10 @@ impl State {
     fn may_get(&self, get: &Cards) -> bool {
         (0..RES).all(|r| get[r] <= EACH - self.bank[r] - self.hand[self.actor][r])
     }
-    /// What a bot may choose from: all legal actions but the long way to an offer.
+    /// What a bot may choose from: all legal actions but the long way to an offer, and no more offers
+    /// in a turn once everybody has turned one down, so that nobody gets pestered.
     pub fn for_bots(&self, a: usize) -> bool {
-        !(self.phase == Phase::Main && (A_GIVE..A_GET).contains(&a)) && self.is_legal(a)
+        !(a >= A_QUICK && self.refused) && !(self.phase == Phase::Main && (A_GIVE..A_GET).contains(&a)) && self.is_legal(a)
     }
     pub fn legal(&self) -> Vec<usize> {
         (0..N_ACTIONS).filter(|&a| self.is_legal(a)).collect()
@@ -752,6 +755,7 @@ impl State {
         (self.turn, self.actor, self.phase) = (p, p, Phase::Roll);
         (self.rolled, self.dev_played, self.offers) = (false, false, OFFERS);
         self.made.clear();
+        self.refused = false;
     }
 
     /// Back to where the turn was.
@@ -849,6 +853,7 @@ impl State {
         match said[..] {
             [] => {
                 self.vain[self.turn] += 1;
+                self.refused = true;
                 self.phase = Phase::Main;
             }
             [q] => self.swap(q),

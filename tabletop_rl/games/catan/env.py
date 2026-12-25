@@ -4,7 +4,7 @@
 side, the robber to each hex, who to steal from, a resource (to discard, take or name), roll, buy or
 play a development card, swap each pair of resources with the bank, put an offer together card by
 card and propose it, answer one, pick who to trade with, end the turn, and the simplest offers in one go.
-Bots make only those last ones (``bot_mask``).
+Bots make only those last ones, and no more in a turn once everybody has said no (``bot_mask``).
 
 **Observation** (float32, about 0 to 1): facts about the table, then six sets of like things
 (corners, sides, hexes, pairs of resources, resources, the other players), each described by the
