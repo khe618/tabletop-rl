@@ -27,10 +27,22 @@ let infos = null;
 export const gameInfos = () => (infos ??= fetch("/api/games").then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
   .then((games) => new Map(games.map((g) => [g.name, g]))).catch(() => { infos = null; return new Map(); }));
 
+// "3–7 players", for a game from /api/play/games or a room.
+export function playersText({ n_players, player_counts: c = [n_players] }) {
+  const last = c[c.length - 1];
+  if (c.length < 2) return `${last} players`;
+  return `${last - c[0] === c.length - 1 ? `${c[0]}–${last}` : `${c.slice(0, -1).join(", ")} or ${last}`} players`;
+}
+
+// Radio buttons "count" for how many play; nothing for a game with one number.
+export const countPickerHtml = (counts, n) => (counts.length < 2 ? "" : `<div class="lob-count" role="radiogroup" aria-label="Number of players">
+  <span class="lob-count-l" aria-hidden="true">Players</span><span class="lob-seg">${counts.map((k) =>
+    `<label><input type="radio" name="count" value="${k}"${k === n ? " checked" : ""} aria-label="${k} players"><span>${k}</span></label>`).join("")}</span></div>`);
+
 // "2 players · about 20 turns each · Rules", under a game's name in the lobby.
-export function gameFactsHtml(info, n) {
+export function gameFactsHtml(info, game) {
   const a = info?.about || {};
-  return [esc(a.players || `${n} players`), a.length && esc(a.length),
+  return [esc(playersText(game)), a.length && esc(a.length),
     info?.rules && `<a href="${esc(info.rules)}" target="_blank" rel="noopener">Rules</a>`].filter(Boolean).map((x) => `<span>${x}</span>`).join("");
 }
 
@@ -42,10 +54,14 @@ export const BOT = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y=
 export function finalTableHtml(f) {
   if (!f || !f.rows?.length) return `<p class="muted">No final scores in this log.</p>`;
   const winner = f.placing?.[0];
-  const head = f.players.map((p, i) => `<th class="${i === winner ? "winner" : ""}">${esc(p)}${i === winner ? " 🏆" : ""}</th>`).join("");
+  // five columns or more have room for "P1" only; the names are in the list below
+  const many = f.players.length > 4;
+  const short = (p) => p.split(" ")[0];
+  const head = f.players.map((p, i) => `<th class="${i === winner ? "winner" : ""}"${many ? ` title="${esc(p)}"` : ""}>${esc(many ? short(p) : p)}${i === winner ? " 🏆" : ""}</th>`).join("");
   const body = f.rows.map((r) => `<tr class="${r.total ? "total" : ""}"><td>${esc(r.label)}</td>`
     + r.values.map((v, i) => `<td class="${r.total && i === winner ? "winner" : ""}">${esc(v)}</td>`).join("") + "</tr>").join("");
-  const order = f.placing?.length ? `<div class="final-note">Placing: ${f.placing.map((i) => esc(f.players[i].split(" ")[0])).join(" › ")}</div>` : "";
+  const order = !f.placing?.length ? "" : many ? `<ol class="final-note">${f.placing.map((i) => `<li>${esc(f.players[i])}</li>`).join("")}</ol>`
+    : `<div class="final-note">Placing: ${f.placing.map((i) => esc(short(f.players[i]))).join(" › ")}</div>`;
   return `<div class="final-wrap"><table class="final"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table>${order}</div>`;
 }
 

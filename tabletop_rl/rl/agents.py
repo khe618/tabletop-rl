@@ -8,7 +8,7 @@ uses the sibling ``.npz`` when there is one and otherwise falls back to torch
 
 ``.npz`` layout: ``trunk_W{i}``, ``trunk_b{i}``, ``pi_W``, ``pi_b``, ``v_W``,
 ``v_b`` (float32, ``npolicy`` format; residual networks also ``block{i}_*`` and
-``norm_*``) and ``meta`` (a JSON string: ``net``,
+``norm_*``, networks with item layers ``items.*``) and ``meta`` (a JSON string: ``net``,
 ``game``, ``env_kwargs``, ``iteration``, ``total_games``).
 
 ``PolicyAgent`` plays from numpy params: ``act(env, p, rng)`` (the scripted-bot
@@ -44,7 +44,10 @@ def params_to_arrays(params: dict) -> dict[str, np.ndarray]:
             out[f"block{i}_{name}_W"], out[f"block{i}_{name}_b"] = W, c
     if params.get("blocks"):
         out["norm_W"], out["norm_b"] = params["norm"]
-    return {k: np.ascontiguousarray(v, dtype=np.float32) for k, v in out.items()}
+    out = {k: np.ascontiguousarray(v, dtype=np.float32) for k, v in out.items()}
+    if params.get("items"):
+        out.update((f"items.{k}", np.asarray(v)) for k, v in params["items"]["arrays"].items())
+    return out
 
 
 def arrays_to_params(z) -> dict:
@@ -57,7 +60,21 @@ def arrays_to_params(z) -> dict:
         out["blocks"] = [tuple((f(f"block{i}_{m}_W"), f(f"block{i}_{m}_b")) for m in ("norm", "a", "b"))
                          for i in range(nb)]
         out["norm"] = (f("norm_W"), f("norm_b"))
+    items = {k[6:]: np.array(z[k]) for k in z.keys() if k.startswith("items.")}
+    if items:
+        out["items"] = _items(items)
     return out
+
+
+def _items(arrays: dict[str, np.ndarray]) -> dict:
+    """``ItemLayers``' weights by their torch names -> what ``npolicy`` reads (``arrays`` kept for saving)."""
+    def wb(name):
+        return np.array(arrays[f"{name}.weight"].T, dtype=np.float32, order="C"), arrays[f"{name}.bias"]
+    groups = []
+    for i, row in enumerate(arrays["table"].tolist()):
+        groups.append(((*row[:3], [a for a in row[3:] if a >= 0]), wb(f"read.{i}"), wb(f"act.{i}")))
+    return {"arrays": arrays, "rest": arrays["rest"], "ctx": wb("ctx"), "mix": wb("mix"), "out": wb("out"),
+            "z": np.array(arrays["z.weight"].T, dtype=np.float32, order="C"), "groups": groups}
 
 
 def save_npz(path: str | Path, params: dict, meta: dict | None = None) -> Path:
@@ -90,6 +107,10 @@ def state_dict_to_params(sd: dict) -> dict:
     if nb:       # (a layer norm's weight is a vector, which .T leaves as it is)
         out["blocks"] = [tuple(wb(f"blocks.{i}.{m}") for m in ("norm", "a", "b")) for i in range(nb)]
         out["norm"] = wb("norm")
+    items = {k[6:]: sd[k] for k in sd if k.startswith("items.")}
+    if items:
+        out["items"] = _items({k: v.detach().cpu().numpy().copy() if hasattr(v, "detach") else np.asarray(v)
+                               for k, v in items.items()})
     return out
 
 
@@ -148,7 +169,8 @@ class PolicyAgent:
         self.params, self.greedy, self.temperature, self.name = params, greedy, float(temperature), name
 
     def _eval(self, env, p: int, rng: Any):
-        mask = env.legal_mask(p)
+        # a game may keep some legal moves from bots, such as a longer way to do the same
+        mask = getattr(env, "bot_mask", env.legal_mask)(p)
         logits, value = forward(self.params, env.observe(p)[None], mask[None])
         legal = np.flatnonzero(mask)
         if len(legal) == 0:

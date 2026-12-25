@@ -12,7 +12,7 @@
 // and moves need it (header X-Play-Token). It is kept in localStorage under
 // play.token.<id>, so only the browser that started a game can play it.
 
-import { $, afterMoment, BOT, botOptionsHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, reviewLink, SAVED_NOTE, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
+import { $, afterMoment, BOT, botOptionsHtml, countPickerHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, playersText, reviewLink, SAVED_NOTE, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
 import { accountName } from "./account.js";
 import { createRoom, roomName } from "./room.js";
 
@@ -25,6 +25,7 @@ const st = {
   ctx: null,
   status: null,
   renderer: null,
+  seen: new Map(),   // seat -> the last step it was shown
   shown: null,       // seat whose view is on screen (null: pass screen / none)
   busy: false,
   overDismissed: false,
@@ -114,16 +115,18 @@ async function usualSeats(n, bots) {
   return Array.from({ length: n }, (_, i) => (i ? { kind: "bot", bot, name: "" } : { kind: "human", bot, name }));
 }
 
-const loadBots = (game) => api(`/api/play/bots?game=${encodeURIComponent(game.name)}`);
+const loadBots = (game, n) => api(`/api/play/bots?game=${encodeURIComponent(game.name)}&players=${n}`);
 
-// Unnamed trained bots are called by their run; the server's own default is a file name.
-async function deal(game, seats, bots) {
+// Unnamed trained bots are called by their run, or just "Bot" when there is only one kind
+// (the server numbers those with the same name); the server's own default is a file name.
+async function deal(game, seats, bots, options = {}) {
+  const only = bots.filter((x) => x.kind === "agent").length === 1;
   const body = seats.map((s) => {
     if (s.kind !== "bot") return { kind: s.kind, name: s.name };
     const b = bots.find((x) => x.id === s.bot);
-    return { kind: "bot", bot: s.bot, name: s.name || (b?.kind === "agent" ? `Bot ${b.run}` : "") };
+    return { kind: "bot", bot: s.bot, name: s.name || (b?.kind === "agent" ? only ? "Bot" : `Bot ${b.run}` : "") };
   });
-  const data = await api("/api/play/new", { game: game.name, seats: body });
+  const data = await api("/api/play/new", { game: game.name, seats: body, options });
   saveToken(data.id, data.token);
   await startWith(data);
 }
@@ -131,6 +134,7 @@ async function deal(game, seats, bots) {
 function openForm(title) {
   enter();
   leaveGameOnly();
+  shell.setRulesGame(null);
   document.body.classList.add("mode-setup");
   $("step-title").textContent = title;
   $("log-meta").textContent = "";
@@ -159,7 +163,7 @@ export async function quickStart(name) {
   const game = games.find((g) => g.name === name);
   if (!game) { showSetup(`There's no game called ${name} here.`); return; }
   try {
-    const bots = await loadBots(game);
+    const bots = await loadBots(game, game.n_players);
     await deal(game, await usualSeats(game.n_players, bots), bots);
   } catch (e) {
     showSetup(`Could not start: ${e.message}`);
@@ -172,6 +176,12 @@ function leaveGameOnly() {
   st.shown = null;
   st.status = null;
 }
+
+// What the players may switch on for this game (the plugin's play_choices).
+const choicesHtml = (game, on = {}) => (game.choices || []).map((c) => `<label class="lob-choice">
+  <input type="checkbox" name="opt-${esc(c.option)}"${on[c.option] ? " checked" : ""}>
+  <span>${esc(c.label)}${c.hint ? `<small>${esc(c.hint)}</small>` : ""}</span></label>`).join("");
+const readChoices = (game, form) => Object.fromEntries((game.choices || []).map((c) => [c.option, form.elements[`opt-${c.option}`].checked]));
 
 // The lobby: the games on one side, the chosen game's table on the other.
 // "#play" seats people and bots at this screen, "#friends=<game>" opens an online room.
@@ -189,8 +199,10 @@ async function showLobby({ online = false, name = "", message = "" }) {
   const L = {
     games, infos, mine, online, turn,
     game: games.find((g) => g.name === (name || saved.game)) || games[0],
-    bots: new Map(),                                      // game -> its bots
-    seats: new Map(saved.game ? [[saved.game, saved.seats]] : []),       // game -> who sits where
+    bots: new Map(),                                      // "game/players" -> its bots at that table
+    seats: new Map(saved.game ? [[saved.game, saved.seats]] : []),       // game -> who sits where, also beyond the table's size
+    counts: new Map(saved.game ? [[saved.game, saved.seats?.length]] : []),   // game -> how many play
+    options: new Map(saved.game ? [[saved.game, saved.options]] : []),   // game -> what is switched on
     who: mine || roomName(),
   };
   $("board").innerHTML = `<div class="lob">
@@ -217,17 +229,21 @@ function tileHtml(g, info, on) {
   const pic = info?.about?.tile || info?.about?.image;
   return `<label class="lob-tile"><input type="radio" name="game" value="${esc(g.name)}"${on ? " checked" : ""}>
     <span class="lob-pic" aria-hidden="true">${pic ? `<img src="${esc(pic)}" alt="">` : esc(g.title[0])}</span>
-    <span class="lob-name">${esc(short(g.title))}</span><span class="lob-n">${g.n_players} players</span></label>`;
+    <span class="lob-name">${esc(short(g.title))}</span><span class="lob-n">${esc(playersText(g))}</span></label>`;
 }
+
+// How many play the chosen game: as last left, else its usual number.
+const countFor = (L, game) => (game.player_counts.includes(L.counts.get(game.name)) ? L.counts.get(game.name) : game.n_players);
 
 // The seats to offer: as last left for this game, else the usual ones.
 async function seatsFor(L, game, bots) {
-  const usual = await usualSeats(game.n_players, bots);
+  const usual = await usualSeats(countFor(L, game), bots);
   const kept = L.seats.get(game.name);
-  if (!Array.isArray(kept) || kept.length !== game.n_players) return usual;
+  if (!Array.isArray(kept)) return usual;
   const first = kept.findIndex((s) => s.kind === "human");
   return usual.map((u, i) => {
     const s = kept[i];
+    if (!s) return u;
     if (L.mine && i === first) return { ...u, kind: "human", name: L.mine };
     return { kind: s.kind || u.kind, bot: bots.some((b) => b.id === s.bot) ? s.bot : u.bot, name: s.name === "You" ? u.name || "You" : s.name ?? u.name };
   });
@@ -254,16 +270,18 @@ function seatsHint(seats) {
 
 // The chosen game's side of the lobby. Drawn at once, and again when its bots are in.
 async function drawTable(L) {
-  const { game, online } = L;
+  const { game, online } = L, n = countFor(L, game), key = `${game.name}/${n}`;
   shell.setRulesGame?.(game.name);
-  const current = () => L.turn === lobby && L.game === game && L.online === online && $("lob-table");
+  const current = () => L.turn === lobby && L.game === game && L.online === online && countFor(L, game) === n && $("lob-table");
   const info = L.infos.get(game.name);
-  let bots = L.bots.get(game.name) || null;
+  let bots = L.bots.get(key) || null;
   const draw = (body) => {
+    const at = document.activeElement?.closest("#lob-table") && document.activeElement;     // a choice just made here keeps the focus
     $("lob-table").innerHTML = `<form id="lob-form" autocomplete="off">
       <h2>${esc(short(game.title))}</h2>
       ${info?.about?.tagline ? `<p class="lob-tag">${esc(info.about.tagline)}</p>` : ""}
-      <p class="lob-facts">${gameFactsHtml(info, game.n_players)}</p>
+      <p class="lob-facts">${gameFactsHtml(info, game)}</p>
+      ${countPickerHtml(game.player_counts, n)}
       <div class="lob-seg wide" role="radiogroup" aria-label="Who with">
         <label><input type="radio" name="online" value=""${online ? "" : " checked"}><span>Against bots</span></label>
         <label><input type="radio" name="online" value="1"${online ? " checked" : ""}><span>With friends online</span></label>
@@ -272,11 +290,16 @@ async function drawTable(L) {
       <p class="lob-note">${SAVED_NOTE}</p>
     </form>`;
     const form = $("lob-form");
+    if (at?.name === "count" || at?.name === "online") form.querySelector(`[name=${at.name}]:checked`)?.focus();
     form.addEventListener("change", (e) => {
-      if (e.target.name !== "online") return;
-      L.online = !!e.target.value;
-      history.replaceState(null, "", L.online ? `#friends=${encodeURIComponent(game.name)}` : "#play");
-      drawTable(L).then(() => $("lob-form")?.querySelector("[name=online]:checked")?.focus());
+      const { name, value } = e.target;
+      if (name.startsWith("opt-")) L.options.set(game.name, readChoices(game, form));
+      if (name === "count") L.counts.set(game.name, Number(value));
+      else if (name === "online") {
+        L.online = !!value;
+        history.replaceState(null, "", L.online ? `#friends=${encodeURIComponent(game.name)}` : "#play");
+      } else return;
+      drawTable(L);
     });
     return form;
   };
@@ -284,13 +307,15 @@ async function drawTable(L) {
   if (online) {
     history.replaceState(null, "", `#friends=${encodeURIComponent(game.name)}`);
     const form = draw(`<label class="lob-field">Your name<input name="name" type="text" maxlength="24" value="${esc(L.who)}" required></label>
+      ${choicesHtml(game, L.options.get(game.name))}
       <button type="submit" class="primary lob-go">Create a room</button>
       <p class="lob-hint">You get a link to send. Everyone plays on their own phone or computer, and bots can take the empty seats.</p>`);
     form.elements.name.addEventListener("input", (e) => { L.who = e.target.value; });
     onSubmit(form, "Creating…", "Could not create a room", async () => {
       const who = form.elements.name.value.trim();
       if (!who) { form.elements.name.focus(); return false; }
-      const id = await createRoom(game.name, who);
+      const counts = game.player_counts.length > 1 ? { n_players: n } : {};
+      const id = await createRoom(game.name, who, { ...readChoices(game, form), ...counts });
       location.hash = `room=${encodeURIComponent(id)}`;
       return true;
     });
@@ -298,11 +323,11 @@ async function drawTable(L) {
   }
 
   if (!bots) {
-    draw(`<div class="lob-seats">${`<div class="lob-seat"></div>`.repeat(game.n_players)}</div>
+    draw(`<div class="lob-seats">${`<div class="lob-seat"></div>`.repeat(n)}</div>
       <p class="lob-hint"></p><button type="submit" class="primary lob-go" disabled>Start playing</button>`);
     try {
-      bots = await loadBots(game);
-      L.bots.set(game.name, bots);
+      bots = await loadBots(game, n);
+      L.bots.set(key, bots);
     } catch (e) {
       if (current()) $("lob-table").querySelector(".lob-seats").innerHTML = `<div class="error-box">Could not load the bots: ${esc(e.message)}. Reload in a few seconds.</div>`;
       return;
@@ -312,13 +337,14 @@ async function drawTable(L) {
   if (!current()) return;
   const form = draw(`<div class="lob-seats">${seats.map((s, i) => seatHtml(s, i, bots)).join("")}</div>
     <p class="lob-hint" aria-live="polite"></p>
+    ${choicesHtml(game, L.options.get(game.name))}
     <button type="submit" class="primary lob-go">Start playing</button>`);
   const read = () => seats.map((_, i) => {
     const kind = form.elements[`kind${i}`].value;
     return { kind, bot: form.elements[`bot${i}`].value, name: kind === "human" ? form.elements[`name${i}`].value.trim() : "" };
   });
   const describe = () => {
-    L.seats.set(game.name, read());
+    L.seats.set(game.name, [...read(), ...(L.seats.get(game.name) || []).slice(n)]);
     form.querySelector(".lob-hint").textContent = seatsHint(read());
   };
   describe();
@@ -328,12 +354,12 @@ async function drawTable(L) {
       form.elements[`bot${m[1]}`].hidden = e.target.value !== "bot";
       form.elements[`name${m[1]}`].hidden = e.target.value === "bot";
     }
-    if (e.target.name !== "online") describe();
+    if (e.target.name !== "online" && e.target.name !== "count") describe();
   });
   onSubmit(form, "Dealing…", "Could not start", async () => {
-    const chosen = read();
-    try { localStorage.setItem(SETUP_KEY, JSON.stringify({ game: game.name, seats: chosen })); } catch { /* ignore */ }
-    await deal(game, chosen, bots);
+    const chosen = read(), options = readChoices(game, form);
+    try { localStorage.setItem(SETUP_KEY, JSON.stringify({ game: game.name, seats: chosen, options })); } catch { /* ignore */ }
+    await deal(game, chosen, bots, options);
     return true;
   });
 }
@@ -386,12 +412,14 @@ async function startWith(data, resumed = false) {
   st.ctx = data.context;
   st.status = data;
   st.shown = null;
+  st.seen = new Map();
   st.overDismissed = false;
   shell.setRulesGame?.(data.game);
   st.renderer = await loadGame(data);
   document.body.classList.remove("mode-setup");
   history.replaceState(null, "", `#play=${encodeURIComponent(data.id)}`);
   $("log-meta").textContent = data.game_title;
+  shell.setRulesGame(data.game);
   // a resumed hot-seat game starts on the pass screen like any hand-over
   await next(resumed);
 }
@@ -433,19 +461,21 @@ function showPass(seat) {
 
 async function showSeat(seat) {
   const id = st.id;
+  const since = st.seen.get(seat);
   let data;
   try {
-    data = await ask(id, `/view?seat=${seat}`);
+    data = await ask(id, `/view?seat=${seat}${since === undefined ? "" : `&since=${since}`}`);
   } catch (e) {
     if (st.id === id && !noGame(e)) $("board").innerHTML = `<div class="error-box">Could not load the table: ${esc(e.message)}</div>`;
     return;
   }
   if (st.id !== id || st.shown !== seat) return;   // a newer screen took over meanwhile
   st.status = data.status;
+  st.seen.set(seat, data.status.step);
   const s = data.status;
   const mine = !s.done && s.waiting.includes(seat);
   try {
-    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i) => act(seat, i), locked: !mine, waiting: s.waiting, final: s.done ? s.final : null });
+    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i, then) => act(seat, i, then), onUndo: s.undo === seat ? () => undo(seat) : null, locked: !mine, waiting: s.waiting, history: data.history, final: s.done ? s.final : null, steps: data.steps || [] });
   } catch (e) {
     console.error(e);
     $("board").innerHTML = `<div class="error-box">Renderer error: ${esc(e.message || e)}</div>`;
@@ -461,7 +491,10 @@ async function showSeat(seat) {
   }
 }
 
-async function act(seat, index) {
+const act = (seat, index, then = []) => send(seat, "act", { seat, action_index: index, then }, "Move refused");
+const undo = (seat) => send(seat, "undo", { seat }, "Could not take it back");
+
+async function send(seat, what, body, failed) {
   if (st.busy) return;
   const id = st.id, step = st.status.step;
   let asked = 0;
@@ -470,7 +503,7 @@ async function act(seat, index) {
   try {
     const status = await untilAnswered(() => {
       asked++;
-      return api(`/api/play/${encodeURIComponent(id)}/act`, { seat, action_index: index, step }, st.token);
+      return api(`/api/play/${encodeURIComponent(id)}/${what}`, { ...body, step }, st.token);
     }, { alive: () => st.active && st.id === id, tell });
     if (st.id !== id) return;
     st.status = status;
@@ -480,7 +513,7 @@ async function act(seat, index) {
     document.body.classList.remove("play-busy");
     if (noGame(e)) return;
     // sent more than once: the first may have arrived, so look at the table before complaining
-    if (asked === 1 && e.status !== 409) toast(`Move refused: ${e.message}`);
+    if (asked === 1 && e.status !== 409) toast(`${failed}: ${e.message}`);
     await showSeat(seat);
     if (st.id !== id) return;
     if (st.status.step < step) toast(LOST_MOVE);
