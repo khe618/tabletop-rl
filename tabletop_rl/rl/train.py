@@ -61,6 +61,8 @@ class TrainConfig:
     # network / optimiser
     hidden: list = field(default_factory=lambda: [512, 512])
     blocks: int = 0               # residual blocks after them (policy.py)
+    items: list | None = None     # sets of like things that share weights (policy.py), as in the game's env.ITEMS
+    item_width: int = 64
     lr: float = 3e-4
     device: str = "auto"
     # PPO
@@ -143,7 +145,7 @@ class Trainer:
     def __init__(self, cfg: TrainConfig | None, run_dir: str | Path, resume: bool = False,
                  overrides: dict | None = None):
         import torch
-        from .policy import PolicyNet
+        from .policy import make_net
         from .ppo import PPOConfig
         from .rollout import disable_power_throttling
         self.torch = torch
@@ -189,7 +191,7 @@ class Trainer:
         else:
             self.device = torch.device(cfg.device)
         torch.manual_seed(cfg.seed)
-        self.model = PolicyNet(self.spec.obs_dim, self.spec.action_dim, cfg.hidden, cfg.blocks).to(self.device)
+        self.model = make_net(self._net_info()).to(self.device)
         self.opt = torch.optim.Adam(self.model.parameters(), lr=cfg.lr, eps=1e-5)
         self.critic = self.critic_opt = None
         self.critic_iters = 0
@@ -242,7 +244,8 @@ class Trainer:
     # ------------------------------------------------------------ checkpoint
     def _net_info(self) -> dict:
         return {"obs_dim": self.spec.obs_dim, "action_dim": self.spec.action_dim,
-                "hidden": list(self.cfg.hidden), "blocks": self.cfg.blocks}
+                "hidden": list(self.cfg.hidden), "blocks": self.cfg.blocks,
+                **({"items": self.cfg.items, "item_width": self.cfg.item_width} if self.cfg.items else {})}
 
     def save(self) -> None:
         torch = self.torch

@@ -1,0 +1,16 @@
+{
+  "game": "fairweather",
+  "workers": 4,
+  "envs_per_worker": 96,
+  "games_per_iter": 384,
+  "items": [[100, 15, 36, [0, 15]], [640, 27, 27, [30]], [1369, 4, 16, [57]], [1433, 20, 24, [61, 81, 101, 121]], [1913, 5, 13, [141]]],
+  "item_width": 48,
+  "hidden": [256, 256],
+  "lr": 0.001,
+  "minibatch": 4096,
+  "epochs": 2,
+  "ent_coef": 0.015,
+  "ent_coef_final": 0.004,
+  "ent_anneal_iters": 300,
+  "ckpt_every": 100
+}

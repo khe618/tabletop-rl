@@ -1,0 +1,140 @@
+@import url("https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700;800&display=swap");
+
+/* Fairweather: a sea chart cut in lino, drawn by fairweather.js and fairweather_art.js. Yellow marks
+   what you can do now. Every selector starts with :where(.game-fairweather), the class of the
+   renderer's root element. */
+
+:where(.game-fairweather).fw {
+  --ink: #17274a; --soft: #50618a; --sea: #b9dbe4; --page: #f3f7fb; --edge: #b6c4dc; --mark: #ffe14a; --p0: #dc3b2a; --p1: #2450c8; --p2: #fff;
+  position: absolute; inset: 0; display: grid; grid-template: "map side" minmax(0, 1fr) "desk side" auto / minmax(0, 1fr) minmax(270px, 320px);
+  background: var(--page); color: var(--ink); font: 500 16px/1.3 "Alegreya Sans", "Segoe UI", system-ui, sans-serif; font-variant-numeric: lining-nums tabular-nums;
+}
+:where(.game-fairweather) * { box-sizing: border-box; }
+:where(.game-fairweather) :is(p, h3, h4, ul) { margin: 0; padding: 0; }
+:where(.game-fairweather) em { font-style: normal; color: var(--soft); }
+:where(.game-fairweather) button { font: inherit; font-weight: 700; color: inherit; cursor: pointer; }
+:where(.game-fairweather) button:focus-visible { outline: 3px solid var(--p1); outline-offset: 2px; }
+:where(.game-fairweather) .fw-i { width: 22px; height: 22px; flex: none; vertical-align: -5px; }
+:where(.game-fairweather) .fw-none { opacity: .35; }
+
+/* the chart */
+:where(.game-fairweather) .fw-map { grid-area: map; position: relative; min-width: 0; min-height: 0; background: var(--sea); }
+:where(.game-fairweather) .fw-chart { position: absolute; inset: 44px 0 0; width: 100%; height: calc(100% - 44px); }
+:where(.game-fairweather) .fw-lane { stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 2 9; stroke-linecap: round; opacity: .6; }
+:where(.game-fairweather) .fw-line { stroke: var(--ink); stroke-width: 11; }
+:where(.game-fairweather) :is(.fw-s0, .fw-s1, .fw-s2) { stroke-width: 6; stroke: var(--p0); }
+:where(.game-fairweather) .fw-s1 { stroke: var(--p1); }
+:where(.game-fairweather) .fw-s2 { stroke: var(--p2); }
+:where(.game-fairweather) .fw-shoal { fill: #e6f4f5; }
+:where(.game-fairweather) .fw-land { stroke: var(--ink); stroke-width: 3; }
+:where(.game-fairweather) .fw-plot { fill: rgb(255 255 255 / .28); stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 3 3; }
+:where(.game-fairweather) .fw-sign { fill: #eef4fb; stroke: var(--ink); stroke-width: 2; }
+:where(.game-fairweather) .fw-lit { fill: #ff9f43; stroke-width: 3; }
+:where(.game-fairweather) .fw-name { font-size: 18px; font-weight: 700; text-anchor: middle; fill: var(--ink); paint-order: stroke; stroke: #d5ebf0; stroke-width: 5px; stroke-linejoin: round; }
+:where(.game-fairweather) .fw-can { cursor: pointer; outline: none; }
+:where(.game-fairweather) .fw-hit { stroke: transparent; stroke-width: 34; }
+:where(.game-fairweather) .fw-mark { stroke: var(--mark); stroke-width: 9; stroke-dasharray: 15 9; }
+:where(.game-fairweather) .fw-can .fw-shoal { fill: var(--mark); stroke: var(--ink); stroke-width: 2; }
+:where(.game-fairweather) .fw-can:is(:hover, :focus-visible) .fw-shoal { stroke-width: 5; }
+:where(.game-fairweather) .fw-can:is(:hover, :focus-visible) .fw-mark, :where(.game-fairweather) .fw-chosen .fw-mark { stroke-dasharray: none; stroke-width: 13; }
+:where(.game-fairweather) .fw-chosen .fw-shoal { stroke: var(--p0); stroke-width: 7; }
+:where(.game-fairweather) .fw-boat { pointer-events: none; }
+:where(.game-fairweather) .fw-was { stroke: var(--ink); stroke-width: 14; stroke-dasharray: 16 8; }
+:where(.game-fairweather) .fw-isle.fw-next .fw-shoal { stroke: var(--ink); stroke-width: 8; }
+:where(.game-fairweather) .fw-odds { pointer-events: none; }
+:where(.game-fairweather) .fw-odds rect { fill: var(--ink); stroke: #fff; stroke-width: 2; }
+:where(.game-fairweather) .fw-odds text { fill: #fff; font-size: 19px; font-weight: 800; text-anchor: middle; }
+
+/* the weather, above the chart */
+:where(.game-fairweather) .fw-sky { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 12px; height: 44px; padding: 0 12px; background: var(--ink); color: #fff; }
+:where(.game-fairweather) .fw-sky :is(.fw-today, .fw-deck) { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+:where(.game-fairweather) .fw-card { display: flex; align-items: center; gap: 5px; padding: 3px 10px 3px 5px; border-radius: 6px; background: #ff9f43; color: var(--ink); }
+:where(.game-fairweather) .fw-deck em { color: #b9c7e4; }
+:where(.game-fairweather) .fw-deck span { display: flex; align-items: center; gap: 4px; padding-right: 6px; border-radius: 6px; background: #eef4fb; color: var(--ink); font-weight: 700; }
+
+/* costs and trading, under the chart */
+:where(.game-fairweather) .fw-desk { grid-area: desk; display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; justify-content: space-between; padding: 8px 12px; border-top: 3px solid var(--ink); }
+:where(.game-fairweather) .fw-costs { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+:where(.game-fairweather) .fw-cost { display: flex; align-items: center; gap: 6px; color: var(--soft); }
+:where(.game-fairweather) .fw-cost > span { display: flex; gap: 5px; }
+:where(.game-fairweather) .fw-paid { color: var(--ink); font-weight: 800; }
+:where(.game-fairweather) .fw-n { white-space: nowrap; }
+:where(.game-fairweather) .fw-trade { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+:where(.game-fairweather) :is(.fw-choice, .fw-deals) { display: flex; align-items: center; gap: 5px; }
+:where(.game-fairweather) .fw-deals { flex-wrap: wrap; min-height: 38px; }
+:where(.game-fairweather) :is(.fw-choice, .fw-deals, .fw-go) button { min-width: 38px; min-height: 38px; padding: 4px 9px; border: 2px solid var(--ink); border-radius: 7px; background: #fff; }
+:where(.game-fairweather) .fw-choice button { padding: 4px 6px; border-color: var(--edge); }
+:where(.game-fairweather) button[aria-pressed="true"] { border-color: var(--ink); background: var(--mark); }
+:where(.game-fairweather) button:disabled { opacity: .4; cursor: default; }
+:where(.game-fairweather) :is(.fw-choice, .fw-deals, .fw-go) button:not(:disabled):hover { background: var(--mark); }
+:where(.game-fairweather) .fw-go .fw-main { background: var(--mark); }
+
+/* the panel */
+:where(.game-fairweather) .fw-side { grid-area: side; display: flex; flex-direction: column; gap: 9px; padding: 10px; overflow: auto; border-left: 3px solid var(--ink); }
+:where(.game-fairweather) .fw-prompt { flex: none; min-height: 104px; padding: 9px 12px; border-radius: 9px; background: #dbe6f3; font-size: 17px; }
+:where(.game-fairweather) .fw-prompt em { font-size: 14px; }
+:where(.game-fairweather) .fw-yours { background: #fff; box-shadow: 0 0 0 3px var(--ink), 0 0 0 7px var(--mark); margin: 7px 7px 5px; }
+:where(.game-fairweather) .fw-who { font-weight: 800; }
+:where(.game-fairweather) .fw-who .fw-i { width: 17px; height: 18px; margin-right: 3px; vertical-align: -3px; }
+:where(.game-fairweather) .fw-deal { white-space: nowrap; }
+:where(.game-fairweather) .fw-go { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+:where(.game-fairweather) .fw-go .fw-i { margin-right: 5px; }
+:where(.game-fairweather) .fw-list { margin-top: 6px; list-style: none; font-size: 15px; }
+:where(.game-fairweather) .fw-list li { display: flex; justify-content: space-between; gap: 8px; padding: 1px 6px; border-radius: 5px; }
+:where(.game-fairweather) .fw-list .fw-next { background: var(--ink); color: #fff; }
+:where(.game-fairweather) .fw-seat { flex: none; padding: 6px 10px 7px 16px; border-radius: 9px; background: #fff; box-shadow: inset 0 0 0 1px var(--edge), inset 8px 0 0 var(--p); }
+:where(.game-fairweather) .fw-b0 { --p: var(--p0); }
+:where(.game-fairweather) .fw-b1 { --p: var(--p1); }
+:where(.game-fairweather) .fw-b2 { --p: #cdd8ea; }
+:where(.game-fairweather) .fw-on { box-shadow: inset 0 0 0 2px var(--ink), inset 9px 0 0 var(--p); }
+:where(.game-fairweather) .fw-seat h3 { display: flex; align-items: baseline; gap: 8px; font-size: 17px; font-weight: 800; }
+:where(.game-fairweather) .fw-seat h3 span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.game-fairweather) .fw-seat h3 b { font-size: 25px; line-height: 1; }
+:where(.game-fairweather) .fw-seat small { font-size: 14px; font-weight: 500; color: var(--soft); }
+:where(.game-fairweather) .fw-yes { padding: 0 7px; border-radius: 5px; background: var(--mark); font-size: 14px; }
+:where(.game-fairweather) .fw-goods { display: flex; justify-content: space-between; margin: 3px 0; font-size: 18px; font-weight: 700; }
+:where(.game-fairweather) .fw-goods .fw-i { margin-right: 3px; }
+:where(.game-fairweather) .fw-built { display: flex; flex-wrap: wrap; gap: 0 11px; font-size: 14.5px; color: var(--soft); }
+:where(.game-fairweather) .fw-built .fw-i { width: 16px; height: 18px; margin-right: 2px; vertical-align: -4px; }
+:where(.game-fairweather) .fw-news { font-size: 14.5px; line-height: 1.2; margin-top: 3px; }
+:where(.game-fairweather) .fw-orders { display: grid; gap: 5px; }
+:where(.game-fairweather) .fw-orders h4 { font-size: 15px; font-weight: 700; }
+:where(.game-fairweather) .fw-order { position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 0 9px; align-items: center; width: 100%; padding: 4px 8px 4px 5px; border: 1px solid var(--edge); border-radius: 7px; background: #fff; text-align: left; font-weight: 500; }
+:where(.game-fairweather) .fw-worth { grid-row: span 2; display: grid; place-items: center; height: 34px; border-radius: 5px; background: var(--ink); color: #fff; font-size: 20px; font-weight: 800; }
+:where(.game-fairweather) .fw-client { font-weight: 700; line-height: 1.1; }
+:where(.game-fairweather) .fw-needs { display: flex; gap: 3px; }
+:where(.game-fairweather) .fw-needs span { opacity: .45; }
+:where(.game-fairweather) .fw-needs .fw-have { opacity: 1; }
+:where(.game-fairweather) .fw-needs .fw-i { width: 20px; height: 20px; }
+:where(.game-fairweather) .fw-able { box-shadow: 0 0 0 3px var(--mark), 0 0 0 5px var(--ink); margin: 3px 0; }
+:where(.game-fairweather) .fw-order.fw-next { box-shadow: 0 0 0 4px var(--ink); }
+:where(.game-fairweather) .fw-gone { display: block; color: var(--soft); }
+:where(.game-fairweather) .fw-pct { position: absolute; right: 6px; top: 6px; padding: 0 8px; border-radius: 10px; background: var(--ink); color: #fff; }
+:where(.game-fairweather).fw-sent :is(.fw-prompt, .fw-desk) { opacity: .6; }
+
+/* a narrow screen: one column, the chart on its side */
+:where(.game-fairweather).fw-tall { display: flex; flex-direction: column; overflow: auto; }
+:where(.game-fairweather).fw-tall .fw-map { flex: none; }
+:where(.game-fairweather).fw-tall .fw-chart { position: static; display: block; height: auto; }
+:where(.game-fairweather).fw-tall .fw-sky { position: static; height: auto; flex-wrap: wrap; gap: 4px 10px; padding: 6px 8px; }
+:where(.game-fairweather).fw-tall .fw-deck { gap: 5px; }
+:where(.game-fairweather).fw-tall .fw-side { display: contents; }
+:where(.game-fairweather).fw-tall .fw-prompt { position: sticky; top: 0; z-index: 3; order: -1; min-height: 0; margin: 0; border-radius: 0; border-bottom: 3px solid var(--ink); box-shadow: none; }
+:where(.game-fairweather).fw-tall .fw-yours { background: var(--mark); }
+:where(.game-fairweather).fw-tall .fw-yours .fw-go button { background: #fff; }
+:where(.game-fairweather).fw-tall .fw-name { font-size: 21px; }
+:where(.game-fairweather).fw-tall :is(.fw-seat, .fw-orders) { margin: 8px 8px 0; }
+:where(.game-fairweather).fw-tall .fw-orders { margin-bottom: 12px; }
+:where(.game-fairweather).fw-tall .fw-desk { padding: 8px; }
+
+/* the home page's board: the chart and the scores only */
+:where(.game-fairweather).fw-demo { grid-template: "map" minmax(0, 1fr) "side" auto / minmax(0, 1fr); overflow: hidden; }
+:where(.game-fairweather).fw-demo .fw-side { display: grid; grid-template-columns: 1.3fr repeat(3, minmax(0, 1fr)); gap: 6px; padding: 6px; border: 0; border-top: 3px solid var(--ink); }
+:where(.game-fairweather).fw-demo .fw-prompt { height: 74px; min-height: 0; padding: 4px 8px; overflow: hidden; font-size: 13px; line-height: 1.15; }
+:where(.game-fairweather).fw-demo .fw-list { margin: 2px 0 0; font-size: 12px; }
+:where(.game-fairweather).fw-demo :is(.fw-orders, .fw-built, .fw-news, .fw-deck, .fw-prompt em) { display: none; }
+:where(.game-fairweather).fw-demo .fw-seat { padding: 4px 6px 4px 13px; }
+:where(.game-fairweather).fw-demo .fw-seat h3 { font-size: 14px; }
+:where(.game-fairweather).fw-demo .fw-seat h3 b { font-size: 19px; }
+:where(.game-fairweather).fw-demo .fw-goods { font-size: 13px; }
+:where(.game-fairweather).fw-demo .fw-goods .fw-i { width: 14px; height: 14px; margin: 0; }
