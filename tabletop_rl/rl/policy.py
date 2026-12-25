@@ -77,8 +77,16 @@ class ItemLayers(nn.Module):
                 here = x.any(1).nonzero().squeeze(1)
                 y = read(x.index_select(0, here)) + about.index_select(0, here // k) + self.own.index_select(0, at + here % k)
                 y = torch.relu(self.mix(torch.relu(y)))
-                x = y.new_zeros(len(x), y.shape[1]).index_copy(0, here, y).view(-1, k, y.shape[1])
                 at += k
+                # side by side without the gaps; what is left over is 0, as a thing that is left out counts
+                row = here // k
+                many = torch.bincount(row, minlength=len(obs))
+                most = max(1, int(many.max()))
+                slot = torch.arange(len(here), device=here.device) - (many.cumsum(0) - many).index_select(0, row)
+                close = y.new_zeros(len(obs) * most, y.shape[1]).index_copy(0, row * most + slot, y).view(-1, most, y.shape[1])
+                things.append((y, here))
+                parts += [close.sum(1) / k, close.amax(1)]
+                continue
             things.append(x)
             parts += [x.sum(1) / k, x.amax(1)]
         return torch.cat(parts, 1), things
@@ -89,7 +97,14 @@ class ItemLayers(nn.Module):
             if acts:
                 # only the things that something can be done with
                 here = torch.stack([mask[:, a:a + k] for a in acts]).any(0).view(-1).nonzero().squeeze(1)
-                y = act(torch.relu(self.out(x.flatten(0, 1).index_select(0, here)) + view.index_select(0, here // k)))
+                if self.own is None:
+                    x = x.flatten(0, 1).index_select(0, here)
+                else:
+                    x, seen = x
+                    # where each of them is in x; for one that was left out, a row of 0
+                    place = here.new_full((len(h) * k,), len(x)).index_copy(0, seen, torch.arange(len(x), device=here.device))
+                    x = torch.cat([x, x.new_zeros(1, x.shape[1])]).index_select(0, place.index_select(0, here))
+                y = act(torch.relu(self.out(x) + view.index_select(0, here // k)))
                 y = y.new_zeros(len(h) * k, len(acts)).index_copy(0, here, y).view(-1, k, len(acts))
                 at += [a + i for a in acts for i in range(k)]
                 new.append(y.transpose(1, 2).flatten(1))

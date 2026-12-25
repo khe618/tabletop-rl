@@ -163,6 +163,12 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     }
     for c in 0..CELLS {
         let (b, on) = (&map().bonus[c], s.tiles[c]);
+        // all 0 for a free cell with nothing beside it, unless a tile can go there now: a network can leave it out
+        let far = on.is_none() && near(c).all(|x| s.tiles[x].is_none());
+        if far && !(turn && s.is_legal(PLACE + c)) {
+            (0..CELL).for_each(|_| o.put(0.0));
+            continue;
+        }
         o.flag(map().hollow[c]);
         for (n, scale) in [(b.stone, 2.0), (b.iron, 2.0), (b.seed, 2.0), (b.card, 2.0)] {
             o.n(n as usize, scale);

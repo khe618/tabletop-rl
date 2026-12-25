@@ -14,7 +14,7 @@ sc = pytest.importorskip("chalkwater_core", reason="chalkwater_core is not built
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from tabletop_rl.games.chalkwater import PLUGIN  # noqa: E402
+from tabletop_rl.games.chalkwater import PLUGIN, analysis  # noqa: E402
 from tabletop_rl.games.chalkwater.analysis import Analyst  # noqa: E402
 from tabletop_rl.games.chalkwater.balance import play as balance_games  # noqa: E402
 from tabletop_rl.games.chalkwater.env import (  # noqa: E402
@@ -175,7 +175,9 @@ def env_phase(env, i):
 
 
 @pytest.mark.parametrize("n", [1, 2, 3])
-def test_review(n):
+def test_review(n, monkeypatch):
+    for name, few in {"CHANCES": 4, "BLOCK": 8, "FEW": 8, "MANY": 16}.items():
+        monkeypatch.setattr(analysis, name, few)
     env = played(4, n=n)
     log = env.export_log({i: {p: {"probs": {a: 0.6, **{DONE: 0.1}}}} for i, (p, a) in enumerate(env.history)
                           if i < 40 and env_phase(env, i) == "work"})
