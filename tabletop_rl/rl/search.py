@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import multiprocessing as mp
+import os
 import time
 from typing import Callable
 
@@ -188,6 +189,19 @@ def _match(job) -> tuple[np.ndarray, int, float]:
             share[d] = top[d % 3] / top.sum()
 
 
+def one_thread_pool(workers: int):
+    """A process pool whose numpy keeps to one thread each; with more, they fight over
+    the cores and play many times slower."""
+    names = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+    saved = {k: os.environ.get(k) for k in names}
+    os.environ.update(dict.fromkeys(names, "1"))
+    try:
+        return mp.get_context("spawn").Pool(workers)
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k) if v is None else os.environ.update({k: v})
+
+
 def match(game: str, a: dict, b: dict | str, games: int, kw_a: dict | None = None, kw_b: dict | None = None, seed: int = 1,
           workers: int = 4, batch: int = 24) -> dict:
     """First places of A (one seat, a third of the games in each) against two of B (weights,
@@ -196,7 +210,7 @@ def match(game: str, a: dict, b: dict | str, games: int, kw_a: dict | None = Non
         batch = max(batch, 300)
     n = max(1, round(games / batch))
     jobs = [(game, a, b, batch, seed * 10_000_000 + i * batch, kw_a, kw_b) for i in range(n)]
-    with mp.get_context("spawn").Pool(workers) as pool:
+    with one_thread_pool(workers) as pool:
         res = pool.map(_match, jobs, chunksize=1)
     x = np.concatenate([r[0] for r in res])
     moves = sum(r[1] for r in res)

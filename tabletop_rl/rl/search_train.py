@@ -21,7 +21,6 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
-import multiprocessing as mp
 import time
 from pathlib import Path
 
@@ -29,7 +28,7 @@ import numpy as np
 
 from .agents import ckpt_meta, load_params, save_npz, state_dict_to_params
 from .npolicy import forward, log_softmax
-from .search import match
+from .search import match, one_thread_pool
 
 
 def play(job) -> dict:
@@ -117,7 +116,7 @@ def main(argv=None) -> int:
     rng = np.random.default_rng([a.seed, r])
     part = max(1, a.games // (2 * a.workers))
     buf, begin = [], time.time()
-    with mp.get_context("spawn").Pool(a.workers) as pool:
+    with one_thread_pool(a.workers) as pool:
         while time.time() - begin < a.minutes * 60:
             t0 = time.time()
             params = state_dict_to_params(model.state_dict())
