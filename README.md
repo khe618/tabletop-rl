@@ -6,6 +6,8 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `tabletop_rl/ui`: game-agnostic replay viewer and hot-seat play mode, served by FastAPI. Game-specific rendering comes from plugins.
 - `tabletop_rl/games/seven_wonders`: the 7 Wonders rules engine, scripted bots and UI plugin.
 - `rust/wonders_core`: the Rust version of the 7 Wonders engine (built with PyO3 and maturin), used for training and for the bots' thinking ahead.
+- `tabletop_rl/games/azul`: Azul (base game) for two on the site; its environment, UI plugin and a trainer that learns from tree search (`train.py`).
+- `rust/azul_core`: the Azul rules for 2 to 4 players, scripted bots and tree search in Rust. There is no Python version.
 - `tabletop_rl/games/toy`: a tiny test game that proves the pipeline is game-agnostic.
 
 ## Common commands (from the repo root, with `.venv`)
@@ -14,12 +16,13 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 |---|---|
 | Tests | `.venv/Scripts/python -m pytest -q` (every pull request runs them all: `.github/workflows/tests.yml`) |
 | Train / resume | `python -m tabletop_rl.rl.train --game seven_wonders --run-dir runs/v1 --resume --minutes 60 --workers 8 --envs-per-worker 64 --games-per-iter 1024` |
+| Train Azul on its look-ahead | `python -m tabletop_rl.games.azul.train --run-dir runs/azul --minutes 60` (run it again to go on) |
 | Evaluate | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --games 1200` |
 | Ladder | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --ladder runs/v1` |
 | Training curves | `python -m tabletop_rl.rl.curves runs/v1` writes `runs/v1/curves.html` |
 | Site, viewer + play | `python -m tabletop_rl.ui --port 8077`, then open http://127.0.0.1:8077/ (games are played at `/play`, replays open from `/watch`) |
 
-The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`.
+The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`. Azul's is built the same way from `rust/azul_core/Cargo.toml`.
 
 ## Playing from code, adding a game
 

@@ -38,7 +38,7 @@ Things that matter more than they look:
 - **Observations must not leak.** The trainer trusts `observe(p)`. If it contains another seat's hidden cards, the bot learns to cheat and falls apart against people.
 - **Speed is training time.** The trainer runs thousands of games a second when the environment is fast. Profile `step` and `observe` before a long run. 7 Wonders has a Rust port for this reason, but a pure-Python environment trains fine for smaller games.
 
-The trainer that comes with the repo is self-play PPO. It's a good start for games with hidden cards or more than two players, but not a rule: a game that suits another method or network can bring its own, as long as its bot can play through the same environment.
+The trainer that comes with the repo is self-play PPO. It's a good start for games with hidden cards or more than two players, but not a rule: a game that suits another method or network can bring its own, as long as its bot can play through the same environment. Azul does: with two players and no secrets, it learns from a tree search (`tabletop_rl/games/azul/train.py`).
 
 Then train and evaluate:
 
