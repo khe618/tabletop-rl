@@ -32,9 +32,11 @@ Play mode (see ``play.py``)
                                     once the game is over
 ``GET  /api/play/{id}``             status + static render context (public)
 ``GET  /api/play/{id}/view?seat=s`` seat ``s``'s view (hidden information removed);
+                                    ``&since=n`` adds ``steps``, its views from step n on;
                                     header ``X-Play-Token`` required
-``POST /api/play/{id}/act``         ``{seat, action_index, step?}``; ``X-Play-Token`` required. ``step``
+``POST /api/play/{id}/act``         ``{seat, action_index, then?, step?}``; ``X-Play-Token`` required. ``step``
                                     (``status.step``): refuse (409) if the game isn't there
+``POST /api/play/{id}/undo``        ``{seat, step?}``: take back the last move; token required
 
 Online rooms (see ``rooms.py``; seat token in ``X-Seat-Token``, host token in
 ``X-Host-Token``; tokens appear only in the create / join replies)
@@ -48,7 +50,8 @@ Online rooms (see ``rooms.py``; seat token in ``X-Seat-Token``, host token in
 ``POST /api/rooms/{id}/start``      host, lobby
 ``POST /api/rooms/{id}/replace/{s}`` host, playing: ``{bot}`` for a seat away >= 120 s
 ``GET  /api/rooms/{id}/view``       the token's seat view, or without a token the spectator view
-``POST /api/rooms/{id}/act``        ``{action_index, step?}``; seat token required
+``POST /api/rooms/{id}/act``        ``{action_index, then?, step?}``; seat token required
+``POST /api/rooms/{id}/undo``       ``{step?}``: take back the last move; seat token required
 ``WS   /ws/rooms/{id}``             first message from the client: ``{"type": "auth", token}``
                                     (token null: a spectator) within ``AUTH_TIMEOUT`` s, else
                                     closed 4401; a wrong token closes 4403, too many sockets 4429.
@@ -815,11 +818,11 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return {**_status(s), **_render_info(s.plugin), "context": play.context(s)}
 
     @app.get("/api/play/{sid}/view")
-    def play_view(sid: str, seat: int,
+    def play_view(sid: str, seat: int, since: int | None = None,
                   x_play_token: str | None = Header(None)) -> dict:
         s = _play(play.get, sid)
         _play(play.check_token, s, x_play_token)
-        out = _play(play.view, s, seat)
+        out = _play(play.view, s, seat, since)
         out["status"] = _status(s)
         return out
 
@@ -831,12 +834,29 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         seat, index = body.get("seat"), body.get("action_index")
         if not isinstance(seat, int) or not isinstance(index, int):
             raise HTTPException(400, "seat and action_index must be integers")
-        _play(play.act, s, seat, index, _step(body))
+        _play(play.act, s, seat, index, _then(body), _step(body))
+        return _status(s)
+
+    @app.post("/api/play/{sid}/undo")
+    def play_undo(sid: str, body: dict = Body(...),
+                  x_play_token: str | None = Header(None)) -> dict:
+        s = _play(play.get, sid)
+        _play(play.check_token, s, x_play_token)
+        if not _int(body.get("seat")):
+            raise HTTPException(400, "seat must be an integer")
+        _play(play.undo, s, body["seat"], _step(body))
         return _status(s)
 
     # ------------------------------------------------------------- rooms
     def _int(v: Any) -> bool:
         return isinstance(v, int) and not isinstance(v, bool)
+
+    def _then(body: dict) -> list[int]:
+        """The answers sent in advance (play.py)."""
+        then = body.get("then") or []
+        if not isinstance(then, list) or len(then) > 32 or not all(_int(a) for a in then):
+            raise HTTPException(400, "then must be a list of up to 32 integers")
+        return then
 
     def _step(body: dict) -> int | None:
         step = body.get("step")
@@ -903,9 +923,9 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return rooms.public(room, host=True)
 
     @app.get("/api/rooms/{rid}/view")
-    def room_view(rid: str, x_seat_token: str | None = Header(None)) -> dict:
+    def room_view(rid: str, since: int | None = None, x_seat_token: str | None = Header(None)) -> dict:
         room = _play(rooms.get, rid)
-        return _play(rooms.view, room, x_seat_token)
+        return _play(rooms.view, room, x_seat_token, since)
 
     @app.post("/api/rooms/{rid}/act")
     def room_act(rid: str, body: dict = Body(...),
@@ -914,7 +934,13 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         index = body.get("action_index")
         if not _int(index):
             raise HTTPException(400, "action_index must be an integer")
-        seat = _play(rooms.act, room, x_seat_token, index, _step(body))
+        seat = _play(rooms.act, room, x_seat_token, index, _then(body), _step(body))
+        return rooms.public(room, you=seat)
+
+    @app.post("/api/rooms/{rid}/undo")
+    def room_undo(rid: str, body: dict = Body(default={}), x_seat_token: str | None = Header(None)) -> dict:
+        room = _play(rooms.get, rid)
+        seat = _play(rooms.undo, room, x_seat_token, _step(body))
         return rooms.public(room, you=seat)
 
     @app.websocket("/ws/rooms/{rid}")
@@ -1011,6 +1037,8 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             g = {"name": p.name, "title": p.title}
             if _rules_file(p):
                 g["rules"] = f"/rules/{p.name}"
+            elif getattr(p, "rules_link", None):
+                g["rules"] = p.rules_link
             if _listed(p):
                 g["about"] = p.about
                 g["hub"] = f"/games/{p.name}"
