@@ -332,7 +332,7 @@ function askHtml() {
     const [x, y] = v.players.map((p) => p.score.total);
     return `<div class="qbox"><p class="q">The game is over: ${x} to ${y}</p></div>`;
   }
-  if (!a || (ui.mode === "play" && ui.locked) || ui.sent) return `<div class="qbox idle"><p class="q">${ui.sent ? "…" : ui.mode === "play" ? "Waiting for the other player" : ""}</p>${undo}</div>`;
+  if (!a || (ui.mode === "play" && ui.locked) || ui.sent) return `<div class="qbox idle"><p class="q">${ui.sent ? "…" : ui.mode === "play" ? `Waiting for ${ui.onAct || v.active === null ? "the other player" : esc(who(v.active))}` : ""}</p>${undo}</div>`;
   const name = a.seat === ui.seat && ui.mode === "play" ? "" : `<span class="asked">${esc(who(a.seat))}</span> `;
   const q = ui.picked ? `Play ${bird(ui.picked).name}?` : a.text;
   const pick = !ui.picked && a.options.some(([, n]) => /^(place|tray|bird|bonus):/.test(n));
@@ -343,8 +343,8 @@ function askHtml() {
     <div class="bt">${taken ? "" : buttonsHtml(a)}${undo}</div></div>`;
 }
 const HOW = {
-  turn: "Click a card in your hand to play it, or a habitat to use it", play_another: "Click a card in your hand",
-  draw: "Click a card in the tray, or the deck", tuck: "Click the card", card_for_die: "Click the card", discard_card: "Click the card",
+  turn: "Choose a card in your hand to play it, or a habitat to use it", play_another: "Choose a card in your hand",
+  draw: "Choose a card in the tray, or the deck", tuck: "Choose the card", card_for_die: "Choose the card", discard_card: "Choose the card",
 };
 
 // ------------------------------------------------------------------ setup
@@ -399,7 +399,9 @@ function tableHtml() {
   const me = ui.seat, big = ui.big ?? me, small = 1 - big;
   const wide = ui.container.clientWidth >= NARROW;
   const p = wide ? big : ui.tab === "opp" ? 1 - me : me;
-  const tabs = `<nav class="tabs">${TABS.map(([id, label]) => `<button data-tab="${id}" aria-current="${ui.tab === id}">${ui.mode === "play" && ui.onAct ? label : { mat: esc(who(me)), opp: esc(who(1 - me)) }[id] || label}${id === "hand" && v.players[me].hand ? ` ${v.players[me].hand.length}` : ""}</button>`).join("")}</nav>`;
+  // after looking around on another tab: the way back to the answer
+  const there = mine() && asksMe() ? tabFor(ask()) : null;
+  const tabs = `<nav class="tabs">${TABS.map(([id, label]) => `<button data-tab="${id}" aria-current="${ui.tab === id}"${id === there && id !== ui.tab ? ` class="there" aria-description="Your answer is here"` : ""}>${ui.mode === "play" && ui.onAct ? label : { mat: esc(who(me)), opp: esc(who(1 - me)) }[id] || label}${id === "hand" && v.players[me].hand ? ` ${v.players[me].hand.length}` : ""}</button>`).join("")}</nav>`;
   const mat = `<section class="own"><div class="hd">${headHtml(p)}${p === me ? "" : foodHtml(v.players[p].food)}</div>${matHtml(p)}</section>`;
   const side = `<aside class="side">${goalsHtml()}${feederHtml()}${trayHtml()}${bonusHtml(me)}${newsHtml()}</aside>`;
   const hand = `<section class="hand"><div class="hand-l"><h3>${isYou(me) ? "Your food" : "Food"}</h3>${foodHtml(v.players[me].food, asksMe())}</div>${handHtml(me)}</section>`;
