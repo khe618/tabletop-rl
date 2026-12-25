@@ -96,7 +96,8 @@ class TicketToRidePlugin:
         "length": "about 25 turns each",
         "image": "/static/games/ticket_to_ride.jpg",
         "sample": "@samples/ticket_to_ride/ttr3-selfplay_seed28.json",
-        # rl.evaluate --greedy --games 1500 --seed 7000000: one seat against two of the same bot
+        # rl.evaluate --greedy --games 1500 --seed 7000000: one seat against two of the same bot,
+        # without thinking ahead; with it, 95.1% +/- 2.5 against the builders (docs/experiments/ttr-04)
         "bot": {
             "name": "ttr3",
             "trained_games": 1198080,
@@ -110,7 +111,8 @@ class TicketToRidePlugin:
         },
         "learned": ("It began by copying a simple scripted bot that builds for its tickets, and then learned by "
                     "playing, mostly against itself. It sees what you would see in its seat: its own cards and "
-                    "tickets, and what lies on the table."),
+                    "tickets, and what lies on the table. Before each move it tries its best few ideas out a few "
+                    "turns ahead."),
         "credit": ("Ticket to Ride is a game by Alan R. Moon, published by Days of Wonder. This is an unofficial fan "
                    "project with its own artwork; the name and the game belong to their owners."),
         "official_rules": ("https://cdn.svc.asmodee.net/production-daysofwonder/uploads/2024/07/"
