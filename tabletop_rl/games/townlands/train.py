@@ -51,6 +51,7 @@ class Config:
     lr: float = 1e-3
     lr_end: float = 1e-4         # reached after lr_games
     lr_games: int = 150_000
+    average: float = 0.9995      # the bot is a running average of the network; 0: the network itself
     explore: float = 0.1
     temp: float = 0.05
     lam: float = 0.7
@@ -140,23 +141,27 @@ class Run:
     def __init__(self, folder: Path, c: Config, resume: bool):
         self.dir, self.c = folder, c
         self.games = self.rounds = 0
-        self.seconds = 0.0
+        self.steps, self.seconds = 0, 0.0
         ck = torch.load(folder / "latest.pt", weights_only=False) if resume else None
         torch.manual_seed(c.seed)
         torch.set_num_threads(c.threads)
-        self.net = Values(c)
+        self.net, self.mean = Values(c), Values(c)
         self.opt = torch.optim.Adam(self.net.parameters(), lr=c.lr)
         self.buffer: list[Games] = []
         if ck:
             self.net.load_state_dict(ck["net"])
+            self.mean.load_state_dict(ck.get("mean", ck["net"]))
             self.opt.load_state_dict(ck["opt"])
             self.games, self.rounds, self.seconds = ck["games"], ck["rounds"], ck["seconds"]
+            self.steps = ck.get("steps", 0)
         elif (folder / "latest.pt").exists():
             raise SystemExit(f"{folder} has a run already: --resume, or another --run-dir")
+        else:
+            self.mean.load_state_dict(self.net.state_dict())
         folder.mkdir(parents=True, exist_ok=True)
 
     def player(self) -> tc.Net:
-        return tc.Net(self.net.layers())
+        return tc.Net(self.mean.layers())
 
     def learn(self, passes: float) -> dict:
         c, sizes = self.c, np.array([len(g) for g in self.buffer])
@@ -184,6 +189,12 @@ class Run:
             loss.backward()
             nn.utils.clip_grad_norm_(self.net.parameters(), 1.0)
             self.opt.step()
+            with torch.no_grad():
+                # Short at first, so that the untrained network is soon forgotten.
+                self.steps += 1
+                keep = min(c.average, self.steps / (self.steps + 10))
+                for m, w in zip(self.mean.parameters(), self.net.parameters()):
+                    m.lerp_(w, 1 - keep)
             losses.append(err.detach().numpy())
         place, margin = np.mean(losses, 0)
         extra = {"loss_compared": float(np.mean(compared))} if compared else {}
@@ -218,11 +229,12 @@ class Run:
         return m
 
     def save(self) -> None:
-        ck = {"net": self.net.state_dict(), "opt": self.opt.state_dict(), "config": asdict(self.c), "games": self.games,
-              "rounds": self.rounds, "seconds": self.seconds}
+        ck = {"net": self.net.state_dict(), "mean": self.mean.state_dict(), "steps": self.steps,
+              "opt": self.opt.state_dict(), "config": asdict(self.c), "games": self.games, "rounds": self.rounds,
+              "seconds": self.seconds}
         torch.save(ck, self.dir / "latest.tmp")
         os.replace(self.dir / "latest.tmp", self.dir / "latest.pt")
-        save(self.dir / "latest.npz", self.net.layers(), self.games)
+        save(self.dir / "latest.npz", self.mean.layers(), self.games)
 
 
 def main(argv=None) -> None:

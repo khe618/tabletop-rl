@@ -69,6 +69,21 @@ class TownlandsPlugin:
         "players": "3 players",
         "length": "about 24 turns each",
         "image": "/static/games/townlands.jpg",
+        "sample": "@samples/townlands/townlands-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py
+        "learned": ("It first copied a simple scripted player, then played about 100,000 games against itself. Before "
+                    "it lays a tile, it follows its likeliest moves a round further a few times, guessing which tiles "
+                    "come next."),
+        "bot": {
+            "name": "townlands-v1",
+            "trained_games": 108600,
+            "wins": [                   # without thinking ahead, one seat against two
+                {"vs": "planner bots", "rate": 0.863},
+                {"vs": "greedy bots", "rate": 0.947},
+                {"vs": "random bots", "rate": 1.0},
+            ],
+            "avg_score": 85.5,          # against planner bots
+            "opp_avg_score": 66.2,
+        },
         "credit": ("Townlands is an original game with its own name, artwork and wording, built on the rules of the "
                    "tile-laying classic Carcassonne by Klaus-Jürgen Wrede. It is not connected with that game's "
                    "publishers."),
