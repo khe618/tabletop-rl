@@ -109,3 +109,27 @@ def test_training_from_search_runs_and_goes_on(tmp_path):
     assert main(args) == 0 and main(args) == 0
     rows = [json.loads(x) for x in (tmp_path / "run" / "metrics.jsonl").read_text().splitlines()]
     assert [r["round"] for r in rows] == [1, 2] and rows[0]["searched"] > 0 and "first_vs_start" in rows[1]
+
+
+def test_a_live_game_is_copied_exactly_and_thought_about():
+    import random
+
+    from tabletop_rl.games.splendor.env import SplendorEnv
+    from tabletop_rl.games.splendor.lookahead import Lookahead
+    from tabletop_rl.rl.agents import PolicyAgent
+    net = small_net()
+    ahead = Lookahead(net, samples=2, seconds=60)
+    ahead._search.min_prob = 0.0                  # an untrained network finds every move likely enough
+    agent, env, rng = PolicyAgent(net, think=ahead.think), SplendorEnv(), random.Random(2)
+    for seed in (4, 2 ** 40 + 1):
+        env.reset(seed)
+        for _ in range(60):
+            if env.done:
+                break
+            p = env.to_act()[0]
+            v = ahead.mirror(env)
+            o, m = look(v, np.zeros(3, int), np.arange(3))
+            assert all((o[q] == env.observe(q)).all() for q in range(3)) and (m[p] == env.legal_mask(p)).all()
+            env.step({p: agent.act(env, p, rng)})
+    assert ahead.stats()["moves"] > 40 and ahead.stats()["failed"] == ahead.stats()["too_slow"] == 0
+

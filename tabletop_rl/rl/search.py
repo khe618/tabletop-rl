@@ -29,7 +29,7 @@ from typing import Callable
 
 import numpy as np
 
-from .npolicy import forward, log_softmax, sample
+from .npolicy import MASK_VALUE, forward, log_softmax, sample
 
 
 def numpy_net(params: dict, rng: np.random.Generator):
@@ -74,7 +74,7 @@ class Searcher:
         logp, jobs = log_softmax(logits), []
         for i in np.flatnonzero(self.main(obs)):
             c = np.argsort(-logp[i])[:self.top]
-            c = c[np.exp(logp[i, c]) >= self.min_prob]
+            c = c[(logits[i, c] > MASK_VALUE) & (np.exp(logp[i, c]) >= self.min_prob)]
             if len(c) > 1:
                 jobs.append((int(i), c))
         return jobs

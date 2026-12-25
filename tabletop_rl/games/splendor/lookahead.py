@@ -1,0 +1,24 @@
+"""Thinking ahead in a live game of Splendor (``tabletop_rl.rl.lookahead``).
+Importing this module needs ``splendor_core``."""
+
+from __future__ import annotations
+
+from tabletop_rl.rl import lookahead
+
+from .search import Searcher
+from .vec_env import SplendorVecEnv, _sc
+
+if not hasattr(_sc.VecEnv, "fork"):
+    raise ImportError("splendor_core is older than VecEnv.fork; rebuild it")
+
+
+class Lookahead(lookahead.Lookahead):
+    def __init__(self, params: dict, samples: int = 8, seconds: float = 1.5, top: int = 5, eta: float = 40.0):
+        super().__init__(Searcher(params, sims=int(samples), top=top, eta=eta), seconds)
+
+    def mirror(self, env):
+        v = SplendorVecEnv(1)._v
+        v.reset(0, env.seed)               # a seed deals the same game in both engines
+        for p, a in env.history:
+            v.step([0], [p], [a])
+        return v
