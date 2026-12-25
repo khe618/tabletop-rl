@@ -72,12 +72,16 @@ const GLYPHS = {
   rodent: `<path d="M5 16c0-6 6-8 10-6 0-4 5-3 4 1l2 3c-2 3-5 3-8 3H7c-1 0-2 0-2-1z"/><path d="M6 16c-3 0-3-4-2-6" class="ln thin"/>`,
 };
 const NESTS = {
-  platform: `<path d="M3 11l18 2M4 15l16-1M6 18h12"/>`,
-  bowl: `<path d="M3 11h18c0 7-4 10-9 10s-9-3-9-10zM6 14h12M8 17h8"/>`,
-  cavity: `<path d="M6 3h12v18H6z"/><circle cx="12" cy="11" r="3.5" fill="currentColor"/>`,
-  ground: `<path d="M2 17c4-5 16-5 20 0M5 20h14"/><circle cx="9.500" cy="13" r="1.500" fill="currentColor"/><circle cx="14.500" cy="13" r="1.500" fill="currentColor"/>`,
-  star: `<path fill="currentColor" d="M12 3l2.600 6 6.400.500-4.900 4.200 1.500 6.3L12 16.600 6.400 20l1.500-6.3L3 9.500 9.400 9z"/>`,
-  none: `<path d="M7 12h10"/>`,
+  // eggs on a flat shelf up a post
+  platform: `<path class="in" d="M8.300 1.500c2 0 3.200 2.800 3.200 5.200a3.200 3.200 0 01-6.400 0c0-2.400 1.200-5.200 3.200-5.200zM15.700 1.500c2 0 3.200 2.800 3.200 5.200a3.200 3.200 0 01-6.400 0c0-2.400 1.200-5.200 3.200-5.200z"/><path d="M1 9h22v4H1zM10 13h4v10h-4z"/><path class="ln thin" d="M4 13l7 7M20 13l-7 7"/>`,
+  // a round cup with eggs in it
+  bowl: `<path class="in" d="M8.300 5.500c2 0 3.200 2.800 3.200 5H5c0-2.200 1.300-5 3.300-5zM15.700 5.500c2 0 3.300 2.800 3.300 5h-6.500c0-2.200 1.200-5 3.200-5z"/><path d="M1 10.500h22C23 17.500 18.500 22 12 22S1 17.500 1 10.500z"/>`,
+  // a hole in a trunk
+  cavity: `<path fill-rule="evenodd" d="M5 1h14c-1 3-1 5-1 8 0 5 .500 9 2.500 14h-17C5.500 18 6 14 6 9c0-3 0-5-1-8zm7 5.500a4 5 0 100 10 4 5 0 000-10z"/>`,
+  // eggs on bare earth between grass
+  ground: `<path d="M1 17.500c4-3 18-3 22 0V22H1z"/><path class="in" d="M9 9c2 0 3.300 3 3.300 5.200a3.300 3.300 0 01-6.600 0C5.700 12 7 9 9 9zM16 9c2 0 3.300 3 3.300 5.200a3.300 3.300 0 01-6.600 0C12.700 12 14 9 16 9z"/><path class="ln thin" d="M3 17c0-5-.500-8-2-11M4 17c0-4 .500-7 2-10M21.500 17c0-4 0-7 1.500-10"/>`,
+  star: `<path d="M12 1l3.200 7.300 7.900.800-5.900 5.300 1.700 7.800L12 18.200l-6.900 4 1.700-7.800L.900 9.100l7.900-.800z"/>`,
+  none: `<path class="ln" d="M7 12h10"/>`,
 };
 const EGG = "M8 1c3 0 6 6 6 10a6 6 0 01-12 0C2 7 5 1 8 1z";
 
@@ -88,7 +92,8 @@ const foodIcon = (f, cls = "") => (f === "wild"
     return `<path class="f-${FOODS[i]}" d="M12 12L${at(i)}A12 12 0 0 1 ${at(i + 1)}z"/>`;
   }).join("")}</svg>`
   : `<svg class="fd f-${f} ${cls}" viewBox="0 0 24 24" role="img" aria-label="${f}"><circle cx="12" cy="12" r="12"/><g class="gl">${GLYPHS[f]}</g></svg>`);
-const nestIcon = (n) => `<svg class="nest" viewBox="0 0 24 24" role="img" aria-label="${n === "none" ? "no nest" : `${n} nest`}">${NESTS[n]}</svg>`;
+const nestWords = (n) => (n === "none" ? "No nest" : `${n[0].toUpperCase()}${n.slice(1)} nest`);
+const nestIcon = (n) => `<svg class="nest n-${n}" data-nest="${n}" viewBox="0 0 24 24" role="img" aria-label="${nestWords(n)}">${NESTS[n]}</svg>`;
 const eggs = (n, room = n) => `<span class="eggs" role="img" aria-label="${n}${room > n ? ` of ${room}` : ""} eggs">${Array.from({ length: room }, (_, i) =>
   `<svg viewBox="0 0 16 18" class="${i < n ? "yes" : ""}"><path d="${EGG}"/></svg>`).join("")}</span>`;
 
@@ -492,15 +497,19 @@ function wire(root) {
     let at = "";
     const spot = (e) => `${e.clientX},${e.clientY}`;
     for (const k of ["mousemove", "click"]) root.addEventListener(k, (e) => { at = spot(e); });
-    root.addEventListener("mouseover", (e) => { if (spot(e) === at) return; const b = e.target.closest("[data-bird]"); if (b && (!b.matches(".bcard") || cut(b))) showTip(b); else hideTip(); });
+    root.addEventListener("mouseover", (e) => { if (spot(e) === at) return; const n = e.target.closest("[data-nest]"); if (n) { showNest(n); return; } const b = e.target.closest("[data-bird]"); if (b && (!b.matches(".bcard") || cut(b))) showTip(b); else hideTip(); });
     root.addEventListener("mouseleave", hideTip);
   }
   root.addEventListener("focusin", (e) => { if (e.target.matches("[data-bird]:not(.bcard):focus-visible")) showTip(e.target); });
   root.addEventListener("focusout", hideTip);
 }
 function onClick(e, root) {
+  // without a mouse, a tap on a nest says what it is
+  const nest = matchMedia("(hover: none)").matches && e.target.closest("[data-nest]");
+  if (nest) { showNest(nest); return; }
+  hideTip();
   const el = e.target.closest("[data-act],[data-pick],[data-play],[data-unpick],[data-undo],[data-big],[data-tab],[data-keep],[data-food],[data-bonus],[data-ready],[data-skip],[data-again],[data-sound],[data-bird]");
-  if (!el || !root.contains(el)) { hideTip(); return; }
+  if (!el || !root.contains(el)) return;
   const d = el.dataset;
   if (d.tab) { ui.tab = d.tab; draw(); return; }
   if (d.big !== undefined) { ui.big = ui.big === null ? Number(d.big) : null; draw(); return; }
@@ -532,11 +541,23 @@ function showTip(el) {
   const b = bird(el.dataset.bird);
   tip = document.createElement("div");
   tip.className = "ws-tip game-wingspan";
-  tip.innerHTML = cardHtml(el.dataset.bird, { note: `Lives in: ${homesWords(b)}. ${b.nest === "none" ? "No nest" : `${b.nest[0].toUpperCase()}${b.nest.slice(1)} nest${b.nest === "star" ? ", counts as any" : ""}`}, up to ${b.eggs} egg${b.eggs === 1 ? "" : "s"}.` });
+  tip.innerHTML = cardHtml(el.dataset.bird, { note: `Lives in: ${homesWords(b)}. ${nestWords(b.nest)}${b.nest === "star" ? ", counts as any" : ""}, up to ${b.eggs} egg${b.eggs === 1 ? "" : "s"}.` });
+  putTip(el);
+}
+function showNest(el) {
+  hideTip();
+  const n = el.dataset.nest;
+  tip = document.createElement("div");
+  tip.className = "ws-tip nest-tip game-wingspan";
+  tip.innerHTML = `<b>${nestWords(n)}</b>${n === "star" ? " Counts as every nest type" : ""}`;
+  putTip(el, true);
+}
+// Beside `el`, or (`above`) above it.
+function putTip(el, above = false) {
   document.body.appendChild(tip);
   const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect(), gap = 8;
-  let x = r.right + gap;
-  if (x + t.width > innerWidth - gap) x = r.left - t.width - gap;
+  let x = above ? innerWidth : r.right + gap;
+  if (x + t.width > innerWidth - gap) x = above ? r.left + r.width / 2 - t.width / 2 : r.left - t.width - gap;
   if (x < gap) x = Math.min(Math.max(gap, r.left + r.width / 2 - t.width / 2), innerWidth - t.width - gap);
   const over = x < r.right && x + t.width > r.left;
   let y = over ? (r.top - t.height - gap > gap ? r.top - t.height - gap : r.bottom + gap) : r.top + r.height / 2 - t.height / 2;
