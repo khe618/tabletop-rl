@@ -48,7 +48,8 @@ def test_counts_of_an_environment_and_a_checkpoint(monkeypatch):
     assert player_counts(make_env("toy")) == (3,)
     assert bot_counts({}, 2) == (2,) and bot_counts({"env_kwargs": {"n_players": 4}}, 2) == (4,)
     assert bot_counts({"players": [2, 3], "env_kwargs": {"n_players": 2}}, 2) == (2, 3)
-    assert table_size({"n_players": 4}, 2) == 4 and table_size({"seats": [{}] * 3}, 2) == 3 and table_size({}, 2) == 2
+    assert table_size({"n_players": 4}, 2) == 4 and table_size({"seats": [{}] * 3}, 2) == 3
+    assert table_size({"players": ["a"] * 4}, 2) == 4 and table_size({}, 2) == 2
 
 
 def test_each_table_gets_the_bots_trained_for_it(client):
