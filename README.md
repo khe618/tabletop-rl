@@ -10,6 +10,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `tabletop_rl/games/patchwork`: Patchwork, for two players: its environment, bot, trainer (on tree search) and UI plugin. The rules are only in Rust, in `rust/patchwork_core`.
 - `tabletop_rl/games/azul`: Azul (base game) for two on the site; its environment, UI plugin and a trainer that learns from tree search (`train.py`).
 - `rust/azul_core`: the Azul rules for 2 to 4 players, scripted bots and tree search in Rust. There is no Python version.
+- `tabletop_rl/games/wingspan`: Wingspan (base game) for two: its environment, UI plugin and our own bird paintings. The rules are only in Rust, in `rust/wingspan_core`.
 - `tabletop_rl/games/toy`: a tiny test game that proves the pipeline is game-agnostic.
 
 ## Common commands (from the repo root, with `.venv`)
@@ -26,7 +27,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 | Training curves | `python -m tabletop_rl.rl.curves runs/v1` writes `runs/v1/curves.html` |
 | Site, viewer + play | `python -m tabletop_rl.ui --port 8077`, then open http://127.0.0.1:8077/ (games are played at `/play`, replays open from `/watch`) |
 
-The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`. Carcassonne, Patchwork and Azul need their own, `rust/carcassonne_core`, `rust/patchwork_core` and `rust/azul_core`, to be there at all.
+The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`. Carcassonne, Patchwork, Azul and Wingspan need their own, `rust/carcassonne_core`, `rust/patchwork_core`, `rust/azul_core` and `rust/wingspan_core`, to be there at all.
 
 ## Playing from code, adding a game
 

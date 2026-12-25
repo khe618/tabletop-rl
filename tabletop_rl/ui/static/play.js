@@ -96,13 +96,13 @@ async function usualSeats(n, bots) {
 const loadBots = (game) => api(`/api/play/bots?game=${encodeURIComponent(game.name)}`);
 
 // Unnamed trained bots are called by their run; the server's own default is a file name.
-async function deal(game, seats, bots) {
+async function deal(game, seats, bots, options = {}) {
   const body = seats.map((s) => {
     if (s.kind !== "bot") return { kind: s.kind, name: s.name };
     const b = bots.find((x) => x.id === s.bot);
     return { kind: "bot", bot: s.bot, name: s.name || (b?.kind === "agent" ? `Bot ${b.run}` : "") };
   });
-  const data = await api("/api/play/new", { game: game.name, seats: body });
+  const data = await api("/api/play/new", { game: game.name, seats: body, options });
   saveToken(data.id, data.token);
   await startWith(data);
 }
@@ -110,6 +110,7 @@ async function deal(game, seats, bots) {
 function openForm(title) {
   enter();
   leaveGameOnly();
+  shell.setRulesGame(null);
   document.body.classList.add("mode-setup");
   $("step-title").textContent = title;
   $("log-meta").textContent = "";
@@ -151,6 +152,12 @@ function leaveGameOnly() {
   st.status = null;
 }
 
+// What the players may switch on for this game (the plugin's play_choices).
+const choicesHtml = (game, on = {}) => (game.choices || []).map((c) => `<label class="lob-choice">
+  <input type="checkbox" name="opt-${esc(c.option)}"${on[c.option] ? " checked" : ""}>
+  <span>${esc(c.label)}${c.hint ? `<small>${esc(c.hint)}</small>` : ""}</span></label>`).join("");
+const readChoices = (game, form) => Object.fromEntries((game.choices || []).map((c) => [c.option, form.elements[`opt-${c.option}`].checked]));
+
 // The lobby: the games on one side, the chosen game's table on the other.
 // "#play" seats people and bots at this screen, "#friends=<game>" opens an online room.
 export const showSetup = (message = "") => showLobby({ message });
@@ -169,6 +176,7 @@ async function showLobby({ online = false, name = "", message = "" }) {
     game: games.find((g) => g.name === (name || saved.game)) || games[0],
     bots: new Map(),                                      // game -> its bots
     seats: new Map(saved.game ? [[saved.game, saved.seats]] : []),       // game -> who sits where
+    options: new Map(saved.game ? [[saved.game, saved.options]] : []),   // game -> what is switched on
     who: mine || roomName(),
   };
   $("board").innerHTML = `<div class="lob">
@@ -250,6 +258,7 @@ async function drawTable(L) {
     </form>`;
     const form = $("lob-form");
     form.addEventListener("change", (e) => {
+      if (e.target.name.startsWith("opt-")) L.options.set(game.name, readChoices(game, form));
       if (e.target.name !== "online") return;
       L.online = !!e.target.value;
       history.replaceState(null, "", L.online ? `#friends=${encodeURIComponent(game.name)}` : "#play");
@@ -261,13 +270,14 @@ async function drawTable(L) {
   if (online) {
     history.replaceState(null, "", `#friends=${encodeURIComponent(game.name)}`);
     const form = draw(`<label class="lob-field">Your name<input name="name" type="text" maxlength="24" value="${esc(L.who)}" required></label>
+      ${choicesHtml(game, L.options.get(game.name))}
       <button type="submit" class="primary lob-go">Create a room</button>
       <p class="lob-hint">You get a link to send. Everyone plays on their own phone or computer, and bots can take the empty seats.</p>`);
     form.elements.name.addEventListener("input", (e) => { L.who = e.target.value; });
     onSubmit(form, "Creating…", "Could not create a room", async () => {
       const who = form.elements.name.value.trim();
       if (!who) { form.elements.name.focus(); return false; }
-      const id = await createRoom(game.name, who);
+      const id = await createRoom(game.name, who, readChoices(game, form));
       location.hash = `room=${encodeURIComponent(id)}`;
       return true;
     });
@@ -289,6 +299,7 @@ async function drawTable(L) {
   if (!current()) return;
   const form = draw(`<div class="lob-seats">${seats.map((s, i) => seatHtml(s, i, bots)).join("")}</div>
     <p class="lob-hint" aria-live="polite"></p>
+    ${choicesHtml(game, L.options.get(game.name))}
     <button type="submit" class="primary lob-go">Start playing</button>`);
   const read = () => seats.map((_, i) => {
     const kind = form.elements[`kind${i}`].value;
@@ -308,9 +319,9 @@ async function drawTable(L) {
     if (e.target.name !== "online") describe();
   });
   onSubmit(form, "Dealing…", "Could not start", async () => {
-    const chosen = read();
-    try { localStorage.setItem(SETUP_KEY, JSON.stringify({ game: game.name, seats: chosen })); } catch { /* ignore */ }
-    await deal(game, chosen, bots);
+    const chosen = read(), options = readChoices(game, form);
+    try { localStorage.setItem(SETUP_KEY, JSON.stringify({ game: game.name, seats: chosen, options })); } catch { /* ignore */ }
+    await deal(game, chosen, bots, options);
     return true;
   });
 }
@@ -362,6 +373,7 @@ async function startWith(data, resumed = false) {
   document.body.classList.remove("mode-setup");
   history.replaceState(null, "", `#play=${encodeURIComponent(data.id)}`);
   $("log-meta").textContent = data.game_title;
+  shell.setRulesGame(data.game);
   // a resumed hot-seat game starts on the pass screen like any hand-over
   await next(resumed);
 }
@@ -414,7 +426,7 @@ async function showSeat(seat) {
   const s = data.status;
   const mine = !s.done && s.waiting.includes(seat);
   try {
-    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i) => act(seat, i), locked: !mine, waiting: s.waiting, final: s.done ? s.final : null });
+    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i, then) => act(seat, i, then), onUndo: s.undo === seat ? () => undo(seat) : null, locked: !mine, waiting: s.waiting, history: data.history, final: s.done ? s.final : null });
   } catch (e) {
     console.error(e);
     $("board").innerHTML = `<div class="error-box">Renderer error: ${esc(e.message || e)}</div>`;
@@ -430,14 +442,17 @@ async function showSeat(seat) {
   }
 }
 
-async function act(seat, index) {
+const act = (seat, index, then = []) => send(seat, "act", { seat, action_index: index, then }, "Move refused");
+const undo = (seat) => send(seat, "undo", { seat }, "Could not take it back");
+
+async function send(seat, what, body, failed) {
   if (st.busy) return;
   st.busy = true;
   document.body.classList.add("play-busy");
   try {
-    st.status = await api(`/api/play/${encodeURIComponent(st.id)}/act`, { seat, action_index: index }, st.token);
+    st.status = await api(`/api/play/${encodeURIComponent(st.id)}/${what}`, body, st.token);
   } catch (e) {
-    toast(`Move refused: ${e.message}`);
+    toast(`${failed}: ${e.message}`);
     st.busy = false;
     document.body.classList.remove("play-busy");
     await showSeat(seat);

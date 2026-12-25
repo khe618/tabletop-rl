@@ -195,7 +195,7 @@ button.primary:disabled { opacity: .6; cursor: progress; }
 
 /* rules link (a game plugin's rules page, new tab) */
 .rules-btn { text-decoration: none; color: var(--text); display: inline-flex; align-items: center; gap: 4px; }
-.rules-btn[hidden] { display: none; }
+.rules-btn[hidden] { display: none !important; }
 .rules-btn:hover { border-color: var(--accent); color: var(--accent-2); }
 @media (max-width: 720px) { .rules-btn { padding: 4px 9px; } .rules-txt { display: none; } }
 
@@ -293,6 +293,10 @@ body.mode-setup :is(#btn-mode-play, #toggle-drawer, .step-title, .log-meta, .rul
 .lob button.lob-go { width: 100%; min-height: 56px; margin-top: 20px; border-radius: 12px; font-size: 18px; font-weight: 500; }
 .lob-hint { margin: 14px 0 0; font-size: 15px; color: var(--muted); text-wrap: pretty; }
 .lob-hint:empty { display: none; }
+.lob-choice { display: flex; gap: 12px; align-items: baseline; margin: 18px 0 0; cursor: pointer; }
+.lob-choice input { flex: none; width: 18px; height: 18px; margin: 0; translate: 0 3px; accent-color: var(--accent); }
+.lob-choice small { display: block; font-size: 14px; color: var(--muted); text-wrap: pretty; }
+.lob-room .lob-chosen { margin: -8px 0 18px; }
 .lob-note { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
 
 .lob-about img { display: block; width: 100%; margin-top: 28px; border-radius: 16px; }
