@@ -596,16 +596,16 @@ class RoomManager:
             self._after_step(room)
             return seat
 
-    def view(self, room: Room, token: str | None) -> dict:
+    def view(self, room: Room, token: str | None, since: int | None = None) -> dict:
         """The view of the seat whose token is ``token`` (a wrong token is
-        refused), or with no token a spectator's."""
+        refused), or with no token a spectator's (``since`` as in ``PlayManager.view``)."""
         with room.lock:
             seat = self.require_seat(room, token) if token else None
             if room.session is None:
                 raise PlayError("the game has not started", 409)
             if seat is not None:
                 self._seen(room, seat)
-            out = self.play.view(room.session, seat)
+            out = self.play.view(room.session, seat, since)
             out["status"] = self._status(room)
             out["you"] = seat
             out["version"] = room.version

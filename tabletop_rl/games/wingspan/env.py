@@ -101,6 +101,11 @@ class WingspanEnv:
         self.game.step(acts)
         self._actions.append(acts)
 
+    @property
+    def last(self) -> dict[int, int]:
+        """Who answered what in the last step."""
+        return dict(self._actions[-1]) if self._actions else {}
+
     def undo_point(self, seat: int) -> tuple:
         """Where ``seat`` could come back to (``can_undo``, ``undo``)."""
         return seat, len(self._actions), self.game.copy(), self._reveals()

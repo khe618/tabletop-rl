@@ -2,7 +2,8 @@
 // what a view holds: tabletop_rl/games/wingspan/replay_plugin.py).
 //
 //   render(container, view, ctx, {seat, final})          a replay step
-//   renderPlay(container, view, ctx, {seat, onAct, onUndo, locked, history})
+//   renderPlay(container, view, ctx, {seat, onAct, onUndo, locked, history, steps})
+//   whenIdle()                                           what happened has been shown
 //
 // Wide: your mat with the opponent's above it, the question and your hand below,
 // and goals, birdfeeder, tray and bonus cards beside it. Narrow: one of four tabs
@@ -17,6 +18,8 @@
 // of bird, as wide as its wingspan says, for one that has none.
 
 import { esc } from "../common.js";
+import { clear, motion, places } from "./wingspan_motion.js";
+import { setSound, sound, soundOn } from "./wingspan_sound.js";
 
 const HABITATS = ["forest", "grassland", "wetland"];
 const FOODS = ["invertebrate", "seed", "fish", "fruit", "rodent"];
@@ -35,6 +38,7 @@ const ui = {
   setup: null,      // {birds, foods, bonus}: chosen so far
   sent: false,
   onAct: null, onUndo: null, locked: true, history: [],
+  told: null,       // the step being shown, while others' moves are (see "the film")
 };
 
 // ------------------------------------------------------------------ drawings
@@ -68,12 +72,16 @@ const GLYPHS = {
   rodent: `<path d="M5 16c0-6 6-8 10-6 0-4 5-3 4 1l2 3c-2 3-5 3-8 3H7c-1 0-2 0-2-1z"/><path d="M6 16c-3 0-3-4-2-6" class="ln thin"/>`,
 };
 const NESTS = {
-  platform: `<path d="M3 11l18 2M4 15l16-1M6 18h12"/>`,
-  bowl: `<path d="M3 11h18c0 7-4 10-9 10s-9-3-9-10zM6 14h12M8 17h8"/>`,
-  cavity: `<path d="M6 3h12v18H6z"/><circle cx="12" cy="11" r="3.5" fill="currentColor"/>`,
-  ground: `<path d="M2 17c4-5 16-5 20 0M5 20h14"/><circle cx="9.500" cy="13" r="1.500" fill="currentColor"/><circle cx="14.500" cy="13" r="1.500" fill="currentColor"/>`,
-  star: `<path fill="currentColor" d="M12 3l2.600 6 6.400.500-4.900 4.200 1.500 6.300L12 16.600 6.400 20l1.500-6.300L3 9.500 9.400 9z"/>`,
-  none: `<path d="M7 12h10"/>`,
+  // eggs on a flat shelf up a post
+  platform: `<path class="in" d="M8.300 1.500c2 0 3.200 2.800 3.200 5.200a3.200 3.200 0 01-6.400 0c0-2.400 1.200-5.200 3.200-5.200zM15.700 1.500c2 0 3.200 2.800 3.200 5.200a3.200 3.200 0 01-6.400 0c0-2.400 1.200-5.200 3.200-5.200z"/><path d="M1 9h22v4H1zM10 13h4v10h-4z"/><path class="ln thin" d="M4 13l7 7M20 13l-7 7"/>`,
+  // a round cup with eggs in it
+  bowl: `<path class="in" d="M8.300 5.500c2 0 3.200 2.800 3.200 5H5c0-2.200 1.300-5 3.300-5zM15.700 5.500c2 0 3.300 2.800 3.300 5h-6.500c0-2.200 1.200-5 3.200-5z"/><path d="M1 10.500h22C23 17.500 18.500 22 12 22S1 17.500 1 10.500z"/>`,
+  // a hole in a trunk
+  cavity: `<path fill-rule="evenodd" d="M5 1h14c-1 3-1 5-1 8 0 5 .500 9 2.500 14h-17C5.500 18 6 14 6 9c0-3 0-5-1-8zm7 5.500a4 5 0 100 10 4 5 0 000-10z"/>`,
+  // eggs on bare earth between grass
+  ground: `<path d="M1 17.500c4-3 18-3 22 0V22H1z"/><path class="in" d="M9 9c2 0 3.300 3 3.300 5.200a3.300 3.300 0 01-6.600 0C5.700 12 7 9 9 9zM16 9c2 0 3.300 3 3.300 5.200a3.300 3.300 0 01-6.600 0C12.700 12 14 9 16 9z"/><path class="ln thin" d="M3 17c0-5-.500-8-2-11M4 17c0-4 .500-7 2-10M21.500 17c0-4 0-7 1.500-10"/>`,
+  star: `<path d="M12 1l3.200 7.300 7.900.800-5.900 5.300 1.700 7.800L12 18.200l-6.900 4 1.700-7.800L.900 9.100l7.900-.800z"/>`,
+  none: `<path class="ln" d="M7 12h10"/>`,
 };
 const EGG = "M8 1c3 0 6 6 6 10a6 6 0 01-12 0C2 7 5 1 8 1z";
 
@@ -84,7 +92,8 @@ const foodIcon = (f, cls = "") => (f === "wild"
     return `<path class="f-${FOODS[i]}" d="M12 12L${at(i)}A12 12 0 0 1 ${at(i + 1)}z"/>`;
   }).join("")}</svg>`
   : `<svg class="fd f-${f} ${cls}" viewBox="0 0 24 24" role="img" aria-label="${f}"><circle cx="12" cy="12" r="12"/><g class="gl">${GLYPHS[f]}</g></svg>`);
-const nestIcon = (n) => `<svg class="nest" viewBox="0 0 24 24" role="img" aria-label="${n === "none" ? "no nest" : `${n} nest`}">${NESTS[n]}</svg>`;
+const nestWords = (n) => (n === "none" ? "No nest" : `${n[0].toUpperCase()}${n.slice(1)} nest`);
+const nestIcon = (n) => `<svg class="nest n-${n}" data-nest="${n}" viewBox="0 0 24 24" role="img" aria-label="${nestWords(n)}">${NESTS[n]}</svg>`;
 const eggs = (n, room = n) => `<span class="eggs" role="img" aria-label="${n}${room > n ? ` of ${room}` : ""} eggs">${Array.from({ length: room }, (_, i) =>
   `<svg viewBox="0 0 16 18" class="${i < n ? "yes" : ""}"><path d="${EGG}"/></svg>`).join("")}</span>`;
 
@@ -141,9 +150,11 @@ function placeHtml(seat, h, col, x, owner) {
   if (!x) {
     const n = ui.view.players[seat].board[h].length;
     const open = ui.picked && seat === ui.seat && col === n && ask()?.plays?.[ui.picked]?.includes(h);
-    const cost = EGG_COST[col];
-    return `<div class="pl empty${open ? " here" : ""}"${open ? ` data-play="${h}" role="button" tabindex="0" aria-label="Play here"` : ""}>
-      ${open ? `<b>Play here</b>` : ""}${cost && col >= n ? `<span class="toll">${eggs(cost)}</span>` : ""}</div>`;
+    if (open) {
+      const cost = eggWords(EGG_COST[col]);
+      return `<div class="pl empty here" data-play="${h}" role="button" tabindex="0"><b>Play here</b><small>${cost ? `costs ${cost}` : "no egg to pay"}</small></div>`;
+    }
+    return `<div class="pl empty${col === n ? " next" : ""}">${givesHtml(h, col)}</div>`;
   }
   const b = bird(x.bird);
   const was = before(seat, x.bird);
@@ -175,10 +186,10 @@ function cardHtml(id, { attrs = "", cls = "", note = "" } = {}) {
   </div>`;
 }
 
-function rowCard(id, attrs) {
+function rowCard(id, attrs, slot) {
   if (!id) return `<div class="rc none">Taken: refilled when the turn ends</div>`;
   const b = bird(id);
-  return `<div class="rc" data-bird="${id}"${attrs || ` tabindex="0"`}>
+  return `<div class="rc" data-tray="${slot}" data-bird="${id}"${attrs || ` tabindex="0"`}>
     <span class="nm"><b class="pts">${b.points}</b><span>${esc(b.name)}</span></span>
     <span class="cd-top">${costHtml(b.food)}${homes(b)}</span>
     <span class="pic">${picture(b)}</span><span class="stat">${nestIcon(b.nest)}${eggs(0, b.eggs)}</span>
@@ -193,7 +204,7 @@ function foodHtml(food, act = false) {
   if (!food) return "";
   return `<span class="foods">${FOODS.map((f) => {
     const a = act ? target(`food:${f}`) : "";
-    return `<span class="fc${food[f] ? "" : " zero"}"${a}>${foodIcon(f)}<b>${food[f]}</b></span>`;
+    return `<span class="fc${food[f] ? "" : " zero"}" data-fc="${f}"${a}>${foodIcon(f)}<b>${food[f]}</b></span>`;
   }).join("")}</span>`;
 }
 
@@ -212,28 +223,47 @@ function gives(h, n) {
   return { what: "Draw cards", n: k, unit: k > 1 ? "cards" : "card", more: extra && "+1 for an egg" };
 }
 
+const eggWords = (n) => (n ? `${n} egg${n > 1 ? "s" : ""}` : "");
+
+// The same in pictures, printed on the space a bird would cover, as on the real
+// mat: the first open space of a row is what its action gives now.
+const THING = {
+  forest: () => `<svg class="th" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="4.5"/>${FOODS.slice(0, 4).map((f, i) => `<circle class="f-${f}" cx="${i % 2 ? 13.7 : 6.3}" cy="${i > 1 ? 13.7 : 6.3}" r="2.9"/>`).join("")}</svg>`,
+  grassland: () => `<svg class="th egg" viewBox="0 0 16 18"><path d="${EGG}"/></svg>`,
+  wetland: () => `<svg class="th" viewBox="0 0 15 20"><rect x="1" y="1" width="13" height="18" rx="2.5"/><path class="mk" d="M4 13c0-5 3-7 7-7 0 5-3 7-7 7zm0 0l-.5 2.5"/></svg>`,
+};
+const PAYS = { forest: () => THING.wetland(), grassland: () => foodIcon("wild"), wetland: () => THING.grassland() };
+const PAID = { forest: "a card for 1 more die", grassland: "a food for 1 more egg", wetland: "an egg for 1 more card" };
+function givesHtml(h, n) {
+  const g = gives(h, n);
+  const words = `${n} bird${n === 1 ? "" : "s"} here: ${g.what.toLowerCase()}, ${g.n} ${g.unit}${g.more ? `; you may trade ${PAID[h]}` : ""}`;
+  return `<span class="gv" role="img" aria-label="${words}" title="${words}"><span>${THING[h]().repeat(g.n)}</span>${g.more
+    ? `<span class="tr">${PAYS[h]()}<svg class="to" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4"/></svg>${THING[h]()}</span>` : ""}</span>`;
+}
+
 function matHtml(p) {
   const x = ui.view.players[p];
-  return `<div class="mat">${HABITATS.map((h) => {
+  const costs = `<div class="tolls"><span>Egg cost to play</span>${EGG_COST.map((n) => `<span>${eggWords(n) || "no eggs"}</span>`).join("")}</div>`;
+  return `<div class="mat">${costs}${HABITATS.map((h) => {
     const row = x.board[h], g = gives(h, row.length);
     const act = p === ui.seat && asksMe() && !ui.picked ? target(ROW_ACTION[h]) : "";
-    return `<div class="row h-${h}"><div class="ra"${act}><b>${g.what}</b><span><strong>${g.n}</strong> ${g.unit}</span>${g.more ? `<small>${g.more}</small>` : ""}</div>
+    return `<div class="row h-${h}" data-row="${h}"><div class="ra"${act}><b>${g.what}</b><span><strong>${g.n}</strong> ${g.unit}</span>${g.more ? `<small>${g.more}</small>` : ""}</div>
       ${[0, 1, 2, 3, 4].map((c) => placeHtml(p, h, c, row[c], p)).join("")}</div>`;
   }).join("")}</div>`;
 }
 
 function stripHtml(p) {
   const x = ui.view.players[p];
-  return `<section class="opp" aria-label="${esc(who(p))}"><div class="hd">${headHtml(p)}${foodHtml(x.food)}
+  return `<section class="opp" data-seat="${p}" aria-label="${esc(who(p))}"><div class="hd">${headHtml(p)}${foodHtml(x.food)}
       ${x.hand_n === null ? "" : `<span class="hn">${x.hand_n} card${x.hand_n === 1 ? "" : "s"} in hand</span>`}
       <button class="lk" data-big="${p}">${ui.big === null ? "Enlarge" : "Swap back"}</button></div>
-    <div class="minis">${HABITATS.map((h) => `<div class="mr h-${h}">${[0, 1, 2, 3, 4].map((c) => {
+    <div class="minis">${HABITATS.map((h) => `<div class="mr h-${h}" data-row="${h}">${[0, 1, 2, 3, 4].map((c) => {
       const y = x.board[h][c];
       if (!y) return `<span class="mn none"></span>`;
       const b = bird(y.bird), was = before(p, y.bird);
       const src = ask()?.source;
       const mark = src && src.owner === p && src.place === `${h}:${c}` ? " source" : was === null ? " fresh" : was && (was.eggs !== y.eggs || was.cached !== y.cached || was.tucked !== y.tucked) ? " changed" : "";
-      return `<span class="mn${mark}" data-bird="${y.bird}" tabindex="0" aria-label="${esc(b.name)}">${picture(b)}<span class="mi"><b>${b.points}</b>${y.eggs ? `<i class="e">${y.eggs}</i>` : ""}${y.cached ? `<i class="ca">${y.cached}</i>` : ""}${y.tucked ? `<i class="t">${y.tucked}</i>` : ""}</span></span>`;
+      return `<span class="mn${mark}" data-bird="${y.bird}" data-key="${p}-${h}:${c}" tabindex="0" aria-label="${esc(b.name)}">${picture(b)}<span class="mi"><b>${b.points}</b>${y.eggs ? `<i class="e">${y.eggs}</i>` : ""}${y.cached ? `<i class="ca">${y.cached}</i>` : ""}${y.tucked ? `<i class="t">${y.tucked}</i>` : ""}</span></span>`;
     }).join("")}</div>`).join("")}</div></section>`;
 }
 
@@ -242,8 +272,8 @@ function feederHtml() {
   const dice = Object.entries(ui.view.dice).flatMap(([f, n]) => Array(n).fill(f));
   const out = 5 - dice.length;
   const die = (f) => {
-    if (!FACE[f]) return `<span class="die"${target(`die:${f}`)} aria-label="${f}">${foodIcon(f)}</span>`;
-    return `<span class="die two">${FACE[f].map((t) => `<span${target(`die:${f}:${t}`)} aria-label="${t}">${foodIcon(t)}</span>`).join("")}</span>`;
+    if (!FACE[f]) return `<span class="die" data-die="${f}"${target(`die:${f}`)} aria-label="${f}">${foodIcon(f)}</span>`;
+    return `<span class="die two" data-die="${f}">${FACE[f].map((t) => `<span${target(`die:${f}:${t}`)} aria-label="${t}">${foodIcon(t)}</span>`).join("")}</span>`;
   };
   return `<section class="sec feeder"><h3>Birdfeeder</h3><div class="dice">${dice.map(die).join("")}${`<span class="die gone"></span>`.repeat(out)}</div></section>`;
 }
@@ -260,7 +290,7 @@ function goalsHtml() {
 
 function trayHtml() {
   const v = ui.view;
-  return `<section class="sec tray"><h3>Bird tray</h3>${v.tray.map((id, i) => rowCard(id, target(`tray:${i}`))).join("")}
+  return `<section class="sec tray"><h3>Bird tray</h3>${v.tray.map((id, i) => rowCard(id, target(`tray:${i}`), i)).join("")}
     <div class="deck"${target("deck")}><i></i><b>Deck</b> ${v.deck} cards</div></section>`;
 }
 
@@ -327,6 +357,8 @@ function buttonsHtml(a) {
 
 function askHtml() {
   const v = ui.view, a = ask();
+  if (ui.told) return toldHtml(ui.told);
+  const again = isTurn(a) && mine() && film.last ? `<button data-again>Show the last turn again</button>` : "";
   const undo = ui.onUndo && !ui.sent ? `<button class="undo" data-undo>Undo</button>` : "";
   if (v.over) {
     const [x, y] = v.players.map((p) => p.score.total);
@@ -340,8 +372,22 @@ function askHtml() {
   return `<div class="qbox"><div class="qs"><p class="q">${name}${esc(q)}</p>
       ${a.source ? `<p class="src p-${bird(a.source.bird).power?.color}"><b>${esc(bird(a.source.bird).name)}</b> ${esc(a.source.text)}</p>` : ""}
       ${taken ? `<p class="taken">Chose: ${esc(taken)}</p>` : pick && mine() ? `<p class="how">${HOW[a.kind] || "Choose one of the marked ones"}</p>` : ""}</div>
-    <div class="bt">${taken ? "" : buttonsHtml(a)}${undo}</div></div>`;
+    <div class="bt">${taken ? "" : buttonsHtml(a)}${again}${undo}</div></div>`;
 }
+// While others' moves are shown: this one in words, and the bird whose power it is.
+function toldHtml(v) {
+  const c = v.cause, line = tell(v);
+  return `<div class="qbox told" role="status"><div class="qs"><p class="q">${esc(line)}</p>
+      ${c?.bird ? `<p class="src p-${bird(c.bird).power?.color}"><b>${esc(bird(c.bird).name)}</b> ${esc(bird(c.bird).power?.text || "")}</p>` : ""}</div>
+    <div class="bt"><button data-skip>Skip</button></div></div>`;
+}
+const CHOSE = { gain_food: ["forest", "gain food"], lay_eggs: ["grassland", "lay eggs"], draw_cards: ["wetland", "draw cards"] };
+function tell(v) {
+  const c = v.cause, row = c?.kind === "turn" && CHOSE[c.answer];
+  const did = row ? [`${isYou(c.seat) ? "You use" : ui.onAct ? "Your opponent uses" : `P${c.seat + 1} uses`} the ${row[0]} to ${row[1]}`] : [];
+  return [...did, ...(v.events || [])].join(". ");
+}
+const soundHtml = () => `<button class="lk snd" data-sound aria-pressed="${soundOn()}">Sound ${soundOn() ? "on" : "off"}</button>`;
 const HOW = {
   turn: "Choose a card in your hand to play it, or a habitat to use it", play_another: "Choose a card in your hand",
   draw: "Choose a card in the tray, or the deck", tuck: "Choose the card", card_for_die: "Choose the card", discard_card: "Choose the card",
@@ -402,11 +448,11 @@ function tableHtml() {
   // after looking around on another tab: the way back to the answer
   const there = mine() && asksMe() ? tabFor(ask()) : null;
   const tabs = `<nav class="tabs">${TABS.map(([id, label]) => `<button data-tab="${id}" aria-current="${ui.tab === id}"${id === there && id !== ui.tab ? ` class="there" aria-description="Your answer is here"` : ""}>${ui.mode === "play" && ui.onAct ? label : { mat: esc(who(me)), opp: esc(who(1 - me)) }[id] || label}${id === "hand" && v.players[me].hand ? ` ${v.players[me].hand.length}` : ""}</button>`).join("")}</nav>`;
-  const mat = `<section class="own"><div class="hd">${headHtml(p)}${p === me ? "" : foodHtml(v.players[p].food)}</div>${matHtml(p)}</section>`;
-  const side = `<aside class="side">${goalsHtml()}${feederHtml()}${trayHtml()}${bonusHtml(me)}${newsHtml()}</aside>`;
-  const hand = `<section class="hand"><div class="hand-l"><h3>${isYou(me) ? "Your food" : "Food"}</h3>${foodHtml(v.players[me].food, asksMe())}</div>${handHtml(me)}</section>`;
+  const mat = `<section class="own" data-seat="${p}"><div class="hd">${headHtml(p)}${p === me ? "" : foodHtml(v.players[p].food)}</div>${matHtml(p)}</section>`;
+  const side = `<aside class="side">${soundHtml()}${goalsHtml()}${feederHtml()}${trayHtml()}${bonusHtml(me)}${newsHtml()}</aside>`;
+  const hand = `<section class="hand" data-seat="${me}"><div class="hand-l"><h3>${isYou(me) ? "Your food" : "Food"}</h3>${foodHtml(v.players[me].food, asksMe())}</div>${handHtml(me)}</section>`;
   if (wide) return `<div class="wide"><div class="left">${stripHtml(small)}${mat}${askHtml()}${hand}</div>${side}</div>`;
-  const score = `<div class="slim">${[me, 1 - me].map((q) => `<span class="${v.active === q ? "yes" : ""}">${esc(who(q))} <b>${v.players[q].score.total}</b></span>`).join("")}<small>${v.over ? "" : `Round ${v.round}, ${v.players[me].turns_left} turns left`}</small></div>`;
+  const score = `<div class="slim">${[me, 1 - me].map((q) => `<span class="${v.active === q ? "yes" : ""}">${esc(who(q))} <b>${v.players[q].score.total}</b></span>`).join("")}<small>${v.over ? "" : `Round ${v.round}, ${v.players[me].turns_left} turns left`}</small>${soundHtml()}</div>`;
   const body = { mat, opp: mat, table: side, hand }[ui.tab];
   return `<div class="narrow">${score}<div class="body">${body}</div>${askHtml()}${tabs}</div>`;
 }
@@ -444,21 +490,32 @@ function wire(root) {
   root.addEventListener("click", (e) => onClick(e, root));
   root.addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && e.target.getAttribute?.("role") === "button") { e.preventDefault(); e.target.click(); }
-    if (e.key === "Escape") { hideTip(); if (ui.picked) { ui.picked = null; draw(); } }
+    if (e.key === "Escape") { hideTip(); if (ui.told) { endFilm(); return; } if (ui.picked) { ui.picked = null; draw(); } }
   });
   if (matchMedia("(hover: hover)").matches) {
-    root.addEventListener("mouseover", (e) => { const b = e.target.closest("[data-bird]"); if (b && (!b.matches(".bcard") || cut(b))) showTip(b); else hideTip(); });
+    // only where the mouse goes, not what the table puts under one that is still
+    let at = "";
+    const spot = (e) => `${e.clientX},${e.clientY}`;
+    for (const k of ["mousemove", "click"]) root.addEventListener(k, (e) => { at = spot(e); });
+    root.addEventListener("mouseover", (e) => { if (spot(e) === at) return; const n = e.target.closest("[data-nest]"); if (n) { showNest(n); return; } const b = e.target.closest("[data-bird]"); if (b && (!b.matches(".bcard") || cut(b))) showTip(b); else hideTip(); });
     root.addEventListener("mouseleave", hideTip);
   }
   root.addEventListener("focusin", (e) => { if (e.target.matches("[data-bird]:not(.bcard):focus-visible")) showTip(e.target); });
   root.addEventListener("focusout", hideTip);
 }
 function onClick(e, root) {
-  const el = e.target.closest("[data-act],[data-pick],[data-play],[data-unpick],[data-undo],[data-big],[data-tab],[data-keep],[data-food],[data-bonus],[data-ready],[data-bird]");
-  if (!el || !root.contains(el)) { hideTip(); return; }
+  // without a mouse, a tap on a nest says what it is
+  const nest = matchMedia("(hover: none)").matches && e.target.closest("[data-nest]");
+  if (nest) { showNest(nest); return; }
+  hideTip();
+  const el = e.target.closest("[data-act],[data-pick],[data-play],[data-unpick],[data-undo],[data-big],[data-tab],[data-keep],[data-food],[data-bonus],[data-ready],[data-skip],[data-again],[data-sound],[data-bird]");
+  if (!el || !root.contains(el)) return;
   const d = el.dataset;
   if (d.tab) { ui.tab = d.tab; draw(); return; }
   if (d.big !== undefined) { ui.big = ui.big === null ? Number(d.big) : null; draw(); return; }
+  if (d.sound !== undefined) { setSound(!soundOn()); draw(); return; }
+  if (d.skip !== undefined) { endFilm(); return; }
+  if (d.again !== undefined) { if (mine() && film.last) showAgain(); return; }
   if (d.undo !== undefined) { const f = ui.onUndo; if (f && !ui.sent) { ui.sent = true; draw(); f(); } return; }
   if (mine()) {
     if (d.act) { send([d.act]); return; }
@@ -484,11 +541,23 @@ function showTip(el) {
   const b = bird(el.dataset.bird);
   tip = document.createElement("div");
   tip.className = "ws-tip game-wingspan";
-  tip.innerHTML = cardHtml(el.dataset.bird, { note: `Lives in: ${homesWords(b)}. ${b.nest === "none" ? "No nest" : `${b.nest[0].toUpperCase()}${b.nest.slice(1)} nest${b.nest === "star" ? ", counts as any" : ""}`}, up to ${b.eggs} egg${b.eggs === 1 ? "" : "s"}.` });
+  tip.innerHTML = cardHtml(el.dataset.bird, { note: `Lives in: ${homesWords(b)}. ${nestWords(b.nest)}${b.nest === "star" ? ", counts as any" : ""}, up to ${b.eggs} egg${b.eggs === 1 ? "" : "s"}.` });
+  putTip(el);
+}
+function showNest(el) {
+  hideTip();
+  const n = el.dataset.nest;
+  tip = document.createElement("div");
+  tip.className = "ws-tip nest-tip game-wingspan";
+  tip.innerHTML = `<b>${nestWords(n)}</b>${n === "star" ? " Counts as every nest type" : ""}`;
+  putTip(el, true);
+}
+// Beside `el`, or (`above`) above it.
+function putTip(el, above = false) {
   document.body.appendChild(tip);
   const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect(), gap = 8;
-  let x = r.right + gap;
-  if (x + t.width > innerWidth - gap) x = r.left - t.width - gap;
+  let x = above ? innerWidth : r.right + gap;
+  if (x + t.width > innerWidth - gap) x = above ? r.left + r.width / 2 - t.width / 2 : r.left - t.width - gap;
   if (x < gap) x = Math.min(Math.max(gap, r.left + r.width / 2 - t.width / 2), innerWidth - t.width - gap);
   const over = x < r.right && x + t.width > r.left;
   let y = over ? (r.top - t.height - gap > gap ? r.top - t.height - gap : r.bottom + gap) : r.top + r.height / 2 - t.height / 2;
@@ -498,7 +567,7 @@ function showTip(el) {
 }
 
 // ------------------------------------------------------------------ entry points
-function show(container, view, ctx) {
+function show(container, view, ctx, quiet = false) {
   const same = ui.ctx === ctx && ui.container === container;
   ui.prev = same && ui.view && ui.view.step < view.step ? ui.view : null;
   if (!same) { ui.big = null; ui.tab = "mat"; ui.picked = null; ui.setup = null; ui.asked = ""; }
@@ -516,10 +585,92 @@ function show(container, view, ctx) {
   ui.setup ??= { birds: new Set(), foods: new Set(), bonus: null };
   // every answer's number, for those sent before they are asked
   ui.indexOf = ctx.answers;
+  // a step on: show how the table got from the last one to this
+  const from = ui.prev && quiet !== true && (ui.mode === "play" || view.step === ui.prev.step + 1) ? ui.prev : null;
+  const root = container.querySelector(":scope > .ws");
+  const was = from && root ? places(root) : null;
+  if (root) clear(root);
   draw();
+  const took = was ? motion(from, view, was, { root, art: ART, seat: ui.mode === "play" && !ui.onAct ? null : ui.seat, call: (id) => shapeOf(bird(id).name), show: (p) => !!ui.told && !isYou(p) }) : 0;
+  ui.moving = performance.now() + took;
+  return took;
+}
+const ART = {
+  food: (f) => foodIcon(f), card: (id) => cardHtml(id), pic: (id) => picture(bird(id)), back: `<i></i>`,
+  egg: `<svg viewBox="0 0 16 18"><path d="${EGG}"/></svg>`,
+};
+
+// ------------------------------------------------------------------ the film
+// The server answers a move with everything up to the player's next question, so a
+// bot's whole turn arrives at once. renderPlay gets the views in between (`steps`)
+// and shows them one at a time, each with its words, before the table is the
+// player's again. The player's own moves don't hold anything up.
+const film = {
+  frames: [],         // still to come
+  goal: null,         // what renderPlay was last given: the table when it is over
+  timer: 0, over: null, ended: null,
+  last: null,         // {base, frames}: the last one, to show again
+};
+const LONGEST = 24;   // frames: after a long absence only the latest
+
+// Resolves once everything that happened has been shown.
+export function whenIdle() {
+  if (film.goal) return film.over;
+  const left = (ui.moving || 0) - performance.now();
+  return left > 0 ? new Promise((r) => { setTimeout(r, left); }) : Promise.resolve();
+}
+const says = (v) => !v.setup && !!tell(v);
+const roundOver = (a, v) => v.over || (!v.setup && v.goals.some((g, i) => g.over && !a.goals[i].over));
+
+function startFilm(base, frames, goal) {
+  if (!film.goal) film.over = new Promise((r) => { film.ended = r; });
+  film.goal = goal;
+  // again from the first move that wasn't the player's own
+  const k = Math.max(0, frames.findIndex((v) => v.cause && !isSeat(goal.opts, v.cause.seat)));
+  film.last = { base: k ? frames[k - 1] : base, frames: frames.slice(k) };
+  film.frames = [...frames];
+  nextFrame();
+}
+function nextFrame() {
+  clearTimeout(film.timer);
+  if (!film.goal) return;
+  // the page may show something else by now
+  if (!ui.container.querySelector(":scope > .ws")) { stopFilm(); return; }
+  const v = film.frames.shift();
+  if (!v) { endFilm(); return; }
+  const { opts, ctx } = film.goal, own = v.cause && isSeat(opts, v.cause.seat), before = ui.view;
+  Object.assign(ui, { told: v, locked: true, onUndo: null, history: film.replaying ? ui.history : [...ui.history, ...(v.events || [])] });
+  if (v.cause) ui.tab = !own ? "opp" : v.players[ui.seat].score.birds !== before.players[ui.seat].score.birds ? "mat" : ui.tab;
+  const took = show(ui.container, { ...v, ask: null }, ctx), words = tell(v).length;
+  const read = roundOver(before, v) ? 3200 : own ? 0 : Math.min(3400, 800 + 14 * words);
+  film.timer = setTimeout(nextFrame, Math.max(read, took + (own ? 0 : 300)));
+}
+const isSeat = (opts, p) => opts.seat != null && opts.seat === p;
+function stopFilm() {
+  clearTimeout(film.timer);
+  const done = film.ended;
+  Object.assign(film, { frames: [], goal: null, ended: null, replaying: false });
+  ui.told = null;
+  done?.();
+}
+// The table as it is now; the player may answer.
+function endFilm() {
+  const g = film.goal;
+  stopFilm();
+  if (!g) return;
+  settle(g.view, g.ctx, g.opts);
+  if (g.opts.onAct && !g.opts.locked && isTurn(g.view.ask)) sound("turn");
+}
+function showAgain() {
+  const { base, frames } = film.last, goal = { view: ui.view, ctx: ui.ctx, opts: ui.opts };
+  film.replaying = true;
+  ui.told = base;
+  show(ui.container, { ...base, ask: null }, ui.ctx, true);
+  startFilm(base, frames, goal);
 }
 
 export function render(container, view, ctx, { seat = null } = {}) {
+  stopFilm();
   if (ui.ctx !== ctx || ui.mode !== "replay") ui.seat = 0;
   if (seat != null) ui.seat = seat;
   Object.assign(ui, { mode: "replay", onAct: null, onUndo: null, locked: true, history: [] });
@@ -528,9 +679,37 @@ export function render(container, view, ctx, { seat = null } = {}) {
   show(container, own ? { ...view, ask: own } : view, ctx);
 }
 
-export function renderPlay(container, view, ctx, { seat = null, onAct = null, onUndo = null, locked = false, history = [] } = {}) {
+export function renderPlay(container, view, ctx, opts = {}) {
+  const { seat = null, steps = [] } = opts;
+  const here = ui.mode === "play" && ui.ctx === ctx && ui.container === container && ui.opts
+    && (ui.opts.seat ?? null) === seat && !!container.querySelector(":scope > .ws");
+  if (!here) { stopFilm(); film.last = null; }
+  const goal = { view, ctx, opts };
+  if (film.goal) {
+    const seen = film.goal.view.step;
+    if (view.step === seen) { film.goal = goal; return; }
+    if (view.step > seen) {
+      const more = [...steps.filter((v) => v.step > seen), view].filter(says);
+      film.goal = goal;
+      film.frames.push(...more);
+      film.last.frames.push(...more);
+      return;
+    }
+    stopFilm();       // a move was taken back
+  }
+  // where the player left off: on the table, or (the device was passed on) the first of the steps
+  const base = here ? ui.view : steps[0];
+  const news = base ? [...steps, view].filter((v) => v.step > base.step && says(v)).slice(-LONGEST) : [];
+  if (!news.some((v) => (v.cause && !isSeat(opts, v.cause.seat)) || roundOver(base, v))) { settle(view, ctx, opts, container); return; }
+  if (!here) settle({ ...base, ask: null }, ctx, { ...opts, locked: true, history: [] }, container);
+  else ui.opts = opts;
+  startFilm(base, news, goal);
+}
+
+function settle(view, ctx, opts, container = ui.container) {
+  const { seat = null, onAct = null, onUndo = null, locked = false, history = [] } = opts;
   const place = seat ?? (ui.ctx === ctx && ui.mode === "play" ? ui.seat : 0);
   if (place !== ui.seat) ui.setup = null;
-  Object.assign(ui, { mode: "play", seat: place, onAct: seat == null ? null : onAct, onUndo, locked: seat == null || locked, history });
+  Object.assign(ui, { mode: "play", opts, seat: place, onAct: seat == null ? null : onAct, onUndo, locked: seat == null || locked, history });
   show(container, view, ctx);
 }
