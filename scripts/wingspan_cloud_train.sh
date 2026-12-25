@@ -17,7 +17,8 @@ save() {
   base=$(git log -1 --format=%H --invert-grep --grep='^Wingspan checkpoint: round' HEAD)
   idx=$(mktemp -u) && export GIT_INDEX_FILE=$idx
   git read-tree "$base"
-  for f in latest.pt latest.npz metrics.jsonl; do
+  # and the networks scored so far (m*.npz) with their match results
+  for f in latest.pt latest.npz metrics.jsonl $(cd $RUN && ls m[0-9]*.npz match_*.json curve_*.json scripted_*.json 2>/dev/null); do
     git update-index --add --cacheinfo "100644,$(git hash-object -w $RUN/$f),$OUT/$f"
   done
   tree=$(git write-tree); unset GIT_INDEX_FILE; rm -f "$idx"
