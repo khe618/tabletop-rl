@@ -357,3 +357,35 @@ def test_views_for_a_spectator_match_no_seat():
     env, _, step = next(play(3))
     v = PLUGIN._view(PLUGIN.play_snapshot(env), ALL, None, step, {})
     assert v["players"][0]["dealt"] and v["asks"]
+
+
+def test_a_game_with_undos_and_answers_in_advance_goes_on_after_a_restart(tmp_path):
+    """``dump`` and ``restore`` (play.py) at every move, the setup of two people included."""
+    from tabletop_rl.ui.play import PlayManager
+    from tabletop_rl.ui.plugins import Registry, discover
+
+    play_ = PlayManager(Registry(discover()), tmp_path / "logs", MODELS)
+    again = lambda s: play_.restore(json.loads(json.dumps(play_.dump(s))))  # noqa: E731
+    s = play_.new("wingspan", [ME, {"kind": "human", "name": "You"}], seed=3)
+    for seat in (0, 1):
+        v = PLUGIN.play_view(s.env, seat, None, 0)["players"][seat]
+        acts = [at(f"bird:{v['dealt'][0]}"), at("done"), at("food:fish"), at(f"bonus:{v['dealt_bonus'][0]}")]
+        play_.act(s, seat, acts[0], acts[1:], step=0)
+        s = again(s)                # what seat 0 sent in advance is still to be given
+    assert not play_.view(s, 0)["view"]["setup"]
+    rng, undone = random.Random(1), 0
+    while not s.env.done:
+        (seat,) = s.env.to_act()
+        act = rng.choice([o[0] for o in play_.view(s, seat)["view"]["ask"]["options"]])
+        before = json.dumps([play_.view(s, p)["view"] for p in (0, 1)])
+        play_.act(s, seat, act, step=s.step)
+        if s.undos and rng.random() < 0.5:
+            play_.undo(s, seat, step=s.step)
+            undone += 1
+            assert json.dumps([play_.view(s, p)["view"] for p in (0, 1)]) == before
+        if not s.env.done and rng.random() < 0.3:
+            views = [play_.view(s, p) for p in (0, 1)]
+            s = again(s)
+            now = [play_.view(s, p) for p in (0, 1)]
+            assert [(v["view"], v["history"]) for v in now] == [(v["view"], v["history"]) for v in views]
+    assert undone > 10

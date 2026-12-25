@@ -82,6 +82,77 @@ export function toast(msg, kind = "error") {
   setTimeout(() => t.remove(), 4500);
 }
 
+// ------------------------------------------------------------------ a server that doesn't answer
+export const BRIEF = 2500;          // ms: a shorter gap only says "Reconnecting…"
+const SLOW = 6000;                  // ms until a request that hangs is explained
+const GIVE_UP = 90000;              // ms until one is asked again
+const LONG = 120000;                // ms: by now it isn't just a restart
+
+// Whether a request failed because nobody answered (it may have arrived all the same).
+export const unreachable = (e) => e.status === undefined || e.status >= 502;
+
+// What people read meanwhile. since: when the trouble began; kept: how long an
+// unfinished game is kept ("a week").
+export function waitingHtml(since, kept, slow = false) {
+  const say = (title, text) => `<div class="notice conn" role="status"><span class="conn-dot" aria-hidden="true"></span><span><b>${title}</b> ${text}</span></div>`;
+  if (!navigator.onLine) return say("You're offline.", "Your game is saved. It carries on here when you're back online.");
+  const ms = Date.now() - since;
+  if (slow) return say("Waiting for the server…", "It may be waking up after a quiet spell, which can take about a minute.");
+  if (ms < BRIEF) return `<div class="pill" role="status">Reconnecting…</div>`;
+  if (ms < LONG) return say("The server isn't answering.", "It is probably restarting, which takes about a minute. Your game is saved and carries on here by itself.");
+  return say("Still no answer from the server.", `This page keeps trying. You can also come back later: your game is kept for ${kept}.`);
+}
+
+// fetch() for the play pages: the JSON reply, or an Error with the HTTP status
+// (none if nobody answered).
+export async function fetchJson(path, headers, body) {
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), GIVE_UP);
+  try {
+    const res = await fetch(path, body === undefined ? { headers, signal: stop.signal } : {
+      method: "POST", headers, body: JSON.stringify(body), signal: stop.signal,
+    });
+    let data = null;
+    try { data = await res.json(); } catch { /* empty body, or a proxy's own page */ }
+    if (!res.ok) throw Object.assign(new Error((data && data.detail) || res.statusText || `HTTP ${res.status}`), { status: res.status });
+    if (data === null) throw new Error("no answer from the server");
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Runs ask() until the server answers, whatever the answer. alive(): still
+// wanted? tell(since | null, slow): the wait began, goes on, or is over.
+// Asking twice must do no harm: a move carries the step it is for.
+export async function untilAnswered(ask, { alive, tell }) {
+  let since = null;
+  for (let wait = 1000; ; wait = Math.min(wait * 1.5, 5000)) {
+    const slow = since === null && setTimeout(() => { if (alive()) tell(Date.now(), true); }, SLOW);
+    let failed = null, reply;
+    try { reply = await ask(since !== null); } catch (e) { failed = e; }
+    clearTimeout(slow);
+    if (!alive() || !failed || !unreachable(failed)) {
+      if (alive()) tell(null);
+      if (failed) throw failed;
+      return reply;
+    }
+    since ??= Date.now();
+    tell(since);
+    await new Promise((done) => {
+      const t = setTimeout(go, wait);
+      function go() { clearTimeout(t); removeEventListener("online", go); done(); }
+      addEventListener("online", go);
+    });
+    if (!alive()) throw failed;
+    tell(since);
+  }
+}
+
+// After an answer to a move that had to be sent again, or was refused.
+export const LOST_MOVE = "Your last move didn't reach the server before it restarted. Please play it again.";
+
 // Shown wherever someone types a name.
 export const SAVED_NOTE = "Finished games are public and show the names you enter.";
 

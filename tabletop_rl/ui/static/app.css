@@ -411,6 +411,10 @@ body.mode-setup :is(#btn-mode-play, #toggle-drawer, .step-title, .log-meta, .rul
   background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 7px 10px;
   box-shadow: 0 8px 24px rgba(16, 35, 29, .28);
 }
+.notice.conn { flex-wrap: nowrap; justify-content: flex-start; max-width: 460px; padding: 10px 14px; }
+.conn-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: conn 1.2s ease-in-out infinite alternate; }
+@keyframes conn { to { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .conn-dot { animation: none; } }
 .notice .btn { padding: 5px 12px; }
 .notice input { flex: 0 1 150px; padding: 5px 8px; }
 
