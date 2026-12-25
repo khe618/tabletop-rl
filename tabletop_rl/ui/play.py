@@ -134,7 +134,8 @@ class AgentCatalog:
 
     def _load(self, path: Path, rel: str) -> tuple[Any, dict]:
         """The player in a file and the file's facts. A game whose bot isn't a policy
-        network names its own ``AGENT_FACTORY``: ``factory(arrays, name)``."""
+        network names its own ``AGENT_FACTORY``: ``factory(arrays, name)``. Such a player
+        may have ``ahead(samples, seconds)``: itself, thinking ahead, with ``stats()``."""
         with np.load(io.BytesIO(_read_shared(path)), allow_pickle=False) as z:
             meta = json.loads(str(z["meta"])) if "meta" in z.files else {}
             own = _game_attr(meta.get("game"), "AGENT_FACTORY")
@@ -301,6 +302,10 @@ class PlayManager:
         if hit is None or hit[0] is not agent:
             look = None
             try:
+                if hasattr(agent, "ahead"):           # the game's own kind of player
+                    deep = agent.ahead(self.samples, self.seconds)
+                    self._thinking[rel] = (agent, deep, deep)
+                    return deep
                 make = _game_attr(game, "LOOKAHEAD_FACTORY")
                 look = make(agent.params, self.samples, self.seconds) if make else None
             except ImportError as e:

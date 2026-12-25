@@ -251,7 +251,8 @@ fn moves_end_where_steps_do() {
             assert_eq!((s.score, s.turn, s.now, s.n_tiles), (t.score, t.turn, t.now, t.n_tiles));
             if !m.after.is_over() {
                 let e = encode(&m.after, m.after.turn);
-                assert!(e.tokens.iter().flatten().chain(&e.global).all(|v| v.is_finite() && v.abs() < 20.0));
+                assert_eq!(e.places.len(), m.after.edge.len());
+                assert!(e.tokens.iter().flatten().chain(e.places.iter().flatten()).chain(&e.global).all(|v| v.is_finite() && v.abs() < 20.0));
             }
         }
     }
@@ -264,7 +265,7 @@ fn what_a_seat_sees_says_nothing_of_the_draw_order() {
     let mut t = s.clone();
     t.reshuffle(&mut Rng(9));
     let (a, b) = (encode(&s, 1), encode(&t, 1));
-    assert!(a.global == b.global && a.tokens == b.tokens);
+    assert!(a.global == b.global && a.tokens == b.tokens && a.places == b.places);
     assert_eq!(crate::view::view(&s, true), crate::view::view(&t, true));
 }
 

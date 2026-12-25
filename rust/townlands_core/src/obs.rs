@@ -1,12 +1,15 @@
 //! What the network sees: a position just after seat `p` moved, before the next draw,
-//! from `p`'s side. `G` numbers about the whole game, and one token of `F` numbers for
-//! every feature that is occupied or can still grow. Three players.
+//! from `p`'s side. `G` numbers about the whole game, one token of `F` numbers for every
+//! feature that is occupied or can still grow, and one of `H` for every empty place beside
+//! a tile: which features meet there, whose they are and what filling it would finish.
+//! Three players.
 
 use crate::state::{State, FOLK};
 use crate::tiles::{tables, COUNTS, LANE, MAX_SEGS, MEADOW, MILL, N_KINDS, N_TILES, OPEN, TOWN};
 
 pub const N: usize = 3;
 pub const F: usize = 36;
+pub const H: usize = 48;
 pub const G: usize = 2 + N + 2 + N * (FOLK as usize + 1) + 3 * N + 2 * N + N_KINDS + 2;
 
 /// One feature while it is being described.
@@ -29,6 +32,7 @@ struct Row {
 pub struct Encoded {
     pub global: [f32; G],
     pub tokens: Vec<[f32; F]>,
+    pub places: Vec<[f32; H]>,
     /// Points each seat (from `p` on) can expect: scored, plus what its features are worth.
     pub expect: [f32; N],
 }
@@ -89,6 +93,8 @@ pub fn encode(s: &State, p: usize) -> Encoded {
 
     // the empty places: who meets there, and what could fill them
     let mut here: Vec<(u16, u8, u8)> = Vec::with_capacity(12);     // row, copies that shut it, kind
+    let mut meet: Vec<(u16, u8)> = Vec::with_capacity(128);         // row, copies that shut it: place by place
+    let mut spans: Vec<(usize, u8, u8)> = Vec::with_capacity(s.edge.len());     // end in `meet`, copies that fit, open sides
     for &(x, y) in &s.edge {
         let pat = s.pattern(x, y);
         let fit = copies(t.fit[pat as usize], &s.left);
@@ -116,6 +122,7 @@ pub fn encode(s: &State, p: usize) -> Encoded {
             if here[..a].iter().any(|q| q.0 == r) {
                 continue;
             }
+            meet.push((r, shut));
             let w = &mut rows[r as usize];
             w.holes += 1;
             w.min_fit = w.min_fit.min(fit);
@@ -142,6 +149,7 @@ pub fn encode(s: &State, p: usize) -> Encoded {
                 }
             }
         }
+        spans.push((meet.len(), fit, (0..4).filter(|q| pat >> (2 * q) & 3 == OPEN).count() as u8));
     }
     // mills: every missing neighbour is a hole
     for w in rows.iter_mut() {
@@ -160,7 +168,8 @@ pub fn encode(s: &State, p: usize) -> Encoded {
         }
     }
 
-    let mut e = Encoded { global: [0.0; G], tokens: Vec::with_capacity(rows.len()), expect: [0.0; N] };
+    let mut e = Encoded { global: [0.0; G], tokens: Vec::with_capacity(rows.len()),
+                          places: Vec::with_capacity(s.edge.len()), expect: [0.0; N] };
     let mut sure = [0.0f32; N];
     for (i, w) in rows.iter().enumerate() {
         let f = s.feat(w.root);
@@ -227,6 +236,55 @@ pub fn encode(s: &State, p: usize) -> Encoded {
         o[34] = sure_of / 10.0;
         o[35] = (left < 2 * N) as u8 as f32;
         e.tokens.push(o);
+    }
+
+    let mills: Vec<(u8, u8, usize, u8)> = rows.iter().filter(|w| s.feat(w.root).kind == MILL)
+        .map(|w| {
+            let (t, f) = (s.tiles[w.root / MAX_SEGS], s.feat(w.root));
+            (t.x, t.y, (0..N).find(|&d| f.folk[(p + d) % N] > 0).unwrap_or(0), w.holes)
+        }).collect();
+    let mut from = 0;
+    for (&(end, fit, open), &(x, y)) in spans.iter().zip(&s.edge) {
+        let mut o = [0.0f32; H];
+        o[0] = fit as f32 / 10.0;
+        o[1] = (fit == 0) as u8 as f32;
+        o[2] = chance(fit, left, own);
+        o[3] = open as f32 / 3.0;
+        o[4] = left as f32 / N_TILES as f32;
+        for &(r, shut) in &meet[from..end] {
+            let (w, v) = (&rows[r as usize], worth[r as usize] as f32 / 10.0);
+            let f = s.feat(w.root);
+            let kind = match f.kind { TOWN => 0, LANE => 1, _ => 2 };
+            if f.empty() {
+                o[5 + kind] += v;
+                o[8 + kind] += 0.5;
+                continue;
+            }
+            for d in 0..N {
+                let q = (p + d) % N;
+                let at = 11 + 3 * d + kind;
+                o[at] += f.folk[q] as f32 / 2.0;
+                if f.leads(q) {
+                    o[at + 9] += v;
+                    if kind < 2 && w.holes == 1 {
+                        // filling this place could finish it
+                        o[29 + 4 * d] += v;
+                        o[30 + 4 * d] += shut as f32 / 10.0;
+                        o[31 + 4 * d] += chance(shut, left, own);
+                        o[32 + 4 * d] += f.folk[q] as f32 / 2.0;
+                    }
+                }
+            }
+        }
+        from = end;
+        for &(a, b, d, holes) in &mills {
+            if a.abs_diff(x) <= 1 && b.abs_diff(y) <= 1 {
+                o[41 + d] += 0.5;
+                o[44 + d] += (holes <= 2) as u8 as f32;
+            }
+        }
+        o[47] = (left < 2 * N) as u8 as f32;
+        e.places.push(o);
     }
 
     let g = &mut e.global;

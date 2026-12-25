@@ -42,15 +42,16 @@ fn follow(net: &Net, start: &State, p: usize, seed: u64, rounds: usize, c: &mut 
 }
 
 /// Better values for the moves in `values` (the network's): those followed get their
-/// average result. Stops early, evenly, when `limit` has passed.
+/// average result. Stops early, evenly, when `limit` has passed. Returns the moves followed
+/// (none if there was nothing to compare or no time).
 pub fn deepen(net: &Net, s: &State, ms: &[Move], values: &mut [(f32, f32)], d: Depth, rng: &mut Rng, c: &mut Cache,
-              limit: Option<Duration>) -> usize {
+              limit: Option<Duration>) -> Vec<usize> {
     let t0 = Instant::now();
     let mut order: Vec<usize> = (0..ms.len()).collect();
     order.sort_by(|&a, &b| total(values[b]).total_cmp(&total(values[a])));
     order.truncate(d.top);
     if order.len() < 2 || ms[order[0]].after.is_over() {
-        return 0;
+        return Vec::new();
     }
     let mut sum = vec![(0.0f32, 0.0f32); order.len()];
     let mut n = 0;
@@ -63,7 +64,7 @@ pub fn deepen(net: &Net, s: &State, ms: &[Move], values: &mut [(f32, f32)], d: D
         n += 1;
     }
     if n == 0 {
-        return 0;
+        return Vec::new();
     }
     // moves not followed drop by as much as the last one that was, and stay below it
     let last = *order.last().unwrap();
@@ -76,5 +77,5 @@ pub fn deepen(net: &Net, s: &State, ms: &[Move], values: &mut [(f32, f32)], d: D
             None => v.0 += floor - old - 1e-4,
         }
     }
-    n
+    order
 }

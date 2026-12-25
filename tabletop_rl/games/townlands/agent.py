@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -47,12 +48,26 @@ class Agent:
 
     def __init__(self, net: tc.Net, name: str = "townlands", sims: int = 0, seconds: float = 1.5):
         self.net, self.name, self.sims, self.seconds = net, name, int(sims), float(seconds)
+        self.moves, self.total, self.longest = 0, 0.0, 0.0
+
+    def ahead(self, samples: int, seconds: float) -> "Agent":
+        """This player, thinking ahead in live games (``play.py``)."""
+        return Agent(self.net, self.name, samples, seconds)
+
+    def stats(self) -> dict:
+        """How long its moves took, for ``/api/thinking``."""
+        return {"samples": self.sims, "limit_ms": round(1000 * self.seconds), "moves": self.moves,
+                "mean_ms": round(1000 * self.total / self.moves) if self.moves else None,
+                "longest_ms": round(1000 * self.longest)}
 
     def act_annotated(self, env, p: int, rng: Any) -> tuple[int, dict]:
         """``(action, {"probs": {action: share}, "value": expected placing, +1 to -1})``"""
         if p not in env.to_act():
             raise RuntimeError(f"player {p} must act but has no legal action")
+        start = time.perf_counter()
         found = self.net.think(env.game, sims=self.sims, seconds=self.seconds, seed=rng.getrandbits(63))
+        took = time.perf_counter() - start
+        self.moves, self.total, self.longest = self.moves + 1, self.total + took, max(self.longest, took)
         best = max(found, key=lambda x: x[1])
         w = np.exp((np.array([x[1] for x in found]) - best[1]) / TEMPERATURE)
         return best[0], {"probs": {a: float(q) for (a, _, _), q in zip(found, w / w.sum())}, "value": float(best[2])}

@@ -23,7 +23,7 @@ GAME = "townlands"
 
 def layers(seed: int = 0) -> list[tuple[np.ndarray, np.ndarray]]:
     """An untrained network."""
-    rng, dims = np.random.default_rng(seed), [(tc.TOKEN_DIM, 8), (8, 8), (tc.GLOBAL_DIM + 8, 12), (12, 8), (8, 2)]
+    rng, dims = np.random.default_rng(seed), [(tc.TOKEN_DIM, 8), (8, 8), (tc.PLACE_DIM, 6), (6, 6), (tc.GLOBAL_DIM + 14, 12), (12, 8), (8, 2)]
     return [(rng.normal(0, .3, d).astype(np.float32), np.zeros(d[1], np.float32)) for d in dims]
 
 
@@ -91,27 +91,29 @@ def test_the_view_does_not_tell_the_draw_order():
 def test_the_network_plays_as_torch_trains_it():
     torch = pytest.importorskip("torch")
     from tabletop_rl.games.townlands.train import Config, Games, Values, batch
-    net = Values(Config(token=8, head=(12, 8)))
+    net = Values(Config(token=8, place=6, head=(12, 8)))
     torch.nn.init.normal_(net.head[2].weight)
     env, rng, player = make_env(GAME), random.Random(0), tc.Net(net.layers())
     env.reset(2)
     while not env.done:
         for p in range(3):
-            g, t = env.game.features(p)
-            row = Games((g[None], t, np.array([len(t)]), np.zeros((1, 2), np.float32), []))
-            row.tokens = t                      # kept in half precision for training: compare in full
-            glob, tokens, of, _ = batch([row], [np.array([0])])
-            assert net(glob, tokens, of)[0].tolist() == pytest.approx(player.value(env.game, p), abs=1e-4)
+            g, t, h = env.game.features(p)
+            row = Games((g[None], t, [len(t)], h, [len(h)], np.zeros((1, 2), np.float32)))
+            row.rows[0].items, row.rows[1].items = t, h     # half precision is for training: compare in full
+            inputs, _ = batch([row], [np.array([0])])
+            assert net(*inputs)[0].tolist() == pytest.approx(player.value(env.game, p), abs=1e-4)
         env.step({env.to_act()[0]: rng.choice(env.game.legal())})
 
 
-def test_training_runs_and_resumes(tmp_path):
+@pytest.mark.parametrize("ahead", [0.0, 0.2])
+def test_training_runs_and_resumes(tmp_path, ahead):
     pytest.importorskip("torch")
     from tabletop_rl.games.townlands.train import Config, Run
-    c = Config(token=8, head=(12, 8), start_games=4, games=2, batch=64, test_every=1000, threads=2)
+    c = Config(token=8, place=6, head=(12, 8), start_games=4, games=2, batch=64, test_every=1000, threads=2, ahead=ahead, sims=2, top=3)
     run = Run(tmp_path, c, resume=False)
     assert run.round()["games"] == 4
-    assert run.round()["games"] == 6
+    m = run.round()
+    assert m["games"] == 6 and ("loss_compared" in m) == (ahead > 0)
     again = Run(tmp_path, c, resume=True)
     assert again.round()["round"] == 3
     r = ag.strength(ag.load(tmp_path / "latest.npz"), "random", 6)
@@ -130,6 +132,15 @@ def test_the_agent_chooses_legal_moves(sims):
         assert env.legal_mask(p)[a] and set(note["probs"]) == set(np.flatnonzero(env.legal_mask(p)))
         assert sum(note["probs"].values()) == pytest.approx(1) and max(note["probs"], key=note["probs"].get) == a
         env.step({p: a})
+
+
+def test_bots_on_the_site_think_ahead():
+    env = make_env(GAME)
+    env.reset(4)
+    deep = ag.Agent(tc.Net(layers())).ahead(3, 1.0)
+    a, _ = deep.act_annotated(env, env.to_act()[0], random.Random(0))
+    assert env.legal_mask(env.to_act()[0])[a]
+    assert deep.stats()["moves"] == 1 and deep.stats()["samples"] == 3
 
 
 def test_wrong_weights_are_refused():

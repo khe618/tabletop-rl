@@ -37,18 +37,17 @@ pub fn spread<T: Send>(jobs: usize, threads: usize, f: impl Fn(usize, &mut Cache
     all.into_iter().map(|x| x.1).collect()
 }
 
-/// The move `who` makes: its index, and the values found (empty for a bot).
+/// The move `who` makes: its index, the values found (empty for a bot), and the moves
+/// that were followed ahead.
 fn choose(who: Player, s: &State, ms: &[crate::players::Move], rng: &mut Rng, c: &mut Cache)
-          -> (usize, Vec<(f32, f32)>) {
+          -> (usize, Vec<(f32, f32)>, Vec<usize>) {
     match who {
-        Player::Bot(b) => (bot_move(b, s, ms, rng), Vec::new()),
+        Player::Bot(b) => (bot_move(b, s, ms, rng), Vec::new(), Vec::new()),
         Player::Net(net, d) => {
             let mut v: Vec<_> = ms.iter().map(|m| value(net, &m.after, s.turn, c)).collect();
-            if d.sims > 0 {
-                deepen(net, s, ms, &mut v, d, rng, c, None);
-            }
+            let followed = if d.sims > 0 { deepen(net, s, ms, &mut v, d, rng, c, None) } else { Vec::new() };
             let k = (0..v.len()).max_by(|&a, &b| total(v[a]).total_cmp(&total(v[b]))).unwrap();
-            (k, v)
+            (k, v, followed)
         }
     }
 }
@@ -76,7 +75,13 @@ pub struct Learn {
     pub temp: f32,
     /// How much of a target comes from later on instead of the next own turn's value.
     pub lambda: f32,
+    /// Share of moves thought through (if the player has `sims`); the rest go by the network.
+    pub ahead: f32,
 }
+
+/// What thinking ahead found for the moves it followed from one position: the same
+/// futures for each, so the differences between them are what counts.
+pub type Compared = Vec<Sample>;
 
 pub struct Sample {
     pub at: Encoded,
@@ -85,15 +90,24 @@ pub struct Sample {
 
 /// One game with `who` in every seat, and what to learn from it: for each seat and
 /// each of its turns the position it left and what became of it.
-pub fn lesson(who: Player, seed: u64, l: Learn, c: &mut Cache) -> (Vec<Sample>, State) {
+pub fn lesson(who: Player, seed: u64, l: Learn, c: &mut Cache) -> (Vec<Sample>, Vec<Compared>, State) {
     let mut s = State::deal(seed, N);
     let mut rng = Rng(seed ^ 0x9e37_79b9);
     // (position left, best value there was, whether that was played)
     type Turn = (Encoded, (f32, f32), bool);
     let mut turns: [Vec<Turn>; N] = Default::default();
+    let mut compared = Vec::new();
     while !s.is_over() {
         let ms = moves(&s);
-        let (top, v) = choose(who, &s, &ms, &mut rng, c);
+        let think = match who {
+            Player::Net(net, d) if d.sims > 0 && rng.unit() >= l.ahead => Player::Net(net, Depth { sims: 0, ..d }),
+            _ => who,
+        };
+        let (top, v, followed) = choose(think, &s, &ms, &mut rng, c);
+        if followed.len() > 1 {
+            let one = |&i: &usize| Sample { at: encode(&ms[i].after, s.turn), target: v[i] };
+            compared.push(followed.iter().map(one).collect());
+        }
         let mut k = top;
         if !v.is_empty() && rng.unit() < l.explore {
             let w: Vec<f32> = v.iter().map(|&x| ((total(x) - total(v[top])) / l.temp).exp()).collect();
@@ -118,5 +132,5 @@ pub fn lesson(who: Player, seed: u64, l: Learn, c: &mut Cache) -> (Vec<Sample>, 
             }
         }
     }
-    (out, s)
+    (out, compared, s)
 }

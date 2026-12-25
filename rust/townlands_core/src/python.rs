@@ -9,11 +9,11 @@ use pyo3::types::PyDict;
 use std::time::Duration;
 
 use crate::net::{Cache, Layer, Net as Weights};
-use crate::obs::{encode, F, G, N};
+use crate::obs::{encode, F, G, H, N};
 use crate::players::{bot_move, moves, total, value, Bot, Move, BOT_NAMES};
 use crate::rng::Rng;
 use crate::search::{deepen, Depth};
-use crate::selfplay::{game, lesson, spread, Learn, Player};
+use crate::selfplay::{game, lesson, spread, Learn, Player, Sample};
 use crate::state::{Phase, State, CATEGORIES, MAX_PLAYERS, N_ACTIONS};
 use crate::view;
 
@@ -108,14 +108,16 @@ impl Game {
         Ok(self.action(&ms[bot_move(b, &self.s, &ms, &mut Rng(seed))]))
     }
 
-    /// The network's inputs with the game as it stands, from seat `p`: (global, tokens).
-    fn features<'py>(&self, py: Python<'py>, p: usize) -> PyResult<(Bound<'py, PyArray1<f32>>, Bound<'py, PyArray2<f32>>)> {
+    /// The network's inputs with the game as it stands, from seat `p`: (global,
+    /// features, empty places).
+    fn features<'py>(&self, py: Python<'py>, p: usize) -> PyResult<(Bound<'py, PyArray1<f32>>, Bound<'py, PyArray2<f32>>, Bound<'py, PyArray2<f32>>)> {
         if self.s.n != N || p >= N {
             return Err(verr("the network plays three-player games"));
         }
         let e = encode(&self.s, p);
         let t = Array2::from_shape_vec((e.tokens.len(), F), e.tokens.concat()).unwrap();
-        Ok((PyArray1::from_slice(py, &e.global), t.into_pyarray(py)))
+        let h = Array2::from_shape_vec((e.places.len(), H), e.places.concat()).unwrap();
+        Ok((PyArray1::from_slice(py, &e.global), t.into_pyarray(py), h.into_pyarray(py)))
     }
 }
 
@@ -179,39 +181,54 @@ impl Net {
 }
 
 type Flat<'py> = (Bound<'py, PyArray2<f32>>, Bound<'py, PyArray2<f32>>, Bound<'py, PyArray1<i64>>,
-                  Bound<'py, PyArray2<f32>>, Vec<Vec<i32>>);
+                  Bound<'py, PyArray2<f32>>, Bound<'py, PyArray1<i64>>, Bound<'py, PyArray2<f32>>);
 
-/// Self-play for the trainer: `(globals, tokens, tokens per row, targets, final scores)`.
+/// Positions side by side: `(globals, features, features per row, empty places,
+/// places per row, targets)`.
+fn flat<'py>(py: Python<'py>, rows: &[Sample]) -> Flat<'py> {
+    let (mut g, mut t) = (Vec::with_capacity(rows.len() * G), Vec::new());
+    let (mut h, mut m) = (Vec::new(), Vec::with_capacity(rows.len()));
+    let (mut k, mut y) = (Vec::with_capacity(rows.len()), Vec::with_capacity(rows.len() * 2));
+    for x in rows {
+        g.extend_from_slice(&x.at.global);
+        x.at.tokens.iter().for_each(|o| t.extend_from_slice(o));
+        k.push(x.at.tokens.len() as i64);
+        x.at.places.iter().for_each(|o| h.extend_from_slice(o));
+        m.push(x.at.places.len() as i64);
+        y.extend([x.target.0, x.target.1]);
+    }
+    let two = |v: Vec<f32>, w: usize| Array2::from_shape_vec((v.len() / w, w), v).unwrap().into_pyarray(py);
+    (two(g, G), two(t, F), k.into_pyarray(py), two(h, H), m.into_pyarray(py), two(y, 2))
+}
+
+/// Self-play for the trainer: `(positions, compared, moves per comparison, final scores)`,
+/// the first two as `flat` gives them. A share `ahead` of the moves is thought through
+/// (`sims`, `top`, `rounds`), and what that found for each move followed is in `compared`.
 /// `who` is a network or a scripted bot's name.
 #[pyfunction]
-#[pyo3(signature = (who, games, seed, explore = 0.1, temp = 0.05, lam = 0.7, sims = 0, top = 4, rounds = 1, threads = 4))]
+#[pyo3(signature = (who, games, seed, explore = 0.1, temp = 0.05, lam = 0.7, ahead = 1.0, sims = 0, top = 4, rounds = 1, threads = 4))]
 #[allow(clippy::too_many_arguments)]
-fn lessons<'py>(py: Python<'py>, who: &Bound<'py, PyAny>, games: usize, seed: u64, explore: f32, temp: f32, lam: f32,
-                sims: usize, top: usize, rounds: usize, threads: usize) -> PyResult<Flat<'py>> {
+fn lessons<'py>(py: Python<'py>, who: &Bound<'py, PyAny>, games: usize, seed: u64, explore: f32, temp: f32, lam: f32, ahead: f32,
+                sims: usize, top: usize, rounds: usize, threads: usize) -> PyResult<(Flat<'py>, Flat<'py>, Vec<usize>, Vec<Vec<i32>>)> {
     let net = who.cast::<Net>().ok().map(|n| n.get());
     let b = if net.is_none() { Some(bot(&who.extract::<String>()?)?) } else { None };
-    let l = Learn { explore, temp, lambda: lam };
+    let l = Learn { explore, temp, lambda: lam, ahead };
     let d = Depth { top, sims, rounds };
     let res = py.detach(|| spread(games, threads, |i, c| {
         let p = net.map_or_else(|| Player::Bot(b.unwrap()), |n| Player::Net(&n.w, d));
-        let (v, s) = lesson(p, seed.wrapping_add(i as u64), l, c);
-        (v, s.score[..N].to_vec())
+        let (v, cmp, s) = lesson(p, seed.wrapping_add(i as u64), l, c);
+        (v, cmp, s.score[..N].to_vec())
     }));
-    let rows: usize = res.iter().map(|r| r.0.len()).sum();
-    let (mut g, mut t, mut k, mut y) = (Vec::with_capacity(rows * G), Vec::new(), Vec::with_capacity(rows),
-                                        Vec::with_capacity(rows * 2));
-    let mut scores = Vec::with_capacity(games);
-    for (samples, sc) in res {
-        for x in samples {
-            g.extend_from_slice(&x.at.global);
-            x.at.tokens.iter().for_each(|o| t.extend_from_slice(o));
-            k.push(x.at.tokens.len() as i64);
-            y.extend([x.target.0, x.target.1]);
+    let (mut rows, mut pairs, mut sizes, mut scores) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for (samples, compared, sc) in res {
+        rows.extend(samples);
+        for one in compared {
+            sizes.push(one.len());
+            pairs.extend(one);
         }
         scores.push(sc);
     }
-    let two = |v: Vec<f32>, w: usize| Array2::from_shape_vec((v.len() / w, w), v).unwrap().into_pyarray(py);
-    Ok((two(g, G), two(t, F), k.into_pyarray(py), two(y, 2), scores))
+    Ok((flat(py, &rows), flat(py, &pairs), sizes, scores))
 }
 
 /// One seat of `a` against two of `b` (networks or bots' names), `a` in each seat in
@@ -253,6 +270,7 @@ fn townlands_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("N_ACTIONS", N_ACTIONS)?;
     m.add("GLOBAL_DIM", G)?;
     m.add("TOKEN_DIM", F)?;
+    m.add("PLACE_DIM", H)?;
     m.add("BOT_NAMES", BOT_NAMES.to_vec())?;
     m.add("CATEGORIES", CATEGORIES.to_vec())?;
     Ok(())

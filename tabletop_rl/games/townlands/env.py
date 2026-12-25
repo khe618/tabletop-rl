@@ -7,7 +7,7 @@ clockwise). Then, if any part of the tile is free and the seat has folk left, wh
 tiles can ever offer, so no legal move is left out.
 
 **Observation** (float32). The drawn tile and which decision it is, the numbers about the
-whole game, and up to ``ROWS`` features of the map, a row of numbers each
+whole game, and up to ``ROWS`` features of the map and as many empty places beside tiles, a row of numbers each
 (``rust/townlands_core/src/obs.rs``). It is for trainers that want a fixed vector; the
 site's bot values the positions it could move to instead (``agent.py``).
 
@@ -31,7 +31,8 @@ ROWS = 64
 KINDS: list[dict] = json.loads(tc.kinds())
 OBS_LAYOUT = {"decision": slice(0, 2), "tile": slice(2, 26), "game": slice(26, 26 + tc.GLOBAL_DIM),
               "features": slice(26 + tc.GLOBAL_DIM, 26 + tc.GLOBAL_DIM + ROWS * tc.TOKEN_DIM)}
-OBS_DIM = OBS_LAYOUT["features"].stop
+OBS_LAYOUT["places"] = slice(OBS_LAYOUT["features"].stop, OBS_LAYOUT["features"].stop + ROWS * tc.PLACE_DIM)
+OBS_DIM = OBS_LAYOUT["places"].stop
 MARGIN_COEF, MARGIN_CLIP = 0.005, 40.0
 LOG_VERSION = 1
 
@@ -84,9 +85,10 @@ class TownlandsEnv:
             o[0 if v["phase"] == "lay" else 1] = 1
         if v["now"] is not None:
             o[2 + v["now"]] = 1
-        o[OBS_LAYOUT["game"]], rows = self.game.features(p)
-        rows = rows[:ROWS].ravel()
-        o[OBS_LAYOUT["features"].start:][:len(rows)] = rows
+        o[OBS_LAYOUT["game"]], features, places = self.game.features(p)
+        for name, rows in (("features", features), ("places", places)):
+            rows = rows[:ROWS].ravel()
+            o[OBS_LAYOUT[name].start:][:len(rows)] = rows
         return o
 
     def step(self, actions: Mapping[int, int]) -> None:
