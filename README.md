@@ -3,7 +3,7 @@
 Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd edition, 3 to 7 players) is the first game.
 
 - `tabletop_rl/rl`: game-agnostic PPO self-play trainer, evaluation and a TrueSkill ladder. It works with any game that implements the `GameEnv` interface, or the batched `VecGameEnv` one.
-- `tabletop_rl/ui`: game-agnostic replay viewer and hot-seat play mode, served by FastAPI. Game-specific rendering comes from plugins.
+- `tabletop_rl/ui`: game-agnostic replay viewer, play mode against bots and online rooms, served by FastAPI. Game-specific rendering comes from plugins.
 - `tabletop_rl/games/seven_wonders`: the 7 Wonders rules engine, scripted bots and UI plugin.
 - `rust/wonders_core`: the Rust version of the 7 Wonders engine (built with PyO3 and maturin), used for training and for the bots' thinking ahead.
 - `tabletop_rl/games/splendor`: Splendor (base game), for 2 to 4 players: its rules, environment, scripted bots and UI plugin in Python.

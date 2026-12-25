@@ -12,8 +12,7 @@ export async function getJSON(url) {
 }
 
 export const shortTitle = (g) => g.title.replace(/\s*\(.*\)$/, "");
-export const playHref = (g) => `/play#new=${encodeURIComponent(g.name)}`;          // deals a game at once
-export const friendsHref = (g) => `/play#friends=${encodeURIComponent(g.name)}`;   // online room form
+export const playHref = (g) => `/play#setup=${encodeURIComponent(g.name)}`;      // its table, to fill with bots and friends
 export const logHref = (path) => replayHref(path, { auto: true });
 export const reviewHref = (path, seat, step = null) => replayHref(path, { step, seat });
 export const getLog = (path) => getJSON(`/api/logs/${path.split("/").map(encodeURIComponent).join("/")}`);

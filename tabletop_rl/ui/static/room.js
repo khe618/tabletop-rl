@@ -65,9 +65,9 @@ function api(path, { body, seat, host } = {}) {
   return fetchJson(path, headers, body);
 }
 
-// A new room with this browser as host in seat 0; returns its id.
-export async function createRoom(game, name, options = {}) {
-  const d = await api("/api/rooms", { body: { game, name, options } });
+// A new room with this browser as host; returns its id. seats: {kind: "you" | "bot" | "open", bot?} each.
+export async function createRoom(game, name, options, seats) {
+  const d = await api("/api/rooms", { body: { game, name, options, seats } });
   saveName(name);
   saveCreds(d.room.id, { seat: d.seat, seat_token: d.seat_token, host_token: d.host_token });
   return d.room.id;
