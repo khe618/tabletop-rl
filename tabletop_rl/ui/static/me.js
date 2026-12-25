@@ -2,8 +2,8 @@
 
 import { $, esc } from "./common.js";
 import { account, change, signInHref } from "./account.js";
-import { drawProfile, totalsHtml } from "./profile.js";
-import { drawReplays, listedGames } from "./site.js";
+import { showProfile } from "./profile.js";
+import { listedGames } from "./site.js";
 
 const box = $("me");
 // where the sign-in started, if not here: a page of this site
@@ -48,13 +48,13 @@ function page(user) {
     onName((name) => { if (next) { location.replace(next); return; } user.name = name; page(user); });
     return;
   }
-  box.innerHTML = `<section class="head"><h1 id="me-name">${esc(user.name)}</h1><p class="note" id="since">Only you can see this page.</p><div id="numbers"></div></section>
+  box.innerHTML = `<section class="head"><h1 id="me-name">${esc(user.name)}</h1><p class="note" id="since"></p><div id="numbers"></div></section>
     <section class="pf" id="profile"></section>
     <section class="pf"><h2>Your games</h2><div id="replays"><p class="note">Loading your games…</p></div></section>
     <section class="me-account"><h2>Account</h2>
       ${askName(user.name)}
       <div class="s-acts"><button class="s-act" id="sign-out">Sign out</button><button class="s-act" id="delete">Delete account</button></div>
-      <div id="really" hidden><p>This can't be undone. Your name changes to "Guest" in the games you played, and those games stay public.</p>
+      <div id="really" hidden><p>This can't be undone. Your name changes to "Guest" in the games you played, and those games stay public. Your profile goes away.</p>
         <div class="s-acts"><button class="s-act main" id="delete-yes">Delete my account</button><button class="s-act" id="delete-no">Keep it</button></div></div>
       <p class="me-problem" id="me-says" role="status"></p></section>`;
   onName((name) => { $("me-name").textContent = name; $("me-says").textContent = `Saved. New games will show ${name}.`; });
@@ -62,57 +62,7 @@ function page(user) {
   $("delete").onclick = () => { $("really").hidden = false; $("delete-no").focus(); };
   $("delete-no").onclick = () => { $("really").hidden = true; };
   $("delete-yes").onclick = () => change("delete", { confirm: true }).then(() => location.replace("/"), say);
-  loadGames();
-  loadProfile();
-}
-
-async function fetchGames(before) {
-  const r = await fetch(`/api/me/games${before ? `?${new URLSearchParams({ before })}` : ""}`);
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
-  return r.json();
-}
-
-// The first visit after many games takes the server a few requests to add up.
-async function loadProfile() {
-  $("numbers").innerHTML = `<p class="note" role="status">Adding up your games…</p>`;
-  for (let left = Infinity; ;) {
-    let d;
-    try {
-      const r = await fetch("/api/me/profile");
-      d = await r.json();
-      if (!r.ok) throw new Error(d.detail || r.statusText);
-    } catch (err) {
-      $("numbers").innerHTML = `<p class="note" role="status">Your numbers didn't load: ${esc(err.message)}</p>`;
-      return;
-    }
-    if (d.since) $("since").textContent = `Playing since ${new Date(d.since).toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" })}. Only you can see this page.`;
-    const again = d.pending > 0 && d.pending < left;      // stops at games it can't read
-    if (!again) {
-      $("numbers").innerHTML = totalsHtml(d.games) + (d.pending ? `<p class="note">${d.pending} more couldn't be read.</p>` : "");
-      drawProfile($("profile"), d.games);
-      return;
-    }
-    $("numbers").innerHTML = `<p class="note" role="status">Adding up your games… ${d.pending} to go</p>`;
-    left = d.pending;
-  }
-}
-
-async function loadGames() {
-  let d;
-  try { d = await fetchGames(); } catch (err) {
-    $("replays").innerHTML = `<p class="note">Your games didn't load: ${esc(err.message)}</p>`;
-    return;
-  }
-  let games = d.games;
-  const draw = () => {
-    if (!games.length) { $("replays").innerHTML = `<p class="note">Games you finish while signed in show up here. <a href="/play#play">Play one</a></p>`; return; }
-    $("replays").innerHTML = `<div></div>${d.more ? `<button class="s-act" id="more">Show more</button>` : ""}`;
-    drawReplays($("replays").firstElementChild, games);
-    if (d.more) $("more").onclick = async () => {
-      try { d = await fetchGames(d.last); games = [...games, ...d.games]; draw(); } catch (err) { say(err); }
-    };
-  };
-  draw();
+  showProfile("/api/me", { profile: "/profile", me: true });
 }
 
 listedGames().catch(() => {});     // the footer's credits

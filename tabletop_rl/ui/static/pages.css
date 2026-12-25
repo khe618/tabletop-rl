@@ -65,6 +65,8 @@
 .pf-bars i i { display: block; height: 16px; border-radius: 0 4px 4px 0; background: var(--brand); }
 .pf-bars b, .pf-parts b { font-weight: 500; }
 .pf-bars b { text-align: right; }
+.pf-parts b { white-space: nowrap; }
+.pf-key { overflow-wrap: anywhere; }
 .pf .fig table { margin-top: 22px; font-size: 15px; }
 .pf .fig thead { color: var(--ink-3); font-size: 14px; }
 .pf-parts li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 2px 12px; padding: 5px 0; line-height: 1.15; }

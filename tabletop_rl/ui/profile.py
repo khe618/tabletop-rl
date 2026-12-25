@@ -1,4 +1,4 @@
-"""The numbers on a player's profile (``/me``), for any game.
+"""The numbers on a player's profile (``/me``, and ``/players/<id>`` for others), for any game.
 
 Each finished game an account played is boiled down once to its ``facts``, a small
 JSON object kept beside the link in ``user_games``: replaying every log on every
@@ -8,7 +8,7 @@ seconds' worth at a time, and again once the game's move analysis is there
 
 Everything comes from the plugin contracts (``plugins.py``), so a new game needs
 nothing here; what a game doesn't say (points by category, a review) is left out.
-Facts hold no names, and only the account itself is ever sent its profile.
+Facts hold no names. Others see only games listed on the site (``accounts.LISTED``).
 """
 
 from __future__ import annotations

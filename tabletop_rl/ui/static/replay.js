@@ -71,6 +71,17 @@ async function openLog(path, step = null, seat = null) {
   drawChart();
   go(step ?? ui.review?.order[0] ?? 0);
   if (!data.wins) followAnalysis(data);
+  linkProfiles(data);
+}
+
+// The people in it who have a public profile.
+async function linkProfiles(data) {
+  $("profiles").hidden = true;
+  let players = [];
+  try { ({ players } = await (await fetch(`/api/players?${new URLSearchParams({ log: data.path })}`)).json()); } catch { /* no links, then */ }
+  if (ui.data !== data || !players?.length) return;
+  $("profiles").innerHTML = `Player profiles: ${players.map((p) => `<a href="/players/${esc(p.id)}">${esc(seatName(data.meta?.players?.[p.seat] ?? "Player"))}</a>`).join(", ")}`;
+  $("profiles").hidden = false;
 }
 
 // Go over a person's game with the bot (the log says whose moves it looked at).
