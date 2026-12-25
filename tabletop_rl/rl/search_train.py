@@ -115,8 +115,9 @@ def main(argv=None) -> int:
     kw = dict(sims=a.sims, top=a.top, min_prob=a.min_prob, horizon=None if a.horizon < 0 else a.horizon)
     rng = np.random.default_rng([a.seed, r])
     part = max(1, a.games // (2 * a.workers))
-    buf, begin = [], time.time()
+    buf = []
     with one_thread_pool(a.workers) as pool:
+        begin = time.time()
         while time.time() - begin < a.minutes * 60:
             t0 = time.time()
             params = state_dict_to_params(model.state_dict())
