@@ -2,7 +2,7 @@
 
 Matches, each player in the first seat of half the games:
 
-    python -m tabletop_rl.games.dominion.search --a models/dominion-v1/latest.npz --a-sims 32 \\
+    python -m tabletop_rl.games.dominion.search --a models/dominion-v1/latest.npz --a-sims 64 \\
         --b models/dominion-v1/latest.npz --games 400
 
 ``--b`` can also be a scripted bot's name.
@@ -22,7 +22,7 @@ from tabletop_rl.rl.npolicy import forward
 
 from .env import BOTS, MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, OBS_DIM, _sc
 
-HORIZON = 12       # of the player's own decisions, about four turns
+HORIZON = 5        # of the player's own decisions, one or two turns
 
 
 def make(n: int) -> _sc.VecEnv:
@@ -97,7 +97,7 @@ def main(argv=None) -> int:
         ap.add_argument(f"--{k}-sims", type=int, default=0, help="0: no search")
         ap.add_argument(f"--{k}-top", type=int, default=5)
         ap.add_argument(f"--{k}-horizon", type=int, default=HORIZON, help="-1: to the end of the game")
-        ap.add_argument(f"--{k}-eta", type=float, default=15.0)
+        ap.add_argument(f"--{k}-eta", type=float, default=10.0)
     x = vars(ap.parse_args(argv))
 
     def kw(k):

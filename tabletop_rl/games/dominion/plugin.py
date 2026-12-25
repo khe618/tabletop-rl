@@ -113,6 +113,22 @@ class DominionPlugin:
         "tagline": "Build a deck card by card, play it better each time round, and end with the most points.",
         "players": "2 players",
         "length": "about 20 turns each",
+        "image": "/static/games/dominion.jpg",
+        "sample": "@samples/dominion/dominion-v1-agent-selfplay_seed14.json",      # scripts/make_play_sample.py
+        "learned": ("It began knowing only the rules and learned by playing against itself, with ten different kingdom "
+                    "cards in every game. Before each move it plays out a turn or two in 64 ways, without seeing your "
+                    "hand."),
+        "bot": {
+            "name": "dominion-v1",
+            "trained_games": 844800,
+            "wins": [                   # 6,000 games each, without thinking ahead
+                {"vs": "planner bots", "rate": 0.765},
+                {"vs": "simple bots", "rate": 0.905},
+                {"vs": "random bots", "rate": 1.0},
+            ],
+            "avg_score": 40.2,          # against planner bots
+            "opp_avg_score": 33.3,
+        },
         "credit": ("Dominion is a game by Donald X. Vaccarino, published by Rio Grande Games. This is an unofficial fan "
                    "project with its own artwork and wording; the name and the game belong to their owners."),
         "official_rules": "https://www.riograndegames.com/wp-content/uploads/2016/09/Dominion2E.pdf",
