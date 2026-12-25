@@ -1,6 +1,6 @@
 # splendor_core
 
-Splendor for three players in Rust, as the Python module `splendor_core` (PyO3,
+Splendor for 2 to 4 players in Rust, as the Python module `splendor_core` (PyO3,
 abi3 for Python >= 3.12). It is for training; the site runs the Python engine.
 
 The Python engine in `tabletop_rl/games/splendor` is the reference. The same seed and

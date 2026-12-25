@@ -110,6 +110,7 @@ class SplendorPlugin:
     # --a models/splendor-v2/latest.npz --a-sims 16 --a-horizon 3 --a-eta 40 --a-top 10
     # --a-min-prob 0.003 --b planner --games 1800`
     # on 2026-12-25; refresh them, and the sample, when the model changes.
+    # They are for three players; docs/experiments/splendor-13-two-and-four-players.md has the others.
     about: dict[str, Any] = {
         "tagline": "Collect gems and buy cards that make the next ones cheaper. The first to 15 points ends the game.",
         "players": "3 players",
@@ -117,7 +118,8 @@ class SplendorPlugin:
         "image": "/static/games/splendor.jpg",
         "sample": "@samples/splendor/splendor-v2-agent-selfplay_seed19.json",     # scripts/make_play_sample.py
         "learned": ("It first copied a simple scripted player, then played about 4.4 million games, mostly against "
-                    "itself. Before each move it tries its best few ideas out a few turns ahead."),
+                    "itself. Before each move it tries its best few ideas out a few turns ahead. Tables for two and for "
+                    "four have bots of their own, which started from this one and practiced at their size of table."),
         "bot": {
             "name": "splendor-v2",
             "trained_games": 4368128,
@@ -154,7 +156,7 @@ class SplendorPlugin:
     @staticmethod
     def _replay(log: dict):
         """The game before every step, then finished. Always the same env object."""
-        env = SplendorEnv()
+        env = SplendorEnv(n_players=len(log["players"]))
         env.reset(log["seed"])
         yield env
         for p, a in log["actions"]:
@@ -169,12 +171,12 @@ class SplendorPlugin:
     @staticmethod
     def _placing(env: SplendorEnv) -> list[int]:
         keys = env.state.rank_keys()
-        return sorted(range(N), key=lambda p: keys[p], reverse=True)
+        return sorted(range(env.n), key=lambda p: keys[p], reverse=True)
 
     def meta(self, log: dict) -> dict[str, Any]:
         names, winner = self._names(log), None
         if log.get("final"):
-            best = max(range(N), key=lambda p: (log["final"][p]["total"], -log["final"][p]["bought"]))
+            best = max(range(len(names)), key=lambda p: (log["final"][p]["total"], -log["final"][p]["bought"]))
             winner = f"{names[best]} ({log['final'][best]['total']})"
         return {"title": " vs ".join(log["players"]), "seed": log["seed"], "players": names, "winner": winner,
                 "decisions": len(log["actions"]), "annotated": bool(log.get("annotations"))}
@@ -264,7 +266,7 @@ class SplendorPlugin:
                 "hand": [{"level": g.CARDS[c].level, "card": c if seen or s.done or _sees(viewer, p) else None,
                           "secret": not seen} for c, seen in s.hand[p]],
                 "recent": [event_text(e, viewer) for e in env.recent(p)],
-            } for p in range(N)],
+            } for p in range(env.n)],
             "events": self._events(env, viewer),
         }
 

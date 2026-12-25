@@ -14,17 +14,18 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from tabletop_rl.games.splendor import PLUGIN, engine as g  # noqa: E402
-from tabletop_rl.games.splendor.env import OBS_DIM, OBS_LAYOUT  # noqa: E402
+from tabletop_rl.games.splendor.env import LAYOUTS, OBS_DIM  # noqa: E402
 from tabletop_rl.rl.env import GameEnv, available_envs, make_env, random_rollout  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
+from tabletop_rl.ui.play import table_size  # noqa: E402
 
 GAME = "splendor"
 W, U, G, R, K = range(5)
 
 
-def positions(games: int, seed: int = 0, bot: str = "random"):
+def positions(games: int, seed: int = 0, bot: str = "random", n: int = 3):
     """The env before every step of some games (always the same object)."""
-    env, rng = make_env(GAME), random.Random(seed)
+    env, rng = make_env(GAME, n_players=n), random.Random(seed)
     play = env.scripted(bot)
     for i in range(games):
         env.reset(seed * 1000 + i)
@@ -267,31 +268,33 @@ def test_nothing_gets_lost(n):
 # --------------------------------------------------------------------------- #
 # Environment
 # --------------------------------------------------------------------------- #
-def test_env_contract():
-    assert GAME in available_envs()
-    env = make_env(GAME)
+@pytest.mark.parametrize("n", (2, 3, 4))
+def test_env_contract(n):
+    assert GAME in available_envs() and make_env(GAME).spec.n_players == 3
+    env = make_env(GAME, n_players=n)
     assert isinstance(env, GameEnv)
-    assert (env.spec.obs_dim, env.spec.action_dim, env.spec.n_players) == (OBS_DIM, g.N_ACTIONS, 3)
+    assert (env.spec.obs_dim, env.spec.action_dim, env.spec.n_players) == (LAYOUTS[n].dim, g.N_ACTIONS, n)
     with pytest.raises(ValueError):
-        make_env(GAME, n_players=4)
+        make_env(GAME, n_players=5)
     for seed in range(4):
         random_rollout(env, seed)
         r = env.rewards()
         assert env.state.rank_keys()[int(np.argmax(r))] == max(env.state.rank_keys())
 
 
-def test_observations_hide_what_a_seat_cannot_know():
+@pytest.mark.parametrize("n", (2, 3, 4))
+def test_observations_hide_what_a_seat_cannot_know(n):
     """Shuffling the decks and the cards others drew from them changes nothing."""
     rng, hidden = random.Random(2), 0
-    for i, env in enumerate(positions(8, seed=3)):
+    for i, env in enumerate(positions(8, seed=3, n=n)):
         if i % 5:
             continue
-        for p in range(3):
+        for p in range(n):
             before = env.observe(p).copy()
             assert np.isfinite(before).all() and abs(before).max() <= 3
             real, t = env.state, env.state.copy()
             for lv in range(3):
-                spots = [(q, j) for q in range(3) if q != p for j, (c, seen) in enumerate(t.hand[q])
+                spots = [(q, j) for q in range(n) if q != p for j, (c, seen) in enumerate(t.hand[q])
                          if not seen and g.CARDS[c].level == lv]
                 hidden += len(spots)
                 pool = t.decks[lv] + [t.hand[q][j][0] for q, j in spots]
@@ -305,20 +308,25 @@ def test_observations_hide_what_a_seat_cannot_know():
     assert hidden > 20
 
 
-def test_observation_says_what_the_state_says():
-    for i, env in enumerate(positions(4, seed=8, bot="planner")):
+@pytest.mark.parametrize("n", (2, 3, 4))
+def test_observation_says_what_the_state_says(n):
+    layout = LAYOUTS[n]
+    for i, env in enumerate(positions(4, seed=8, bot="planner", n=n)):
         s = env.state
-        for p in range(3) if i % 4 == 0 else ():
-            part = lambda k: env.observe(p)[OBS_LAYOUT[k]]                    # noqa: E731, B023
+        for p in range(n) if i % 4 == 0 else ():
+            part = lambda k: env.observe(p)[layout.at[k]]                    # noqa: E731, B023
             assert (part("me.gems") * 5).round().tolist() == s.tokens[p]
-            assert (part("left.bonus") * 5).round().tolist() == s.bonus[(p + 1) % 3]
-            assert part("right.points")[0] == pytest.approx(s.points[(p + 2) % 3] / 15)
+            others = [(who, (p + k) % n) for k, who in enumerate(layout.seats) if k]
+            for who, q in others:
+                assert (part(f"{who}.bonus") * 5).round().tolist() == s.bonus[q]
+                assert part(f"{who}.points")[0] == pytest.approx(s.points[q] / 15)
+            assert part("nobles").reshape(n + 1, -1)[:, 0].tolist() == [k is not None for k in s.nobles]
             board = part("board").reshape(g.N_BOARD, -1)
             for place, card in enumerate(s.board):
                 assert board[place, 0] == (card is not None)
                 can = card is not None and s.payment(p, card) is not None
-                assert board[place, -3] == can                                # the last three: can buy, how far others are
-                for k, q in ((-2, (p + 1) % 3), (-1, (p + 2) % 3)):
+                assert board[place, -n] == can                                # the last ones: can buy, how far others are
+                for k, (_, q) in enumerate(others, 1 - n):
                     assert (board[place, k] == 0) == (card is None or s.payment(q, card) is not None)
 
 
@@ -360,13 +368,14 @@ def test_bots_beat_the_ones_below_them():
 # --------------------------------------------------------------------------- #
 # The site
 # --------------------------------------------------------------------------- #
-def test_play_views_keep_secrets():
+@pytest.mark.parametrize("n", (2, 3, 4))
+def test_play_views_keep_secrets(n):
     secrets = 0
-    for i, env in enumerate(positions(8, seed=4)):
+    for i, env in enumerate(positions(8, seed=4, n=n)):
         s = env.state
         if i % 4:
             continue
-        for seat in (0, 1, 2, None):
+        for seat in (*range(n), None):
             v = json.loads(json.dumps(PLUGIN.play_view(env, seat, None, 0)))
             assert v["you"] == seat and ("legal" in v) == (seat in s.to_act())
             for p, pl in enumerate(v["players"]):
@@ -382,8 +391,9 @@ def test_play_views_keep_secrets():
     assert secrets > 20
 
 
-def test_replay_views_and_final_table(tmp_path):
-    env = make_env(GAME)
+@pytest.mark.parametrize("n", (2, 3, 4))
+def test_replay_views_and_final_table(tmp_path, n):
+    env = make_env(GAME, n_players=n)
     env.reset(23)
     rng, notes, i = np.random.default_rng(3), {}, 0
     while not env.done:
@@ -393,7 +403,8 @@ def test_replay_views_and_final_table(tmp_path):
         env.step({p: int(rng.choice(legal))})
         i += 1
     path = tmp_path / "g.json"
-    path.write_text(json.dumps(env.export_log(annotations=notes, players=["Ann", "Bo", "Cy"])))
+    path.write_text(json.dumps(env.export_log(annotations=notes, players=["Ann", "Bo", "Cy", "Di"][:n])))
+    assert table_size(json.loads(path.read_text()), 3) == n      # so its analysis asks the right bot
     log = PLUGIN.load_log(path)
     views = json.loads(json.dumps(PLUGIN.views(log)))
     assert [v["step"] for v in views] == list(range(i + 1))
@@ -408,24 +419,29 @@ def test_replay_views_and_final_table(tmp_path):
     totals = next(r for r in final["rows"] if r.get("total"))["values"]
     assert totals == env.state.points and totals[final["placing"][0]] == max(totals)
     assert PLUGIN.meta(log)["winner"].endswith(f"({max(totals)})")
-    PLUGIN.rename(log, ["Guest", "Bo", "Cy"])
+    PLUGIN.rename(log, ["Guest", "Bo", "Cy", "Di"][:n])
     assert "Ann" not in json.dumps([PLUGIN.views(log), PLUGIN.meta(log), PLUGIN.context(log)])
 
 
-def test_a_game_through_the_play_api(tmp_path):
+# the trained bot for each number of players, and how often it must beat planners in 30 games
+TRAINED = {2: ("splendor-2p-v1", 18), 3: ("splendor-v2", 15), 4: ("splendor-4p-v1", 12)}
+
+
+@pytest.mark.parametrize("n", TRAINED)
+def test_a_game_through_the_play_api(tmp_path, n):
     root = Path(__file__).resolve().parent.parent
     client = TestClient(create_app(tmp_path, runs_dir=root / "models", samples_dir=root / "samples"))
-    assert {"name": GAME, "title": "Splendor", "n_players": 3, "player_counts": [3]} in client.get("/api/play/games").json()
-    bots = client.get(f"/api/play/bots?game={GAME}").json()
-    assert bots[0]["id"] == "agent:splendor-v2/latest.npz"          # the trained bot is offered first
+    assert {"name": GAME, "title": "Splendor", "n_players": 3, "player_counts": [2, 3, 4]} in client.get("/api/play/games").json()
+    bots = client.get(f"/api/play/bots?game={GAME}&players={n}").json()
+    assert bots[0]["id"] == f"agent:{TRAINED[n][0]}/latest.npz"          # the trained bot is offered first
     game = client.post("/api/play/new", json={"game": GAME, "seats": [
-        {"kind": "human", "name": "Ann"}, {"kind": "bot", "bot": "planner"}, {"kind": "bot", "bot": bots[0]["id"]}]}).json()
+        {"kind": "human", "name": "Ann"}, {"kind": "bot", "bot": bots[0]["id"]}, *[{"kind": "bot", "bot": "planner"}] * (n - 2)]}).json()
     head, rng = {"X-Play-Token": game["token"]}, random.Random(1)
     while not game["done"]:
         view = client.get(f"/api/play/{game['id']}/view?seat=0", headers=head).json()["view"]
         move = rng.choice(view["legal"])["index"]
         game = client.post(f"/api/play/{game['id']}/act", headers=head, json={"seat": 0, "action_index": move}).json()
-    assert len(game["final"]["placing"]) == 3
+    assert len(game["final"]["placing"]) == n
     assert client.get(f"/api/logs/{game['log_path']}").json()["game"] == GAME
     assert client.get(f"/rules/{GAME}").status_code == client.get(f"/games/{GAME}").status_code == 200
     about = next(x for x in client.get("/api/games").json() if x["name"] == GAME)["about"]
@@ -434,19 +450,20 @@ def test_a_game_through_the_play_api(tmp_path):
     assert sample["game"] == GAME and len(sample["annotations"]) > 80
 
 
-def test_the_trained_bot_beats_the_scripted_ones():
+@pytest.mark.parametrize("n", TRAINED)
+def test_the_trained_bot_beats_the_scripted_ones(n):
     from tabletop_rl.rl.agents import PolicyAgent, load_npz
-    params, meta = load_npz(Path(__file__).resolve().parent.parent / "models/splendor-v2/latest.npz")
-    assert meta["game"] == GAME and meta["total_games"] == PLUGIN.about["bot"]["trained_games"]
-    bot, env, rng, first = PolicyAgent(params), make_env(GAME), random.Random(0), 0
+    params, meta = load_npz(Path(__file__).resolve().parent.parent / "models" / TRAINED[n][0] / "latest.npz")
+    assert meta["game"] == GAME and (n != 3 or meta["total_games"] == PLUGIN.about["bot"]["trained_games"])
+    bot, env, rng, first = PolicyAgent(params), make_env(GAME, n_players=n), random.Random(0), 0
     for seed in range(30):
         env.reset(seed)
         while not env.done:
             p, = env.to_act()
-            env.step({p: bot.act(env, p, rng) if p == seed % 3 else env.scripted("planner")(env, p, rng)})
+            env.step({p: bot.act(env, p, rng) if p == seed % n else env.scripted("planner")(env, p, rng)})
         keys = env.state.rank_keys()
-        first += keys[seed % 3] == max(keys)
-    assert first >= 15                                              # 78% over thousands of games
+        first += keys[seed % n] == max(keys)
+    assert first >= TRAINED[n][1]
 
 
 def test_a_head_start_from_a_scripted_bot(tmp_path):

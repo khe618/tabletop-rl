@@ -11,7 +11,7 @@ al., "The Update-Equivalence Framework for Decision-Time Planning"
 ``horizon``: how many of the player's own later decisions to play before asking
 the value network (None = to the end of the game).
 
-Matches, one seat of A against two of B, each a network with or without search:
+Matches, one seat of A against B in all the others, each a network with or without search:
 
     python -m tabletop_rl.rl.search --game splendor --a models/splendor-v2/latest.npz --a-sims 16 \\
         --b models/splendor-v2/latest.npz --games 1000
@@ -50,7 +50,9 @@ class Searcher:
     (the others, such as how to pay, keep the network's choice)."""
 
     def __init__(self, params, make: Callable, obs_dim: int, n_actions: int, main: Callable, sims: int = 64,
-                 top: int = 5, min_prob: float = 0.02, horizon: int | None = None, eta: float = 10.0, seed: int = 0):
+                 top: int = 5, min_prob: float = 0.02, horizon: int | None = None, eta: float = 10.0, seed: int = 0,
+                 n_players: int = 3):
+        self.n_players = n_players
         self.make, self.obs_dim, self.n_actions, self.main = make, obs_dim, n_actions, main
         self.sims, self.top, self.min_prob = sims, top, min_prob
         self.horizon, self.eta = horizon, eta
@@ -67,8 +69,8 @@ class Searcher:
         if k > self.cap:
             self.cap = k
             self.v = self.make(k)
-            self.obs = np.empty((3 * k, self.obs_dim), np.float32)
-            self.mask = np.empty((3 * k, self.n_actions), bool)
+            self.obs = np.empty((self.n_players * k, self.obs_dim), np.float32)
+            self.mask = np.empty((self.n_players * k, self.n_actions), bool)
 
     def candidates(self, obs, logits) -> list[tuple[int, np.ndarray]]:
         """(row, its likeliest actions) for every row with a real choice."""
@@ -150,10 +152,10 @@ class Searcher:
 
 def _match(job) -> tuple[np.ndarray, int, float]:
     """A's share of first place in each game, how many moves A searched, and the time that took."""
-    game, a, b, games, seed, kw_a, kw_b = job
+    game, a, b, games, seed, kw_a, kw_b, env_kw = job
     make = importlib.import_module(f"tabletop_rl.games.{game}.search").Searcher
     # a player without search still needs the shapes that a Searcher knows
-    players = [(p, None if isinstance(p, str) else make(p, seed=[seed, k], **(kw or {})), kw is not None)
+    players = [(p, None if isinstance(p, str) else make(p, seed=[seed, k], **env_kw, **(kw or {})), kw is not None)
                for k, (p, kw) in enumerate(((a, kw_a), (b, kw_b)))]
     dims = players[0][1]
     v = dims.make(games)
@@ -169,7 +171,7 @@ def _match(job) -> tuple[np.ndarray, int, float]:
         v.masks_into(m, e, s)
         act = np.zeros(len(e), np.int64)
         for k, (p, searcher, on) in enumerate(players):
-            mine = (s != e % 3) == bool(k)
+            mine = (s != e % dims.n_players) == bool(k)
             if not mine.any():
                 continue
             if searcher is None:
@@ -186,7 +188,7 @@ def _match(job) -> tuple[np.ndarray, int, float]:
         for d in v.step(e, s, act).tolist():
             r = np.asarray(v.rewards(d))
             top = np.isclose(r, r.max())
-            share[d] = top[d % 3] / top.sum()
+            share[d] = top[d % dims.n_players] / top.sum()
 
 
 def one_thread_pool(workers: int):
@@ -203,13 +205,13 @@ def one_thread_pool(workers: int):
 
 
 def match(game: str, a: dict, b: dict | str, games: int, kw_a: dict | None = None, kw_b: dict | None = None, seed: int = 1,
-          workers: int = 4, batch: int = 24) -> dict:
-    """First places of A (one seat, a third of the games in each) against two of B (weights,
-    or a scripted bot's name), all playing their likeliest move; equal strength is 33.3%. ``kw``: search settings, None for none."""
+          workers: int = 4, batch: int = 24, env_kwargs: dict | None = None) -> dict:
+    """First places of A (one seat, each in turn) against B in all the others (weights, or a scripted
+    bot's name), all playing their likeliest move; equal strength is 100% over the number of players. ``kw``: search settings, None for none."""
     if kw_a is None and kw_b is None:
         batch = max(batch, 300)
     n = max(1, round(games / batch))
-    jobs = [(game, a, b, batch, seed * 10_000_000 + i * batch, kw_a, kw_b) for i in range(n)]
+    jobs = [(game, a, b, batch, seed * 10_000_000 + i * batch, kw_a, kw_b, env_kwargs or {}) for i in range(n)]
     with one_thread_pool(workers) as pool:
         res = pool.map(_match, jobs, chunksize=1)
     x = np.concatenate([r[0] for r in res])
@@ -220,12 +222,13 @@ def match(game: str, a: dict, b: dict | str, games: int, kw_a: dict | None = Non
 
 def main(argv=None) -> int:
     from .agents import load_params
-    ap = argparse.ArgumentParser(description="One seat of A against two of B.")
+    ap = argparse.ArgumentParser(description="One seat of A against B in all the others.")
     ap.add_argument("--game", required=True)
     ap.add_argument("--games", type=int, default=1000)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--batch", type=int, default=24, help="games at once in a worker")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--players", type=int, help="how many play, in a game for several numbers")
     for k in "ab":
         ap.add_argument(f"--{k}", required=True,
                         help="weights (.npz)" + (", or a scripted bot" if k == "b" else ""))
@@ -243,7 +246,7 @@ def main(argv=None) -> int:
     t = time.time()
     b = load_params(x["b"])[0] if x["b"].endswith(".npz") else x["b"]
     r = match(x["game"], load_params(x["a"])[0], b, x["games"], kw("a"), kw("b"), x["seed"],
-              x["workers"], x["batch"])
+              x["workers"], x["batch"], {"n_players": x["players"]} if x["players"] else None)
     ms = f", {r['ms_per_move']:.0f} ms per searched move" if r["ms_per_move"] else ""
     print(f"A {kw('a')} against B {kw('b')}: first {r['first']:.1f}% +/- {r['margin']:.1f} "
           f"({r['games']} games, {time.time() - t:.0f}s{ms})", flush=True)

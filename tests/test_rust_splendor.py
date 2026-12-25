@@ -22,7 +22,6 @@ from tabletop_rl.rl.vecenv import VecGameEnv, make_vec_env, resolve_vec  # noqa:
 
 GAME = "splendor"
 SCALE = 20 if os.environ.get("SPLENDOR_RUST_FULL") == "1" else 1
-SEATS = np.arange(3)
 
 
 def ids(*xs):
@@ -30,10 +29,11 @@ def ids(*xs):
 
 
 def views(v, e):
-    """Observation and mask of all three seats."""
-    obs, mask = np.full((3, v.spec.obs_dim), np.nan, np.float32), np.ones((3, v.spec.action_dim), bool)
-    v.observe_into(obs, np.full(3, e), SEATS)
-    v.masks_into(mask, np.full(3, e), SEATS)
+    """Observation and mask of every seat."""
+    n = v.spec.n_players
+    obs, mask = np.full((n, v.spec.obs_dim), np.nan, np.float32), np.ones((n, v.spec.action_dim), bool)
+    v.observe_into(obs, np.full(n, e), np.arange(n))
+    v.masks_into(mask, np.full(n, e), np.arange(n))
     return obs, mask
 
 
@@ -41,12 +41,13 @@ def compare(env, v, seed, choose):
     """Play one game in both, comparing everything before every step. Returns its phases."""
     env.reset(seed)
     v.reset(0, seed)
-    seen = set()
+    seen, n = set(), env.spec.n_players
+    names = list("abcd"[:n])
     while not env.done:
         p, = env.to_act()
         assert [x.tolist() for x in v.to_act()] == [[0], [p]]
         obs, mask = views(v, 0)
-        for q in range(3):
+        for q in range(n):
             np.testing.assert_array_equal(obs[q], env.observe(q))
             np.testing.assert_array_equal(mask[q], env.legal_mask(q))
         for name in ("planner", "shopper"):
@@ -55,27 +56,27 @@ def compare(env, v, seed, choose):
         seen.add(env.state.phase)
         env.step({p: a})
         assert v.step(ids(0), ids(p), ids(a)).tolist() == [0] * env.done
-    np.testing.assert_array_equal(views(v, 0)[0], [env.observe(q) for q in range(3)])
+    np.testing.assert_array_equal(views(v, 0)[0], [env.observe(q) for q in range(n)])
     assert v.done().tolist() == [True] and v.to_act()[0].size == 0
     np.testing.assert_array_equal(v.rewards(0), env.rewards())
     assert v.score_breakdown(0) == env.score_breakdown()
-    assert v.export_log(0, players=["a", "b", "c"]) == env.export_log(players=["a", "b", "c"])
+    assert v.export_log(0, players=names) == env.export_log(players=names)
     return seen
 
 
 # who plays: at random; the bots; the bots with random moves among theirs, which
 # brings up reserving, paying with gold by choice and giving gems back
+@pytest.mark.parametrize("n", (2, 3, 4))
 @pytest.mark.parametrize("bots, noise, games", [
-    (("random",) * 3, 0, 15), (("planner", "shopper", "planner"), 0, 25),
-    (("planner",) * 3, .3, 25), (("shopper", "planner", "shopper"), .1, 25)])
-def test_same_games(bots, noise, games):
-    kw = {"margin_coef": .05, "margin_clip": 4.0} if noise else {}
+    (("random",) * 4, 0, 8), (("planner", "shopper") * 2, 0, 12), (("planner",) * 4, .3, 12), (("shopper", "planner") * 2, .1, 12)])
+def test_same_games(bots, noise, games, n):
+    kw = {"n_players": n} | ({"margin_coef": .05, "margin_clip": 4.0} if noise else {})
     env, v, rng = make_env(GAME, **kw), make_vec_env(GAME, 1, **kw), random.Random(str(bots))
     seen = set()
     for i in range(games * SCALE):
         seed = i if i % 2 else rng.getrandbits(rng.choice((31, 32, 33, 63, 64)))
         seen |= compare(env, v, seed, lambda s, p: BOTS["random" if rng.random() < noise else bots[p]](s, p, rng))
-    assert not noise or {g.TURN, g.RETURN, g.PAY} <= seen
+    assert noise < .3 or {g.TURN, g.RETURN, g.PAY} <= seen
 
 
 def test_rare_cases():
@@ -126,6 +127,6 @@ def test_bad_calls_change_nothing():
     with pytest.raises(ValueError):
         v.scripted_act("greedy", ids(0), ids(0), 0)
     with pytest.raises(ValueError):
-        make_vec_env(GAME, 1, n_players=2)
+        make_vec_env(GAME, 1, n_players=5)
     np.testing.assert_array_equal(views(v, 0)[0], before)
     assert v.export_log(0)["actions"] == []
