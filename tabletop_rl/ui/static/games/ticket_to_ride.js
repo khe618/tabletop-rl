@@ -25,7 +25,7 @@ const ICONS = [
 ];
 const icon = (c, cls = "") => `<svg class="ttr-i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[c]}</svg>`;
 
-const ui = { box: null, ctx: null, view: null, me: 0, play: false, spectator: false, onAct: null, legal: [], picked: null, keep: new Set(), step: null, opts: {} };
+const ui = { box: null, ctx: null, view: null, me: 0, play: false, spectator: false, onAct: null, legal: [], picked: null, allPays: false, keep: new Set(), step: null, opts: {} };
 
 // ------------------------------------------------------------------ the map
 // Our own drawing of the country: the coasts, the Great Lakes, some mountains.
@@ -119,6 +119,15 @@ function seatHtml(ctx, view, p, meSeat) {
 }
 
 // ------------------------------------------------------------------ what to do now
+// Every way to pay for a route. The two tracks of a double route are one choice, as they lie too
+// close together to tell apart with a finger; what they are paid with says which one it is.
+function paysFor(ctx, legal, route) {
+  const seen = new Set();
+  return legal.filter((m) => m.kind === "build" && (m.route === route || m.route === ctx.routes[route].twin))
+    .sort((a, b) => (a.route !== route) - (b.route !== route) || a.locos - b.locos || a.color - b.color)
+    .filter((m) => { const k = `${m.color} ${m.locos}`; return !seen.has(k) && seen.add(k); });
+}
+
 function promptHtml(ctx, view, legal, me) {
   const names = view.to_act.map((p) => ctx.seats[p].name);
   const last = view.last_turns ? `<em>Last call: ${many(view.last_turns, "turn")} left in the game.</em> ` : "";
@@ -129,9 +138,10 @@ function promptHtml(ctx, view, legal, me) {
   }
   if (ui.picked != null) {
     const t = ctx.routes[ui.picked];
-    const pays = legal.filter((m) => m.kind === "build" && m.route === ui.picked).sort((a, b) => a.locos - b.locos || a.color - b.color);
+    const pays = paysFor(ctx, legal, ui.picked), short = pays.filter((m) => m.locos === Math.min(...pays.filter((x) => x.color === m.color).map((x) => x.locos)));
     return `<span>Claim ${esc(ctx.cities[t.a].name)} to ${esc(ctx.cities[t.b].name)} for ${many(t.points, "point")}. Pay with</span>
-      ${pays.map((m) => `<button type="button" class="ttr-pay ttr-c${m.color}" data-act="${m.index}">${[m.real ? `${icon(m.color)}${m.real} ${esc(ctx.cards[m.color])}` : "", m.locos ? `${icon(LOCO, "ttr-wild")}${many(m.locos, "locomotive")}` : ""].filter(Boolean).join(" + ")}</button>`).join("")}
+      ${(ui.allPays ? pays : short).map((m) => `<button type="button" class="ttr-pay ttr-c${m.color}" data-act="${m.index}">${[m.real ? `${icon(m.color)}${m.real} ${esc(ctx.cards[m.color])}` : "", m.locos ? `${icon(LOCO, "ttr-wild")}${many(m.locos, "locomotive")}` : ""].filter(Boolean).join(" + ")}</button>`).join("")}
+      ${!ui.allPays && short.length < pays.length ? `<button type="button" class="ttr-quiet" data-more>Use more locomotives</button>` : ""}
       <button type="button" class="ttr-quiet" data-cancel>Cancel</button>`;
   }
   if (view.phase === "setup" || view.phase === "choose") {
@@ -173,8 +183,10 @@ function draw() {
   };
   const hand = me?.hand ? me.hand.map((n, c) => (n ? card(ctx, c, { n }) : "")).join("") || `<p class="ttr-none">No cards</p>` : "";
   const tickets = me?.tickets?.length ? `<ul>${me.tickets.map((c) => ticketHtml(ctx, c)).join("")}</ul>` : `<p class="ttr-none">None yet</p>`;
+  // a choice already made stays marked while the others choose, and new tickets are chosen beside the ones held
   const offer = choosing ? `<section class="ttr-offer" aria-label="Tickets to choose from"><h3>Tickets on offer</h3><ul>${me.offer.map((c, i) =>
-    ticketHtml(ctx, c, { pick: legal.length ? i : null, on: legal.length ? ui.keep.has(i) : !!(nextKeep >> i & 1) })).join("")}</ul></section>` : "";
+    ticketHtml(ctx, c, { pick: legal.length ? i : null, on: ui.play ? ui.keep.has(i) : !!(nextKeep >> i & 1) })).join("")}</ul>
+    ${me.tickets?.length ? `<h3>${ui.play ? "Your tickets" : "Tickets"}</h3>${tickets.replace("<ul>", `<ul class="ttr-held">`)}` : ""}</section>` : "";
 
   const root = document.createElement("div");
   root.className = `game-ticket_to_ride ttr${ui.spectator ? " ttr-watching" : ""}${demo ? " ttr-demo" : ""}`;
@@ -208,14 +220,37 @@ function point(root, el) {
   root.querySelectorAll("[data-city]").forEach((t) => t.classList.toggle("ttr-point", ends.includes(t.dataset.city)));
 }
 
+// The claimable route nearest to a click on the map: the routes' own click areas overlap near the
+// cities, and on a phone they are only a few pixels wide.
+function nearest(e) {
+  const svg = e.target.closest(".ttr-map svg"), can = new Set(ui.legal.filter((m) => m.kind === "build").map((m) => m.route));
+  if (!svg || !can.size) return null;
+  const box = svg.getBoundingClientRect(), [vx, vy, vw, vh] = svg.getAttribute("viewBox").split(" ").map(Number);
+  const scale = Math.min(box.width / vw, box.height / vh);
+  if (!scale) return null;
+  const x = (e.clientX - box.left - (box.width - vw * scale) / 2) / scale + vx, y = (e.clientY - box.top - (box.height - vh * scale) / 2) / scale + vy;
+  let best = null, least = Math.max(17, 16 / scale);            // within 16 px on the screen
+  for (const i of can) {
+    const { at, len } = curve(ui.ctx, i);
+    for (let k = 0; k <= 24; k++) {
+      const [a, b] = at((12 + (len - 24) * k / 24) / len), d = Math.hypot(a - x, b - y);
+      if (d < least) { least = d; best = i; }
+    }
+  }
+  return best;
+}
+
 function pick(route) {
+  ui.allPays = false;
   ui.picked = route;
   draw();
   ui.box.querySelector(".ttr-prompt [data-act]")?.focus();
 }
 
 function click(e) {
-  const el = e.target.closest("[data-act], [data-keep], [data-cancel], [data-seat], [data-route][role=button]");
+  const near = nearest(e);
+  if (near != null) { pick(near); return; }
+  const el = e.target.closest("[data-act], [data-keep], [data-more], [data-cancel], [data-seat], [data-route][role=button]");
   if (!el) return;
   if (el.dataset.act != null) {
     const act = ui.onAct;
@@ -226,6 +261,10 @@ function click(e) {
     if (!ui.keep.delete(i)) ui.keep.add(i);
     draw();
     ui.box.querySelector(`[data-keep="${i}"]`)?.focus();
+  } else if (el.dataset.more != null) {
+    ui.allPays = true;
+    draw();
+    ui.box.querySelector(".ttr-prompt [data-act]")?.focus();
   } else if (el.dataset.cancel != null) { ui.picked = null; draw(); }
   else if (el.dataset.seat != null) { ui.me = +el.dataset.seat; draw(); }
   else pick(+el.dataset.route);

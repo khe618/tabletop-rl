@@ -8,7 +8,7 @@
   kept (all choose at once). Tickets given back go under the pile.
 - A turn is one of: take 2 cards (from the deck or face up; a face-up locomotive is the
   whole turn, and can't be the second card), claim a route, or draw 3 tickets and keep at
-  least 1. The discards are shuffled into a new deck when it runs out.
+  least 1. The discards are shuffled into a new deck as soon as it runs out.
 - Claiming a route of length n takes n trains and n cards of its colour (any one colour on
   a grey route). Locomotives may stand in for any number of them, or for all.
 - Of a double route only one can be claimed with 2 or 3 players; with 4 or 5 nobody may
@@ -352,15 +352,24 @@ class State:
         self.turn = (p + 1) % self.n
 
     def _pop(self) -> int:
-        if not self.deck:
+        self._restock()
+        return self.deck.pop()
+
+    def _restock(self) -> None:
+        """An empty deck: the discards are shuffled into a new one."""
+        if not self.deck and any(self.discard):
             self.deck = [c for c, n in enumerate(self.discard) for _ in range(n)]
             self.discard = [0] * N_CARDS
             self.rng.shuffle(self.deck)
-        return self.deck.pop()
 
     def _refill(self) -> None:
-        """Five cards face up; three locomotives among them: all five go and five new
-        ones come (unless the cards not in anyone's hand are too few to end that)."""
+        """Five cards face up, and a new deck at once if that (or a draw) took the last card."""
+        self._fill_market()
+        self._restock()
+
+    def _fill_market(self) -> None:
+        """Three locomotives among the five: all five go and five new ones come (unless
+        the cards not in anyone's hand are too few to end that)."""
         while True:
             while len(self.market) < MARKET and self.cards_to_draw():
                 self.market.append(self._pop())

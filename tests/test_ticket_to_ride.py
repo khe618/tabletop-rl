@@ -162,6 +162,20 @@ def test_discards_make_a_new_deck():
     assert not s.legal_mask(1)[g.DRAW_DECK] and s.legal_mask(1)[g.DRAW_OPEN + 1]
 
 
+def test_the_new_deck_is_made_as_soon_as_the_old_one_runs_out():
+    s = started()
+    s.deck, s.discard = [3], [0, 2, 0, 0, 0, 0, 0, 0, 0]
+    s.market = [1, 1, 1, 2, 2]
+    s.step({0: g.DRAW_DECK})
+    assert s.deck == [1, 1] and not any(s.discard)          # before the next card is drawn
+    s = started()                                           # no discards yet: the next ones make the deck
+    t = next(i for i, r in enumerate(g.ROUTES) if r[2] == 2 and r[3] is None)
+    s.deck, s.discard, s.market = [], [0] * 9, [1, 1, 1, 2, 2]
+    s.hands[0] = [2, 0, 0, 0, 0, 0, 0, 0, 0]
+    s.step({0: g.BUILD_INDEX[t, 0, 0]})
+    assert s.deck == [0, 0] and not any(s.discard)
+
+
 def pays(s, p, t):
     return {(g.COLORS[c] if c < g.LOCO else "all", k) for t2, c, k in g.BUILDS
             if t2 == t and s.legal_mask(p)[g.BUILD_INDEX[t2, c, k]]}

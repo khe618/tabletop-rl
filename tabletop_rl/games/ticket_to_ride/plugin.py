@@ -113,7 +113,8 @@ class TicketToRidePlugin:
                     "tickets, and what lies on the table."),
         "credit": ("Ticket to Ride is a game by Alan R. Moon, published by Days of Wonder. This is an unofficial fan "
                    "project with its own artwork; the name and the game belong to their owners."),
-        "official_rules": "https://www.daysofwonder.com/tickettoride/en/usa/",
+        "official_rules": ("https://cdn.svc.asmodee.net/production-daysofwonder/uploads/2024/07/"
+                           "7201-T2R-Rules-EN-20240423_LOWRES.pdf"),
     }
 
     # ------------------------------------------------------------- logs
