@@ -2,15 +2,15 @@
 //! from `p`'s side. `G` numbers about the whole game, one token of `F` numbers for every
 //! feature that is occupied or can still grow, and one of `H` for every empty place beside
 //! a tile: which features meet there, whose they are and what filling it would finish.
-//! Three players.
+//! There is room for `N` seats, in turn order from `p`; those a game doesn't have stay 0.
 
-use crate::state::{State, MEEPLES};
+use crate::state::{State, MAX_PLAYERS, MEEPLES};
 use crate::tiles::{tables, COUNTS, ROAD, MAX_SEGS, FIELD, MONASTERY, N_KINDS, N_TILES, OPEN, CITY};
 
-pub const N: usize = 3;
-pub const F: usize = 36;
-pub const H: usize = 48;
-pub const G: usize = 2 + N + 2 + N * (MEEPLES as usize + 1) + 3 * N + 2 * N + N_KINDS + 2;
+pub const N: usize = MAX_PLAYERS;
+pub const F: usize = 27 + 3 * N;
+pub const H: usize = 12 + 12 * N;
+pub const G: usize = 2 + N + (N - 1) + N * (MEEPLES as usize + 1) + 3 * N + 3 * (N - 1) + N_KINDS + (N - 1);
 
 /// One feature while it is being described.
 #[derive(Clone, Copy, Default)]
@@ -26,7 +26,7 @@ struct Row {
     own_meeples: u8,
     rival_worth: i32,
     free_worth: i32,
-    rivals: [bool; 2],
+    rivals: [bool; N - 1],
 }
 
 pub struct Encoded {
@@ -55,10 +55,10 @@ fn chance(good: u8, all: usize, draws: f32) -> f32 {
 }
 
 pub fn encode(s: &State, p: usize) -> Encoded {
-    debug_assert_eq!(s.n, N);
+    let n = s.n;
     let t = tables();
     let left = s.tiles_left();
-    let own = left as f32 / N as f32;
+    let own = left as f32 / n as f32;
     let mut row_of = [u16::MAX; N_TILES * MAX_SEGS];
     let mut rows: Vec<Row> = Vec::with_capacity(64);
     let mut worth: Vec<i32> = Vec::with_capacity(64);
@@ -139,8 +139,8 @@ pub fn encode(s: &State, p: usize) -> Encoded {
                     w.free_worth = w.free_worth.max(v);
                 }
                 w.own_meeples = w.own_meeples.max(f.meeples[p]);
-                for d in 1..N {
-                    let c = f.meeples[(p + d) % N];
+                for d in 1..n {
+                    let c = f.meeples[(p + d) % n];
                     if c > 0 {
                         w.rivals[d - 1] = true;
                         w.rival_meeples = w.rival_meeples.max(c);
@@ -193,8 +193,8 @@ pub fn encode(s: &State, p: usize) -> Encoded {
             _ => {}
         }
         let sure_of = if f.kind == FIELD { full } else { v + w.p_shut * (full - v) };
-        for d in 0..N {
-            if f.leads((p + d) % N) {
+        for d in 0..n {
+            if f.leads((p + d) % n) {
                 sure[d] += v;
                 e.expect[d] += sure_of;
             }
@@ -204,44 +204,44 @@ pub fn encode(s: &State, p: usize) -> Encoded {
         }
         let mut o = [0.0f32; F];
         o[f.kind as usize] = 1.0;
-        for d in 0..N {
-            let q = (p + d) % N;
+        for d in 0..n {
+            let q = (p + d) % n;
             o[4 + d] = f.meeples[q] as f32 / 2.0;
-            o[7 + d] = f.leads(q) as u8 as f32;
+            o[4 + N + d] = f.leads(q) as u8 as f32;
         }
-        o[10] = f.empty() as u8 as f32;
-        o[11] = f.size() as f32 / 8.0;
-        o[12] = f.pennants as f32 / 3.0;
-        o[13] = v / 10.0;
-        o[14] = full / 10.0;
-        o[15] = f.open as f32 / 4.0;
-        o[16] = w.holes as f32 / 4.0;
-        o[17] = (w.holes == 1) as u8 as f32;
-        o[18] = (w.holes == 2) as u8 as f32;
-        o[19] = w.min_fit.min(30) as f32 / 10.0;
-        o[20] = w.min_close.min(30) as f32 / 10.0;
-        o[21] = w.p_shut;
-        o[22] = w.p_fill;
-        o[23] = (w.min_fit == 0) as u8 as f32;
-        o[24] = left as f32 / N_TILES as f32;
-        o[25] = done as f32 / 4.0;
-        o[26] = coming / 4.0;
-        o[27] = near as f32 / 4.0;
-        o[28] = w.rival_meeples as f32 / 2.0;
-        o[29] = w.own_meeples as f32 / 2.0;
-        o[30] = w.rival_worth as f32 / 10.0;
-        o[31] = w.free_worth as f32 / 10.0;
-        o[32] = w.rivals[0] as u8 as f32;
-        o[33] = w.rivals[1] as u8 as f32;
-        o[34] = sure_of / 10.0;
-        o[35] = (left < 2 * N) as u8 as f32;
+        let m = &mut o[4 + 2 * N..];
+        m[0] = f.empty() as u8 as f32;
+        m[1] = f.size() as f32 / 8.0;
+        m[2] = f.pennants as f32 / 3.0;
+        m[3] = v / 10.0;
+        m[4] = full / 10.0;
+        m[5] = f.open as f32 / 4.0;
+        m[6] = w.holes as f32 / 4.0;
+        m[7] = (w.holes == 1) as u8 as f32;
+        m[8] = (w.holes == 2) as u8 as f32;
+        m[9] = w.min_fit.min(30) as f32 / 10.0;
+        m[10] = w.min_close.min(30) as f32 / 10.0;
+        m[11] = w.p_shut;
+        m[12] = w.p_fill;
+        m[13] = (w.min_fit == 0) as u8 as f32;
+        m[14] = left as f32 / N_TILES as f32;
+        m[15] = done as f32 / 4.0;
+        m[16] = coming / 4.0;
+        m[17] = near as f32 / 4.0;
+        m[18] = w.rival_meeples as f32 / 2.0;
+        m[19] = w.own_meeples as f32 / 2.0;
+        m[20] = w.rival_worth as f32 / 10.0;
+        m[21] = w.free_worth as f32 / 10.0;
+        (0..N - 1).for_each(|d| o[26 + 2 * N + d] = w.rivals[d] as u8 as f32);
+        o[F - 2] = sure_of / 10.0;
+        o[F - 1] = (left < 2 * n) as u8 as f32;
         e.tokens.push(o);
     }
 
     let monasteries: Vec<(u8, u8, usize, u8)> = rows.iter().filter(|w| s.feat(w.root).kind == MONASTERY)
         .map(|w| {
             let (t, f) = (s.tiles[w.root / MAX_SEGS], s.feat(w.root));
-            (t.x, t.y, (0..N).find(|&d| f.meeples[(p + d) % N] > 0).unwrap_or(0), w.holes)
+            (t.x, t.y, (0..n).find(|&d| f.meeples[(p + d) % n] > 0).unwrap_or(0), w.holes)
         }).collect();
     let mut from = 0;
     for (&(end, fit, open), &(x, y)) in spans.iter().zip(&s.edge) {
@@ -260,18 +260,18 @@ pub fn encode(s: &State, p: usize) -> Encoded {
                 o[8 + kind] += 0.5;
                 continue;
             }
-            for d in 0..N {
-                let q = (p + d) % N;
+            for d in 0..n {
+                let q = (p + d) % n;
                 let at = 11 + 3 * d + kind;
                 o[at] += f.meeples[q] as f32 / 2.0;
                 if f.leads(q) {
-                    o[at + 9] += v;
+                    o[at + 3 * N] += v;
                     if kind < 2 && w.holes == 1 {
                         // filling this place could finish it
-                        o[29 + 4 * d] += v;
-                        o[30 + 4 * d] += shut as f32 / 10.0;
-                        o[31 + 4 * d] += chance(shut, left, own);
-                        o[32 + 4 * d] += f.meeples[q] as f32 / 2.0;
+                        o[11 + 6 * N + 4 * d] += v;
+                        o[12 + 6 * N + 4 * d] += shut as f32 / 10.0;
+                        o[13 + 6 * N + 4 * d] += chance(shut, left, own);
+                        o[14 + 6 * N + 4 * d] += f.meeples[q] as f32 / 2.0;
                     }
                 }
             }
@@ -279,11 +279,11 @@ pub fn encode(s: &State, p: usize) -> Encoded {
         from = end;
         for &(a, b, d, holes) in &monasteries {
             if a.abs_diff(x) <= 1 && b.abs_diff(y) <= 1 {
-                o[41 + d] += 0.5;
-                o[44 + d] += (holes <= 2) as u8 as f32;
+                o[11 + 10 * N + d] += 0.5;
+                o[11 + 11 * N + d] += (holes <= 2) as u8 as f32;
             }
         }
-        o[47] = (left < 2 * N) as u8 as f32;
+        o[H - 1] = (left < 2 * n) as u8 as f32;
         e.places.push(o);
     }
 
@@ -295,12 +295,12 @@ pub fn encode(s: &State, p: usize) -> Encoded {
     };
     put(left as f32 / N_TILES as f32);
     put((-(left as f32) / 8.0).exp());
-    let seat = |d: usize| (p + d) % N;
-    let score: [f32; N] = std::array::from_fn(|d| s.score[seat(d)] as f32);
+    let seat = |d: usize| (p + d) % n;
+    let score: [f32; N] = std::array::from_fn(|d| if d < n { s.score[seat(d)] as f32 } else { 0.0 });
     (0..N).for_each(|d| put(score[d] / 50.0));
-    (1..N).for_each(|d| put((score[0] - score[d]) / 20.0));
+    (1..N).for_each(|d| put(if d < n { (score[0] - score[d]) / 20.0 } else { 0.0 }));
     for d in 0..N {
-        (0..=MEEPLES).for_each(|c| put((s.supply[seat(d)] == c) as u8 as f32));
+        (0..=MEEPLES).for_each(|c| put((d < n && s.supply[seat(d)] == c) as u8 as f32));
     }
     for d in 0..N {
         e.expect[d] += score[d];
@@ -310,14 +310,17 @@ pub fn encode(s: &State, p: usize) -> Encoded {
     (0..N).for_each(|d| put(e.expect[d] / 50.0));
     (0..N).for_each(|d| put(e.expect[d] / 50.0 * left as f32 / N_TILES as f32));
     for d in 1..N {
+        if d >= n {
+            (0..3).for_each(|_| put(0.0));
+            continue;
+        }
         put((sure[0] - sure[d]) / 20.0);
         put((e.expect[0] - e.expect[d]) / 20.0);
         put(((e.expect[0] - e.expect[d]) / 4.0).tanh() * (1.0 - left as f32 / N_TILES as f32));
     }
     (0..N_KINDS).for_each(|k| put(s.left[k] as f32 / COUNTS[k] as f32));
     // who still draws a tile when the turns left don't come out even
-    put((left % N >= 1) as u8 as f32);
-    put((left % N >= 2) as u8 as f32);
+    (1..N).for_each(|d| put((left % n >= d) as u8 as f32));
     debug_assert_eq!(at, G);
     e
 }
