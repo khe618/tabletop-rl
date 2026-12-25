@@ -1,4 +1,4 @@
-"""Thinking ahead in a live game of Fairweather (``tabletop_rl.rl.lookahead``)."""
+"""Thinking ahead in a live game of Catan (``tabletop_rl.rl.lookahead``)."""
 
 from __future__ import annotations
 

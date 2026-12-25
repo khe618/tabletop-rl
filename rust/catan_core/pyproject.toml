@@ -3,7 +3,7 @@ requires = ["maturin>=1.5,<2"]
 build-backend = "maturin"
 
 [project]
-name = "fairweather_core"
+name = "catan_core"
 version = "0.1.0"
 requires-python = ">=3.12"
 

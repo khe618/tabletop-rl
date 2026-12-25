@@ -1,11 +1,11 @@
-"""A head start for self-play: a network that has watched the scripted ``merchant`` play itself.
+"""A head start for self-play: a network that has watched the scripted ``trader`` play itself.
 
-    python -m tabletop_rl.games.fairweather.teach --out runs/fairweather/init.pt
-    python -m tabletop_rl.rl.train --game fairweather --run-dir runs/fairweather --minutes 60 \\
-        --config tabletop_rl/games/fairweather/training.json --set init_from=runs/fairweather/init.pt
+    python -m tabletop_rl.games.catan.teach --out runs/catan/init.pt
+    python -m tabletop_rl.rl.train --game catan --run-dir runs/catan --minutes 60 \\
+        --config tabletop_rl/games/catan/training.json --set init_from=runs/catan/init.pt
 
-From random play, games are four times as long, almost nobody builds, and self-play takes hours
-to get anywhere. The network learns the merchant's moves, with some of the chance spread over all
+From random play, games go on for ever, almost nobody builds, and self-play takes hours
+to get anywhere. The network learns the trader's moves, with some of the chance spread over all
 others (``--open``) so that it goes on trying things, and who won.
 """
 
@@ -22,12 +22,12 @@ import torch
 from tabletop_rl.rl.policy import make_net
 
 from .env import N_ACTIONS, OBS_DIM
-from .vec_env import FairweatherVecEnv
+from .vec_env import CatanVecEnv
 
 
 def watch(games: int, seed: int) -> tuple[np.ndarray, ...]:
-    """Every decision of that many games of merchants: (observations, legal moves, move, result)."""
-    v = FairweatherVecEnv(games, seed)
+    """Every decision of that many games of traders: (observations, legal moves, move, result)."""
+    v = CatanVecEnv(games, seed)
     parts, turn = [], 0
     while True:
         e, s = v.to_act()
@@ -36,7 +36,7 @@ def watch(games: int, seed: int) -> tuple[np.ndarray, ...]:
         o, m = np.empty((len(e), OBS_DIM), np.float32), np.empty((len(e), N_ACTIONS), bool)
         v.observe_into(o, e, s)
         v.masks_into(m, e, s)
-        a = v.scripted_act("merchant", e, s, seed + turn)
+        a = v.scripted_act("trader", e, s, seed + turn)
         parts.append((o.astype(np.float16), m, a, e, s))
         v.step(e, s, a)
         turn += 1
@@ -49,7 +49,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True)
     ap.add_argument("--config", default=str(Path(__file__).parent / "training.json"), help="the network's sizes")
-    ap.add_argument("--games", type=int, default=4000)
+    ap.add_argument("--games", type=int, default=1600)
     ap.add_argument("--open", type=float, default=0.1)
     ap.add_argument("--batch", type=int, default=2048)
     ap.add_argument("--lr", type=float, default=1e-3)
@@ -60,7 +60,7 @@ def main(argv=None) -> int:
     torch.manual_seed(0)
     model = make_net(net)
     opt = torch.optim.Adam(model.parameters(), lr=x.lr)
-    t, chunk = time.time(), 500
+    t, chunk = time.time(), 200
     for k in range(max(1, x.games // chunk)):
         obs, mask, act, res = watch(chunk, 1_000_000 + k * chunk)
         sums, n = np.zeros(3), 0

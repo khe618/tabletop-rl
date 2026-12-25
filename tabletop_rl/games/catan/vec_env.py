@@ -1,26 +1,27 @@
-"""Batched Fairweather (``tabletop_rl.rl.vecenv.VecGameEnv``) over ``fairweather_core.VecEnv``."""
+"""Batched Catan (``tabletop_rl.rl.vecenv.VecGameEnv``) over ``catan_core.VecEnv``."""
 
 from __future__ import annotations
 
 from typing import Mapping, Sequence
 
 import numpy as np
-import fairweather_core as _fc
+import catan_core as _cc
 
 from tabletop_rl.rl.env import EnvSpec
 
-from .env import MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, N_PLAYERS, OBS_DIM, FairweatherEnv, game_log
+from .env import MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, N_PLAYERS, OBS_DIM, CatanEnv, game_log
 
 
-class FairweatherVecEnv:
-    """``n_envs`` games; slot ``i`` starts from seed ``seed + i``."""
+class CatanVecEnv:
+    """``n_envs`` games; slot ``i`` starts from seed ``seed + i``. Forced moves, such as
+    rolling the dice without a card to play, are made at once."""
 
-    name = FairweatherEnv.name
-    scripted_names = FairweatherEnv.scripted_names
-    eval_opponents = FairweatherEnv.eval_opponents
+    name = CatanEnv.name
+    scripted_names = CatanEnv.scripted_names
+    eval_opponents = CatanEnv.eval_opponents
 
     def __init__(self, n_envs: int, seed: int = 0, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP):
-        v = _fc.VecEnv(int(n_envs), int(seed), float(margin_coef), float(margin_clip))
+        v = _cc.VecEnv(int(n_envs), int(seed), float(margin_coef), float(margin_clip), hurry=True)
         self._v = v
         self.n_envs = int(n_envs)
         self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, N_PLAYERS)
@@ -45,4 +46,4 @@ class FairweatherVecEnv:
         return game_log(v.seed(e), v.history(e), annotations, players, v.scores(e) if v.done([e])[0] else None)
 
 
-VEC_ENV_FACTORY = FairweatherVecEnv
+VEC_ENV_FACTORY = CatanVecEnv

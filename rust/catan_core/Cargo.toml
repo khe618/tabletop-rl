@@ -1,12 +1,12 @@
 [package]
-name = "fairweather_core"
+name = "catan_core"
 version = "0.1.0"
 edition = "2021"
-description = "Fairweather rules engine and scripted bots, exposed to Python via PyO3"
+description = "Catan rules engine and scripted bots, exposed to Python via PyO3"
 publish = false
 
 [lib]
-name = "fairweather_core"
+name = "catan_core"
 crate-type = ["cdylib", "rlib"]
 
 [features]

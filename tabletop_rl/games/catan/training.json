@@ -1,0 +1,20 @@
+{
+  "game": "catan",
+  "workers": 4,
+  "envs_per_worker": 48,
+  "games_per_iter": 192,
+  "items": [[219, 54, 27, [0, 54]], [1677, 72, 36, [108]], [4269, 19, 14, [180]], [4535, 20, 18, [213]], [4895, 5, 27, [202, 233, 238]], [5030, 3, 13, [199, 247]]],
+  "item_width": 32,
+  "hidden": [256, 256],
+  "lr": 0.001,
+  "minibatch": 4096,
+  "epochs": 2,
+  "ent_coef": 0.015,
+  "ent_coef_final": 0.004,
+  "ent_anneal_iters": 400,
+  "p_self": 0.6,
+  "p_frozen": 0.35,
+  "pool_size": 8,
+  "pool_every": 20,
+  "ckpt_every": 100
+}

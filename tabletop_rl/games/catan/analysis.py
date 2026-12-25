@@ -1,9 +1,9 @@
 """What each move of a finished game was worth, for the site's game reviews (the contract is
 in ``tabletop_rl/ui/analysis.py``).
 
-Every number is a share of wins over many ways the weather and the orders could have gone on,
+Every number is a share of wins over many ways the game could have gone on,
 with the network playing all seats to the end of the game. The moves compared at a decision
-meet the same weather: ``loss`` is how much less often a move wins than the best of them, and
+meet the same dice and hidden cards: ``loss`` is how much less often a move wins than the best of them, and
 ``se`` the standard error of that difference.
 """
 
@@ -13,7 +13,7 @@ from typing import Callable, Iterator
 
 import numpy as np
 
-from .env import N_ACTIONS, N_PLAYERS, OBS_DIM, FairweatherEnv
+from .env import N_ACTIONS, N_PLAYERS, OBS_DIM, CatanEnv
 from .search import Searcher, make
 
 TOP, MIN_PROB = 4, 0.02
@@ -31,10 +31,10 @@ class Analyst:
         self.pause = pause or (lambda: None)
         self.search = Searcher(params, horizon=None, sims=BLOCK, seed=seed)
 
-    def _chances(self, env: FairweatherEnv) -> list[float]:
-        """Everyone's share of wins when the game is played out ``CHANCES`` times."""
+    def _chances(self, env: CatanEnv) -> list[float]:
+        """Everyone's share of wins when the game is played out ``CHANCES`` times, everybody's cards as they are."""
         v, wins = make(CHANCES), np.zeros(N_PLAYERS)
-        v.fork(env.game, 0, 0, np.arange(CHANCES), self.search.rng.integers(0, 2 ** 62, CHANCES))
+        v.fork(env.game, 0, None, np.arange(CHANCES), self.search.rng.integers(0, 2 ** 62, CHANCES))
         o, m = np.empty((CHANCES, OBS_DIM), np.float32), np.empty((CHANCES, N_ACTIONS), bool)
         while True:
             e, s = v.to_act()
@@ -52,7 +52,7 @@ class Analyst:
                        "moves": {i: dict(m) for i, m in (known.get("moves") or {}).items()}}
         review = {(int(i), int(p)) for p, at in ((raw.get("review") or {}).get("steps") or {}).items() for i in at}
         notes = raw.get("annotations") or {}
-        env = FairweatherEnv()
+        env = CatanEnv()
         env.reset(raw["seed"])
         for i, (p, a) in enumerate(raw["actions"]):
             at, seat = str(i), str(p)
@@ -70,7 +70,7 @@ class Analyst:
             block["wins"][str(len(raw["actions"]))] = [float(q > 0.5) for q in env.rewards()]
         yield 1.0, block
 
-    def _decision(self, env: FairweatherEnv, p: int, played: int, probs: dict[int, float]) -> dict[str, list[float]]:
+    def _decision(self, env: CatanEnv, p: int, played: int, probs: dict[int, float]) -> dict[str, list[float]]:
         """``{action: [win, loss, se]}``; {} if there was nothing to compare."""
         cands = [a for a in sorted(probs, key=lambda a: -probs[a])[:TOP] if probs[a] >= MIN_PROB]
         cands += [played] if played not in cands else []

@@ -1,6 +1,6 @@
-//! The Python module `fairweather_core`: `VecEnv`, many games behind one numpy-friendly object
+//! The Python module `catan_core`: `VecEnv`, many games behind one numpy-friendly object
 //! (`tabletop_rl/rl/vecenv.py` has the contract), which can also show single games, and the
-//! chart. One seat acts at a time, so `step` plays every action at once. A finished game
+//! island. One seat acts at a time, so `step` plays every action at once. A finished game
 //! stays finished until `reset`.
 
 use numpy::{PyArray1, PyArrayMethods, PyReadwriteArray2, PyUntypedArrayMethods};
@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::bots::{self, BOT_NAMES};
-use crate::chart::*;
+use crate::board::*;
 use crate::obs::{observe, OBS_DIM, REST, SETS};
 use crate::rng::Rng;
 use crate::state::*;
@@ -42,18 +42,19 @@ struct Slot {
 
 impl Slot {
     fn new(seed: u64, quiet: bool) -> Self {
-        let mut g = State::deal(seed);
+        let mut g = State::deal(seed, N);
         g.quiet = quiet;
         Slot { g, seed, history: Vec::new() }
     }
 }
 
-#[pyclass(module = "fairweather_core")]
+#[pyclass(module = "catan_core")]
 pub struct VecEnv {
     slots: Vec<Slot>,
     margin_coef: f64,
     margin_clip: f64,
     quiet: bool,
+    hurry: bool,
 }
 
 impl VecEnv {
@@ -82,12 +83,13 @@ impl VecEnv {
 #[pymethods]
 impl VecEnv {
     /// `n_envs` games; game `i` starts from seed `seed + i`. With `events`, `events(i)` tells
-    /// what the last action did.
+    /// what the last action did. With `hurry`, `step` goes on by itself while there is only one
+    /// legal action, such as to roll the dice: nothing to learn there.
     #[new]
-    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false))]
-    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, events: bool) -> Self {
+    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false, hurry = false))]
+    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, events: bool, hurry: bool) -> Self {
         let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), !events)).collect();
-        VecEnv { slots, margin_coef, margin_clip, quiet: !events }
+        VecEnv { slots, margin_coef, margin_clip, quiet: !events, hurry }
     }
 
     /// Start a new game in slot `env_id`, dealt from `seed`.
@@ -97,20 +99,23 @@ impl VecEnv {
         Ok(())
     }
 
-    /// Copy game `src_env` of `src` into slots `env_ids`, each with its own weather
-    /// and orders to come, from its seed (all seats know the same, so `seat` changes nothing). The
-    /// copies have no history or seed of their own, so they can't be exported as logs.
-    fn fork(&mut self, src: PyRef<'_, VecEnv>, src_env: i64, seat: usize, env_ids: &Bound<'_, PyAny>,
+    /// Copy game `src_env` of `src` into slots `env_ids`, each with its own guess at
+    /// what `seat` can't know (`State::redeal`), from its seed; with no seat, all cards stay as
+    /// they are, and only the luck to come is new. The copies have no history or seed of their own, so they can't be exported as logs.
+    fn fork(&mut self, src: PyRef<'_, VecEnv>, src_env: i64, seat: Option<usize>, env_ids: &Bound<'_, PyAny>,
             seeds: &Bound<'_, PyAny>) -> PyResult<()> {
         let (ids, seeds) = (idx_vec(env_ids)?, idx_vec(seeds)?);
-        if ids.len() != seeds.len() || seat >= N {
+        if ids.len() != seeds.len() || seat.is_some_and(|p| p >= N) {
             return Err(verr("env_ids and seeds differ in length, or the seat is out of range"));
         }
         let from = src.slot(src_env)?;
         for (&e, &sd) in ids.iter().zip(&seeds) {
             self.slot(e)?;
             let mut g = from.g.clone();
-            g.redeal(Rng(sd as u64));
+            match seat {
+                Some(p) => g.redeal(p, Rng(sd as u64)),
+                None => g.reseed(Rng(sd as u64)),
+            }
             self.slots[e as usize] = Slot { g, seed: 0, history: Vec::new() };
         }
         Ok(())
@@ -165,7 +170,7 @@ impl VecEnv {
         if acts.len() != pairs.len() {
             return Err(verr("actions and env_ids differ in length"));
         }
-        let slots = &mut self.slots;
+        let (slots, hurry) = (&mut self.slots, self.hurry);
         let res: Result<Vec<i64>, String> = py.detach(|| {
             let mut finished = Vec::new();
             for (&(e, p), &a) in pairs.iter().zip(&acts) {
@@ -175,6 +180,11 @@ impl VecEnv {
                 }
                 s.g.step(usize::try_from(a).unwrap_or(N_ACTIONS)).map_err(|m| format!("env {e}: {m}"))?;
                 s.history.push((p as u8, a as u8));
+                while let Some(a) = s.g.only().filter(|_| hurry) {
+                    let q = s.g.actor;
+                    s.g.step(a)?;
+                    s.history.push((q as u8, a as u8));
+                }
                 if s.g.over {
                     finished.push(e as i64);
                 }
@@ -200,19 +210,21 @@ impl VecEnv {
         Ok(PyArray1::from_slice(py, &r))
     }
 
-    /// Renown per seat as it stands, by where it came from, and the goods left.
+    /// Points per seat as they stand, by where they came from.
     fn scores<'py>(&self, py: Python<'py>, env_id: i64) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let g = &self.slot(env_id)?.g;
         let one = |p: usize| {
             let d = PyDict::new(py);
-            for (key, n) in ["houses", "lights", "orders", "range"].iter().zip(g.renown(p)) {
-                d.set_item(key, n)?;
-            }
-            d.set_item("total", g.score(p))?;
-            d.set_item("goods", count(&g.goods[p]))?;
+            let (houses, cities, _) = g.built(p);
+            d.set_item("settlements", houses)?;
+            d.set_item("cities", 2 * cities)?;
+            d.set_item("road", if g.longest == p as u8 { 2 } else { 0 })?;
+            d.set_item("army", if g.army == p as u8 { 2 } else { 0 })?;
+            d.set_item("cards", g.points(p) - g.open_points(p))?;
+            d.set_item("total", g.points(p))?;
             Ok(d)
         };
-        (0..N).map(one).collect()
+        (0..g.n).map(one).collect()
     }
 
     /// Every (seat, action) so far.
@@ -230,57 +242,56 @@ impl VecEnv {
         Ok(self.slot(env_id)?.g.legal())
     }
 
-    /// Everything about a game. Seats are numbers and nobody is None; an island's houses are in
-    /// the order they were built.
+    /// Everything about a game, hidden cards too. Seats are numbers and nobody is None.
     fn view<'py>(&self, py: Python<'py>, env_id: i64) -> PyResult<Bound<'py, PyDict>> {
         let g = &self.slot(env_id)?.g;
         let some = |x: u8| (x != NONE).then_some(u32::from(x));
+        let list = |c: &[u8]| c.iter().map(|&x| u32::from(x)).collect::<Vec<_>>();
         let d = PyDict::new(py);
         d.set_item("over", g.over)?;
-        d.set_item("day", g.day)?;
-        d.set_item("round", g.round())?;
+        d.set_item("turns", g.turns)?;
         d.set_item("turn", g.turn)?;
         d.set_item("actor", g.actor)?;
         d.set_item("phase", format!("{:?}", g.phase).to_lowercase())?;
-        d.set_item("weather", g.weather.iter().filter_map(|&x| some(x)).collect::<Vec<_>>())?;
-        d.set_item("deck", g.deck.map(u32::from).to_vec())?;
+        d.set_item("rolled", g.rolled)?;
+        d.set_item("dice", list(&g.dice))?;
+        d.set_item("terrain", list(&g.board.terrain))?;
+        d.set_item("tokens", list(&g.board.token))?;
+        d.set_item("harbors", list(&g.board.harbor))?;
+        d.set_item("robber", g.robber)?;
+        d.set_item("houses", g.house.map(some).to_vec())?;
+        d.set_item("cities", g.city.to_vec())?;
+        d.set_item("roads", g.road.map(some).to_vec())?;
+        d.set_item("bank", list(&g.bank))?;
+        d.set_item("deck", g.deck.iter().map(|&n| u32::from(n)).sum::<u32>())?;
+        d.set_item("longest", some(g.longest))?;
+        d.set_item("army", some(g.army))?;
         d.set_item("offers", g.offers)?;
-        // (good given, how many, good asked for, how many)
-        d.set_item("offer", g.offer.map(|o| (o.give, o.gives, o.get, o.gets)))?;
-        d.set_item("yes", g.yes.to_vec())?;
-        d.set_item("toll", some(g.toll))?;
-        d.set_item("ferries", g.ferry.map(some).to_vec())?;
-        d.set_item("orders", g.orders.map(some).to_vec())?;
-        d.set_item("placing", g.placing().to_vec())?;
-        let isles = (0..ISLES).map(|i| {
+        d.set_item("give", list(&g.give))?;
+        d.set_item("get", list(&g.get))?;
+        // the offers already made this turn
+        d.set_item("made", g.made.iter().map(|(a, b)| (list(a), list(b))).collect::<Vec<_>>())?;
+        d.set_item("yes", g.yes[..g.n].to_vec())?;
+        d.set_item("more", g.more)?;
+        d.set_item("dev_played", g.dev_played)?;
+        d.set_item("last_house", (g.phase == Phase::Lay).then(|| g.last_house()))?;
+        let seats = (0..g.n).map(|p| {
             let d = PyDict::new(py);
-            d.set_item("good", g.good[i])?;
-            d.set_item("signs", g.signs[i].map(u32::from).to_vec())?;
-            d.set_item("houses", g.houses[i].iter().filter_map(|&x| some(x)).collect::<Vec<_>>())?;
-            d.set_item("light", some(g.light[i]))?;
-            Ok(d)
-        }).collect::<PyResult<Vec<_>>>()?;
-        d.set_item("isles", isles)?;
-        let seats = (0..N).map(|p| {
-            let d = PyDict::new(py);
-            d.set_item("goods", g.goods[p].map(u32::from).to_vec())?;
-            d.set_item("rates", (0..GOODS).map(|k| u32::from(g.rate(p, k))).collect::<Vec<_>>())?;
-            d.set_item("filled", g.filled[p].iter().map(|&o| u32::from(o)).collect::<Vec<_>>())?;
-            d.set_item("range", g.range[p])?;
-            d.set_item("renown", g.score(p))?;
+            let (houses, cities, roads) = g.built(p);
+            d.set_item("hand", list(&g.hand[p]))?;
+            d.set_item("dev", list(&g.dev[p]))?;
+            d.set_item("fresh", if p == g.turn { list(&g.fresh) } else { vec![0; DEVS] })?;
+            d.set_item("played", list(&g.played[p]))?;
+            d.set_item("rates", (0..RES).map(|r| u32::from(g.rate(p, r))).collect::<Vec<_>>())?;
+            d.set_item("road_len", g.road_len[p])?;
+            d.set_item("left", [SETTLEMENTS - houses, CITIES - cities, ROADS - roads].map(u32::from).to_vec())?;
+            d.set_item("discard", if g.phase == Phase::Discard { g.discard[p] } else { 0 })?;
+            d.set_item("open_points", g.open_points(p))?;
+            d.set_item("points", g.points(p))?;
             Ok(d)
         }).collect::<PyResult<Vec<_>>>()?;
         d.set_item("seats", seats)?;
         Ok(d)
-    }
-
-    /// Who would be paid if `seat` went to an island: None if there is no way, -1 for nobody.
-    fn way(&self, env_id: i64, seat: usize, isle: usize) -> PyResult<Option<i64>> {
-        let g = &self.slot(env_id)?.g;
-        if seat >= N || isle >= ISLES {
-            return Err(PyIndexError::new_err("no such seat or island"));
-        }
-        Ok(g.way(seat, isle).map(|q| if q == NONE { -1 } else { i64::from(q) }))
     }
 
     /// What the last action did: (what, seat, a, b, n); `What` in `state.rs` explains a, b and n.
@@ -307,38 +318,43 @@ impl VecEnv {
     }
 }
 
-/// What is the same in every game: the chart, the goods and signs, the costs and the orders.
+/// What is the same in every game: the places on the island, the costs and the cards.
 #[pyfunction]
-fn chart(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
-    let list = |g: &Goods| g.map(u32::from).to_vec();
-    let d = PyDict::new(py);
-    d.set_item("isles", ISLE.to_vec())?;
-    d.set_item("lanes", LANE.to_vec())?;
-    d.set_item("goods", GOOD_NAMES.to_vec())?;
-    d.set_item("signs", SIGN_NAMES.to_vec())?;
-    d.set_item("sign_cards", SIGN_CARDS.map(u32::from).to_vec())?;
-    for (key, c) in [("ferry", FERRY_COST), ("house", HOUSE_COST), ("light", LIGHT_COST)] {
+fn island(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
+    let list = |c: &[u8]| c.iter().map(|&x| u32::from(x)).collect::<Vec<_>>();
+    let (g, d) = (geo(), PyDict::new(py));
+    // axial coordinates (q, r), and the numbers of the corners clockwise from the top
+    d.set_item("hexes", g.hex.to_vec())?;
+    d.set_item("hex_nodes", g.hex_nodes.iter().map(|n| n.to_vec()).collect::<Vec<_>>())?;
+    // in half widths and half sides of a hex, from the middle of the island
+    d.set_item("nodes", g.node.to_vec())?;
+    d.set_item("edges", g.edge.to_vec())?;
+    d.set_item("harbors", g.harbor.to_vec())?;
+    d.set_item("resources", RES_NAMES.to_vec())?;
+    d.set_item("each", EACH)?;
+    d.set_item("devs", DEV_NAMES.to_vec())?;
+    d.set_item("dev_cards", list(&DEV_CARDS))?;
+    for (key, c) in [("road", ROAD_COST), ("settlement", SETTLEMENT_COST), ("city", CITY_COST), ("dev", DEV_COST)] {
         d.set_item(key, list(&c))?;
     }
-    let orders: Vec<(&str, Vec<u32>, u8)> = ORDER.iter().map(|o| (o.name, list(&o.needs), o.worth)).collect();
-    d.set_item("orders", orders)?;
-    d.set_item("target", TARGET)?;
-    d.set_item("rounds", ROUNDS)?;
-    d.set_item("store", STORE)?;
+    d.set_item("win", WIN)?;
+    d.set_item("turns", TURNS)?;
     d.set_item("offers", OFFERS)?;
+    d.set_item("side", SIDE)?;
     Ok(d)
 }
 
 #[pymodule]
-fn fairweather_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn catan_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<VecEnv>()?;
-    m.add_function(wrap_pyfunction!(chart, m)?)?;
+    m.add_function(wrap_pyfunction!(island, m)?)?;
     m.add("OBS_DIM", OBS_DIM)?;
     m.add("OBS_REST", REST)?;
     m.add("OBS_SETS", SETS.iter().map(|&(at, n, width, acts)| (at, n, width, acts.to_vec())).collect::<Vec<_>>())?;
     m.add("N_ACTIONS", N_ACTIONS)?;
-    for (name, at) in [("SETTLE", SETTLE), ("LIGHT", LIGHT), ("FERRY", FERRY), ("FILL", FILL), ("BANK", BANK), ("OFFER", OFFER),
-        ("GOOD", GOOD), ("YES", YES), ("NO", NO), ("PICK", PICK), ("END", END), ("PAIRS", PAIRS)] {
+    for (name, at) in [("HOUSE", A_HOUSE), ("CITY", A_CITY), ("ROAD", A_ROAD), ("ROBBER", A_ROBBER), ("STEAL", A_STEAL),
+        ("RES", A_RES), ("ROLL", A_ROLL), ("BUY", A_BUY), ("PLAY", A_PLAY), ("BANK", A_BANK), ("GIVE", A_GIVE), ("GET", A_GET),
+        ("PROPOSE", A_PROPOSE), ("CANCEL", A_CANCEL), ("YES", A_YES), ("NO", A_NO), ("PICK", A_PICK), ("END", A_END)] {
         m.add(name, at)?;
     }
     m.add("BOT_NAMES", BOT_NAMES.to_vec())?;
