@@ -18,7 +18,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 |---|---|
 | Tests | `.venv/Scripts/python -m pytest -q` (every pull request runs them all: `.github/workflows/tests.yml`) |
 | Train / resume | `python -m tabletop_rl.rl.train --game seven_wonders --run-dir runs/v1 --resume --minutes 60 --workers 8 --envs-per-worker 64 --games-per-iter 1024` |
-| Train Carcassonne's bot, which has its own trainer | `python -m tabletop_rl.games.carcassonne.train --run-dir runs/carcassonne --minutes 60 [--resume]` |
+| Train Carcassonne's bot, which has its own trainer | `python -m tabletop_rl.games.carcassonne.train --run-dir runs/carcassonne --minutes 60 [--resume]`; for 4 players, add `--set players=4 --start models/carcassonne-v1/latest.npz` |
 | Train Patchwork's bot, which has its own trainer | `python -m tabletop_rl.games.patchwork.train --run-dir runs/patchwork --minutes 60` (run it again to go on) |
 | Train Azul on its look-ahead | `python -m tabletop_rl.games.azul.train --run-dir runs/azul --minutes 60` (run it again to go on) |
 | Evaluate | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --games 1200` |

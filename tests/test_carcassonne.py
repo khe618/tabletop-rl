@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import random
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -221,6 +222,16 @@ def test_a_game_on_the_site(tmp_path, n):
     rows = [r for rs in log["annotations"].values() for r in rs]
     assert {r["seat"] for r in rows} == {0, 1}
     assert all(sum(m["chosen"] for m in r["moves"]) == 1 for r in rows)
+
+
+def test_the_site_has_a_bot_for_every_count(tmp_path):
+    client = TestClient(create_app(tmp_path / "logs", runs_dir=Path(__file__).resolve().parents[1] / "models"))
+    for n in PLAYER_COUNTS:
+        first = client.get("/api/play/bots", params={"game": GAME, "players": n}).json()[0]
+        assert first["kind"] == "agent" and first["players"] == [n]
+        bot, env = client.app.state.play.agents.agent(first["id"].removeprefix("agent:"))[0], CarcassonneEnv(n_players=n)
+        env.reset(1)
+        assert env.legal_mask(0)[bot.act(env, 0, random.Random(0))]
 
 
 def test_kinds_cover_72_tiles():

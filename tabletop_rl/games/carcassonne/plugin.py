@@ -71,13 +71,14 @@ class CarcassonnePlugin:
         "image": "/static/games/carcassonne.jpg",
         "tile": "/static/games/carcassonne_tile.jpg",
         "sample": "@samples/carcassonne/carcassonne-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py
-        "learned": ("It first copied a simple scripted player, then played about 100,000 games against itself. Before "
+        "learned": ("It first copied a simple scripted player, then played about 100,000 games against itself "
+                    "with three players. From there a bot for each other number of players played about 35,000 more. Before "
                     "it lays a tile, it follows its likeliest moves a round further a few times, guessing which tiles "
                     "come next."),
         "bot": {
             "name": "carcassonne-v1",
             "trained_games": 108600,
-            "wins": [                   # without thinking ahead, one seat against two
+            "wins": [                   # without thinking ahead, one seat against two, 3 players
                 {"vs": "planner bots", "rate": 0.863},
                 {"vs": "greedy bots", "rate": 0.947},
                 {"vs": "random bots", "rate": 1.0},
