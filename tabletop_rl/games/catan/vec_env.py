@@ -12,6 +12,11 @@ from tabletop_rl.rl.env import EnvSpec
 from .env import MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, N_PLAYERS, OBS_DIM, CatanEnv, game_log
 
 
+# Asking costs nothing in the rules, so self-play learned to make every offer it could, 150 a game, and
+# hardly any was taken. This small cost, in training only, keeps the bot from pestering people.
+VAIN_COST = 0.004
+
+
 class CatanVecEnv:
     """``n_envs`` games; slot ``i`` starts from seed ``seed + i``. Forced moves, such as
     rolling the dice without a card to play, are made at once."""
@@ -21,7 +26,8 @@ class CatanVecEnv:
     eval_opponents = CatanEnv.eval_opponents
 
     def __init__(self, n_envs: int, seed: int = 0, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP):
-        v = _cc.VecEnv(int(n_envs), int(seed), float(margin_coef), float(margin_clip), hurry=True)
+        v = _cc.VecEnv(int(n_envs), int(seed), float(margin_coef), float(margin_clip), hurry=True,
+                       vain_cost=VAIN_COST)
         self._v = v
         self.n_envs = int(n_envs)
         self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, N_PLAYERS)

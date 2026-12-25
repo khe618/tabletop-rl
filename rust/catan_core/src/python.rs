@@ -55,6 +55,7 @@ pub struct VecEnv {
     margin_clip: f64,
     quiet: bool,
     hurry: bool,
+    vain_cost: f64,
 }
 
 impl VecEnv {
@@ -84,12 +85,14 @@ impl VecEnv {
 impl VecEnv {
     /// `n_envs` games; game `i` starts from seed `seed + i`. With `events`, `events(i)` tells
     /// what the last action did. With `hurry`, `step` goes on by itself while there is only one
-    /// legal action, such as to roll the dice: nothing to learn there.
+    /// legal action, such as to roll the dice: nothing to learn there. `vain_cost` is taken off the
+    /// final reward for every offer that nobody took.
     #[new]
-    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false, hurry = false))]
-    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, events: bool, hurry: bool) -> Self {
+    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false, hurry = false, vain_cost = 0.0))]
+    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, events: bool, hurry: bool,
+           vain_cost: f64) -> Self {
         let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), !events)).collect();
-        VecEnv { slots, margin_coef, margin_clip, quiet: !events, hurry }
+        VecEnv { slots, margin_coef, margin_clip, quiet: !events, hurry, vain_cost }
     }
 
     /// Start a new game in slot `env_id`, dealt from `seed`.
@@ -206,7 +209,9 @@ impl VecEnv {
 
     /// Final reward per seat (float32).
     fn rewards<'py>(&self, py: Python<'py>, env_id: i64) -> PyResult<Bound<'py, PyArray1<f32>>> {
-        let r = self.slot(env_id)?.g.rewards(self.margin_coef, self.margin_clip);
+        let g = &self.slot(env_id)?.g;
+        let mut r = g.rewards(self.margin_coef, self.margin_clip);
+        r.iter_mut().zip(g.vain).for_each(|(r, n)| *r -= (self.vain_cost * f64::from(n)) as f32);
         Ok(PyArray1::from_slice(py, &r))
     }
 
