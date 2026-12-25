@@ -18,14 +18,14 @@ from tabletop_rl.games.chalkwater import PLUGIN  # noqa: E402
 from tabletop_rl.games.chalkwater.analysis import Analyst  # noqa: E402
 from tabletop_rl.games.chalkwater.balance import play as balance_games  # noqa: E402
 from tabletop_rl.games.chalkwater.env import (  # noqa: E402
-    CARDS, CONTEST, DONE, HONOUR, ITEMS, K, KIND, LESS, N_ACTIONS, OBS_DIM, ORDER, PLACE, PLANT, SELL, TAKE, USE, WARM, ChalkwaterEnv)
+    CARDS, CONTEST, DONE, HONOUR, ITEMS, K, KIND, LESS, N_ACTIONS, OBS_DIM, ORDER, PLACE, PLANT, SELL, TAKE, TARGET, USE, WARM, ChalkwaterEnv)
 from tabletop_rl.games.chalkwater.lookahead import Lookahead  # noqa: E402
 from tabletop_rl.games.chalkwater.plugin import event_texts  # noqa: E402
 from tabletop_rl.games.chalkwater.search import match  # noqa: E402
 from tabletop_rl.games.chalkwater.vec_env import ChalkwaterVecEnv  # noqa: E402
 from tabletop_rl.rl.agents import PolicyAgent, save_npz  # noqa: E402
 from tabletop_rl.rl.npolicy import forward  # noqa: E402
-from tabletop_rl.rl.env import GameEnv, make_env, margin_rewards, random_rollout  # noqa: E402
+from tabletop_rl.rl.env import GameEnv, make_env, margin_rewards, player_counts, random_rollout  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 
 GAME = "chalkwater"
@@ -37,8 +37,8 @@ def small_params(seed=0, width=16):
     return {"trunk": [f(OBS_DIM, width)], "pi": f(width, N_ACTIONS), "v": f(width, 1)}
 
 
-def played(seed=1, steps=None, bot="planner"):
-    env = ChalkwaterEnv()
+def played(seed=1, steps=None, bot="planner", n=2):
+    env = ChalkwaterEnv(n_players=n)
     env.reset(seed)
     rng, act = random.Random(seed), env.scripted(bot)
     while not env.done and (steps is None or len(env.history) < steps):
@@ -48,15 +48,16 @@ def played(seed=1, steps=None, bot="planner"):
 
 
 # ------------------------------------------------------------------ environment
-def test_env():
-    env = make_env(GAME)
+@pytest.mark.parametrize("n", [2, 3, 4, 5])
+def test_env(n):
+    env = make_env(GAME, n_players=n)
     assert isinstance(env, GameEnv)
     assert max(s.stop for s in env.obs_layout.values()) == env.spec.obs_dim
     for seed in range(5):
         random_rollout(env, seed)
         x = env.score_breakdown()
         best = PLUGIN._placing(x)[0]
-        want = np.array([1.0 if p == best else -1.0 for p in range(2)])
+        want = np.array([1.0 if p == best else -1.0 / (n - 1) for p in range(n)])
         want += margin_rewards([q["total"] for q in x], env.margin_coef, env.margin_clip)
         assert np.allclose(env.rewards(), want)
     env.reset(3)
@@ -65,6 +66,15 @@ def test_env():
     with pytest.raises(ValueError):
         env.step({0: DONE})     # a founder to choose first
     assert not env.legal_mask(1).any() and env.legal_mask(0).sum() == 2
+
+
+def test_alone():
+    env = make_env(GAME, n_players=1)
+    random_rollout(env, 0)
+    assert 1 <= abs(env.rewards()[0]) <= 1.2 and env.spec.n_players == 1
+    assert player_counts(env) == (1, 2, 3, 4, 5)
+    with pytest.raises(ValueError):
+        ChalkwaterEnv(n_players=6)
 
 
 def test_items_cover_the_observation_and_the_actions():
@@ -93,9 +103,10 @@ def test_a_game_can_be_played_again_from_its_log():
     assert b.export_log() == a.export_log() and np.array_equal(a.observe(1), b.observe(1))
 
 
-def test_batched_games_are_the_same_games():
-    v, rng = ChalkwaterVecEnv(4, seed=6), random.Random(6)
-    a = played(6)
+@pytest.mark.parametrize("n", [1, 2, 5])
+def test_batched_games_are_the_same_games(n):
+    v, rng = ChalkwaterVecEnv(4, seed=6, n_players=n), random.Random(6)
+    a = played(6, n=n)
     for p, x in a.history:
         v.step([0], [p], [x])
     assert v.export_log(0) == a.export_log()
@@ -105,16 +116,16 @@ def test_batched_games_are_the_same_games():
 # ------------------------------------------------------------------ secrets
 def test_a_seat_never_sees_what_it_may_not_know():
     rng, seen = random.Random(2), 0
-    for seed in range(3):
-        env = ChalkwaterEnv()
+    for seed, n in enumerate((2, 2, 4)):
+        env = ChalkwaterEnv(n_players=n)
         env.reset(seed)
         act = env.scripted("random")
         while not env.done:
             p, = env.to_act()
-            for q in (0, 1, None):
+            for q in (*range(n), None):
                 v = PLUGIN.play_view(env, q, None, 0)
                 json.dumps(v)
-                for o in (0, 1):
+                for o in range(n):
                     seat = v["seats"][o]
                     assert (seat["hand"] is not None) == (o == q)
                     if o != q:
@@ -131,8 +142,9 @@ def test_a_seat_never_sees_what_it_may_not_know():
 
 
 # ------------------------------------------------------------------ the network, thinking ahead, reviews
-def test_thinking_ahead_reads_the_live_game():
-    look, env = Lookahead(small_params(), samples=2, seconds=30), played(3, 20)
+@pytest.mark.parametrize("n", [1, 2, 4])
+def test_thinking_ahead_reads_the_live_game(n):
+    look, env = Lookahead(small_params(), samples=2, seconds=30), played(3, 20, n=n)
     before = env.game.view(0)
     agent = PolicyAgent(look._search.params, think=look.think)
     p, = env.to_act()
@@ -142,35 +154,37 @@ def test_thinking_ahead_reads_the_live_game():
     assert env.game.view(0) == before
 
 
-def test_match():
-    r = match(small_params(), "planner", 20, workers=1)
-    assert r["games"] == 250 and r["win"] < 30
+@pytest.mark.parametrize("n", [2, 5])
+def test_match(n):
+    r = match(small_params(), "planner", 20, workers=1, n_players=n)
+    assert r["games"] == 240 and r["win"] < 30
 
 
 def test_balance_counts():
-    seen, won, kept, built, (n, first, years, points) = balance_games((small_params(), 10, 5))
-    assert seen.sum() == 240 and won.sum() == 120 and (kept <= seen).all() and kept[72:].sum() == 20    # 12 cards each, one founder kept
+    seen, won, kept, built, (n, first, years, points) = balance_games((small_params(), 10, 5, 2))
+    assert seen.sum() == 240 and won.sum() == 120 and (kept <= seen).all() and kept[144:].sum() == 20    # 12 cards each, one founder kept
     assert n == 10 and 0 <= first <= 10 and years <= 400 and built.max() <= 10
 
 
 def env_phase(env, i):
     """What was to be done at step ``i``."""
-    v = ChalkwaterVecEnv(1, seed=env.seed)
+    v = ChalkwaterVecEnv(1, seed=env.seed, n_players=env.spec.n_players)
     for p, a in env.history[:i]:
         v.step([0], [p], [a])
     return v._v.view(0)["phase"]
 
 
-def test_review():
-    env = played(4)
+@pytest.mark.parametrize("n", [1, 2, 3])
+def test_review(n):
+    env = played(4, n=n)
     log = env.export_log({i: {p: {"probs": {a: 0.6, **{DONE: 0.1}}}} for i, (p, a) in enumerate(env.history)
-                          if i < 20 and env_phase(env, i) == "work"})
-    log["review"] = {"steps": {"0": list(range(20))}}
+                          if i < 40 and env_phase(env, i) == "work"})
+    log["review"] = {"steps": {"0": list(range(40))}}
     assert log["annotations"]
     *_, (done, block) = Analyst(small_params()).run(log)
     assert done == 1.0 and len(block["wins"]) == len(env.history) + 1
-    assert all(abs(sum(x) - 1) < 1e-3 for x in block["wins"].values())
-    assert block["wins"][str(len(env.history))][PLUGIN._placing(env.score_breakdown())[0]] == 1.0
+    assert all(len(x) == n and (n == 1 or abs(sum(x) - 1) < 1e-3) for x in block["wins"].values())
+    assert n == 1 or block["wins"][str(len(env.history))][PLUGIN._placing(env.score_breakdown())[0]] == 1.0
     assert block["moves"]
     for per in block["moves"].values():
         for win, loss, se in per["0"].values():
@@ -178,20 +192,21 @@ def test_review():
 
 
 # ------------------------------------------------------------------ the site
-def test_replay(tmp_path):
-    env = played(5)
+@pytest.mark.parametrize("n", [1, 2, 5])
+def test_replay(tmp_path, n):
+    env = played(5, n=n)
     a = env.history[0][1]
     notes = {0: {0: {"probs": {a: 0.75, DONE: 0.25}, "value": 0.1}}}
     path = tmp_path / "g.json"
-    path.write_text(json.dumps(env.export_log(notes, players=["Ann", "Bot"])))
+    path.write_text(json.dumps(env.export_log(notes, players=["Ann", "Bot", "Cy", "Di", "Ed"][:n])))
     log = PLUGIN.load_log(path)
     views = PLUGIN.views(log)
     assert len(views) == len(env.history) + 1 and views[0]["marker"] == "Start" and views[-1]["over"]
-    assert all(v["seats"][p]["hand"] is not None for v in views for p in (0, 1))
+    assert all(v["seats"][p]["hand"] is not None for v in views for p in range(n))
     final = PLUGIN.final(log)
     total = next(r for r in final["rows"] if r.get("total"))
     parts = final["rows"][:final["rows"].index(total)]
-    assert [sum(r["values"][p] for r in parts) for p in (0, 1)] == total["values"]
+    assert [sum(r["values"][p] for r in parts) for p in range(n)] == total["values"]
     assert PLUGIN.meta(log)["winner"].startswith(PLUGIN._names(log)[final["placing"][0]])
     rows = PLUGIN.annotations(log)[0]
     assert {m["label"] for m in rows[0]["moves"]} == {f"Choose {CARDS[a - TAKE]['name']}", "Done, or pass"}
@@ -200,11 +215,11 @@ def test_replay(tmp_path):
 def test_labels():
     label = PLUGIN.action_label
     k = KIND["Kingfisher"]
-    acts = (k, USE + k, TAKE + k, SELL + k, TAKE + K - 1, PLACE + 5, ORDER + 1, PLANT, WARM, HONOUR, CONTEST + 4, DONE, LESS)
+    acts = (k, USE + k, TAKE + k, SELL + k, TAKE + K - 1, PLACE + 5, ORDER + 1, PLANT, WARM, HONOUR, CONTEST + 4, DONE, LESS, TARGET + 1)
     assert [label(a) for a in acts] == [
-        "Play Kingfisher", "Use Kingfisher", "Take Kingfisher", "Sell Kingfisher", "Choose The Benefactor", "Place it at B1", "Order: mulching",
+        "Play Kingfisher", "Use Kingfisher", "Take Kingfisher", "Sell Kingfisher", "Choose Nursery Garden", "Place it at B1", "Order: mulching",
         "Turn seedlings into a grove", "Turn heat into warmth", "Claim the honour of Steward", "Open the contest for Smith", "Done, or pass",
-        "Pay with one less stone or iron"]
+        "Pay with one less stone or iron", "Take from the second player on"]
     assert len({label(a) for a in range(N_ACTIONS)}) == N_ACTIONS
 
 
@@ -216,13 +231,14 @@ def test_the_story_of_a_game():
         assert any(part in x for x in told), part
 
 
-def test_a_game_on_the_site(tmp_path):
-    save_npz(tmp_path / "runs/tiny/latest.npz", small_params(), {"game": GAME, "net": {}, "total_games": 1})
+@pytest.mark.parametrize("n", [1, 2, 4])
+def test_a_game_on_the_site(tmp_path, n):
+    save_npz(tmp_path / "runs/tiny/latest.npz", small_params(), {"game": GAME, "net": {}, "total_games": 1, "players": [1, 2, 4]})
     client = TestClient(create_app(tmp_path / "logs", runs_dir=tmp_path / "runs"))
-    bots = [b["id"] for b in client.get("/api/play/bots", params={"game": GAME}).json()]
+    bots = [b["id"] for b in client.get("/api/play/bots", params={"game": GAME, "players": n}).json()]
     assert bots == ["agent:tiny/latest.npz", *sc.BOT_NAMES]
     r = client.post("/api/play/new", json={"game": GAME, "seats": [
-        {"kind": "human", "name": "Ann"}, {"kind": "bot", "bot": "digger"}]}).json()
+        {"kind": "human", "name": "Ann"}, *[{"kind": "bot", "bot": "digger"}] * (n - 1)]}).json()
     sid, auth = r["id"], {"X-Play-Token": r["token"]}
     while True:
         d = client.get(f"/api/play/{sid}/view", params={"seat": 0}, headers=auth).json()

@@ -1,6 +1,6 @@
 """Chalkwater: bring an abandoned chalk valley back to life, card by card.
 
-It plays by the rules of Terraforming Mars, for two, with cards, a map, a name and drawings of its
+It plays by the rules of Terraforming Mars, for one to five players, with cards, a map, a name and drawings of its
 own. The
 rules, observations and scripted bots are in Rust (``rust/chalkwater_core``);
 ``rust/chalkwater_core/src/state.rs`` explains the rules and ``cards.rs`` has the cards. Here

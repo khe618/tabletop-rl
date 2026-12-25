@@ -15,14 +15,14 @@ fn go(s: &mut State, acts: &[usize]) {
 /// The first year's work, both as benefactors, with nothing bought and these cards in the
 /// first player's hand.
 fn table(hand: &[&str]) -> State {
-    let mut s = State::deal(5);
+    let mut s = State::deal(5, 2);
     for _ in 0..2 {
         let a = s.legal()[0];
         go(&mut s, &[a, DONE]);
     }
     s.place = std::array::from_fn(|k| if k < PROJECTS { Place::Deck } else { Place::Out });
     hand.iter().for_each(|n| s.place[card(n)] = Place::Hand(0));
-    for q in &mut s.seats {
+    for q in &mut s.seats[..2] {
         (q.goods, q.yields, q.standing) = ([100, 0, 0, 0, 0, 0], [0; 6], START);
     }
     s
@@ -37,7 +37,7 @@ fn play(s: &mut State, name: &str) {
 
 #[test]
 fn the_deal() {
-    let mut s = State::deal(1);
+    let mut s = State::deal(1, 2);
     assert_eq!((s.count(Place::Look(0)), s.count(Place::Look(1)), s.phase), (12, 12, Phase::Founder));
     let a = s.legal();
     assert!(a.len() == 2 && a.iter().all(|&a| a >= TAKE + PROJECTS));
@@ -218,22 +218,116 @@ fn the_end() {
     }
     go(&mut s, &[DONE]);
     assert!(s.over && s.leader() == 1 && s.legal().is_empty());
-    assert_eq!(s.rewards(0.0, 1.0), [-1.0, 1.0]);
+    assert_eq!(s.rewards(0.0, 1.0)[..2], [-1.0, 1.0]);
 }
 
 /// Whole games by every bot: always something to do, always over, all cards accounted for, and
 /// what a seat sees doesn't change when what it can't know is dealt anew.
+/// Three benefactors-to-be, with nothing bought.
+fn three() -> State {
+    let mut s = State::deal(7, 3);
+    for _ in 0..3 {
+        let a = s.legal()[0];
+        go(&mut s, &[a, DONE]);
+    }
+    s.place = std::array::from_fn(|k| if k < PROJECTS { Place::Deck } else { Place::Out });
+    for q in &mut s.seats[..3] {
+        (q.goods, q.yields) = ([100, 0, 0, 0, 0, 0], [0; 6]);
+    }
+    s
+}
+
 #[test]
-fn whole_games() {
+fn turns_of_three() {
+    let mut s = three();
+    assert_eq!((s.turn, s.phase), (0, Phase::Work));
+    go(&mut s, &[ORDER, DONE, DONE, ORDER, ORDER]); // the second passes
+    assert_eq!(s.turn, 0);
+    go(&mut s, &[DONE]);
+    assert_eq!(s.turn, 2);
+    go(&mut s, &[ORDER, DONE, DONE]);
+    assert_eq!((s.year, s.first, s.turn, s.phase), (2, 1, 1, Phase::Research));
+    go(&mut s, &[DONE, DONE, DONE]);
+    assert_eq!((s.turn, s.phase), (1, Phase::Work));
+}
+
+#[test]
+fn someone_loses() {
+    let mut s = three();
+    let blast = card("Last Blast");
+    s.place[blast] = Place::Hand(0);
+    s.seats[1].goods[SEED] = 2;
+    s.seats[2].goods[SEED] = 5;
+    let mut t = s.clone();
+    go(&mut t, &[PLAY + blast]);
+    assert_eq!((t.legal(), t.turn), (vec![TARGET, TARGET + 1], 0));
+    go(&mut t, &[TARGET + 1]);
+    assert_eq!((t.seats[1].goods[SEED], t.seats[2].goods[SEED], t.acted), (2, 2, 1));
+    s.seats[2].goods[SEED] = 0;
+    go(&mut s, &[PLAY + blast]); // only one can lose anything
+    assert_eq!((s.seats[1].goods[SEED], s.acted), (0, 1));
+}
+
+#[test]
+fn second_prizes() {
+    let mut s = three();
+    s.contests[1] = Some(0);
+    let prizes = |s: &State| [0, 1, 2].map(|p| s.points(p).contests);
+    (s.seats[0].yields[COIN], s.seats[1].yields[COIN]) = (4, 2);
+    assert_eq!(prizes(&s), [5, 2, 0]);
+    s.seats[2].yields[COIN] = 2;
+    assert_eq!(prizes(&s), [5, 2, 2]);
+    s.seats[2].yields[COIN] = 4;
+    assert_eq!(prizes(&s), [5, 0, 5]);
+}
+
+#[test]
+fn alone() {
+    let mut s = State::deal(3, 1);
+    let tiles = |s: &State, t: Tile| s.tiles.iter().filter(|x| **x == Some((t, NOBODY))).count();
+    assert_eq!((s.seats[0].standing, tiles(&s, Tile::Village), tiles(&s, Tile::Grove), s.cover), (14, 2, 2, 0));
+    let a = s.legal()[0];
+    go(&mut s, &[a, DONE]);
+    s.seats[0].goods = [100; 6];
+    s.seats[0].standing = 40;
+    assert!(!s.is_legal(HONOUR) && !s.is_legal(CONTEST));
+    for year in 1..=ALONE_YEARS {
+        assert_eq!(s.year, year);
+        go(&mut s, &[DONE]);
+        if s.phase == Phase::Research {
+            go(&mut s, &[DONE]);
+        }
+    }
+    assert_eq!(s.phase, Phase::Last);
+    go(&mut s, &[DONE]);
+    assert!(s.over && s.rewards(0.0, 1.0)[0] == -1.0);
+}
+
+#[test]
+fn metals_and_tags() {
+    let mut s = table(&["Scaffolding", "Rope Crane", "Pylons", "Town Charter"]);
+    play(&mut s, "Scaffolding");
+    s.seats[0].goods[STONE] = 9;
+    assert_eq!(s.payment(0, card("Rope Crane")), Some((2, 3, 0))); // 3 each
+    s.place[card("Kite Generator")] = Place::Built(0);
+    s.seats[0].goods[STONE] = 0;
+    play(&mut s, "Pylons"); // two Power tags with its own
+    play(&mut s, "Town Charter");
+    assert_eq!((s.seats[0].yields[POWER], s.seats[0].yields[COIN]), (1, 1));
+}
+
+/// Whole games by every bot and for every number of players: always something to do, always
+/// over, and what a seat sees doesn't change when what it can't know is dealt anew.
+fn games(n_players: usize) {
     let (mut rng, mut a, mut b) = (Rng(3), vec![7.0; OBS_DIM], vec![8.0; OBS_DIM]);
     for bot in 0..3 {
-        for seed in 0..if bot == 0 { 30 } else { 60 } {
-            let mut s = State::deal(seed);
+        for seed in 0..20 {
+            let mut s = State::deal(seed, n_players);
             let mut n = 0;
             while !s.over {
                 assert!(!s.legal().is_empty(), "{:?}", s.phase);
-                if n % 7 == 0 {
-                    for p in 0..N {
+                if n % 11 == 0 {
+                    for p in 0..n_players {
                         let mut t = s.clone();
                         t.redeal(p, Rng(n));
                         observe(&s, p, &mut a);
@@ -246,14 +340,34 @@ fn whole_games() {
                 assert!(s.seats.iter().all(|q| q.goods.iter().all(|&g| g >= 0)));
                 assert!(s.seats.iter().all(|q| q.yields[COIN] >= -5 && q.yields[1..].iter().all(|&g| g >= 0)));
                 n += 1;
-                assert!(n < 6000);
+                assert!(n < 9000);
             }
-            assert!(s.year == YEARS || s.full());
-            if seed < 5 {
-                println!("bot {bot}: {n} actions, {} years, {:?} {:?}", s.year, s.points(0), s.points(1));
+            assert!(n_players == 1 || s.year == YEARS || s.full());
+            if seed < 2 {
+                println!("{n_players} players, bot {bot}: {n} actions, {} years, full {}, {:?}", s.year, s.full(), (0..n_players).map(|p| s.score(p)).collect::<Vec<_>>());
             }
         }
     }
+}
+#[test]
+fn games_alone() {
+    games(1);
+}
+#[test]
+fn games_of_two() {
+    games(2);
+}
+#[test]
+fn games_of_three() {
+    games(3);
+}
+#[test]
+fn games_of_four() {
+    games(4);
+}
+#[test]
+fn games_of_five() {
+    games(5);
 }
 
 #[test]

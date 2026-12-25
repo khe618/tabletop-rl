@@ -14,7 +14,8 @@ const pct = (p) => `${Math.round(100 * p)}%`;
 const minus = (n) => String(n).replace("-", "−");
 const plus = (n) => (n < 0 ? minus(n) : `+${n}`);
 const SHOWN = .005;                // odds below this aren't written on the table
-const TILES = ["pool", "grove", "village"], OWNER = ["#c14f26", "#14798a"];
+const TILES = ["pool", "grove", "village"], OWNER = ["#c14f26", "#14798a", "#6d4192", "#966600", "#1c3035"];
+const ALONE_YEARS = 14;
 const GAUGE = [
   { name: "Warmth", now: (n) => `${minus(2 * n - 20)}°`, full: "18°", marks: { 3: [5, "1 heat more every year"], 5: [5, "1 heat more every year"], 15: ["pool", "place a pool"] } },
   { name: "Cover", now: (n) => `${n}%`, full: "14%", marks: { 8: ["warm", "a step of warmth"] } },
@@ -23,6 +24,7 @@ const GAUGE = [
 
 const oddsTag = (p, next) => (p >= SHOWN ? `<b class="cw-odds">${pct(p)}</b>` : next ? `<b class="cw-odds">played</b>` : "");
 const hint = (c) => `${c.name}${c.need ? ` (needs ${c.need})` : ""}: ${c.text}`;
+const seated = (ctx, f) => ctx.seats.map((_, p) => f(p)).join("");
 const paid = ([coins, stone, iron]) => [[coins, 0], [stone, 1], [iron, 2]].filter(([n]) => n).map(([n, i]) => `${n}${GOOD[i]}`).join(" ") || "nothing";
 
 // A move's button, or what the replay says about it. what: a move's kind and number.
@@ -72,7 +74,7 @@ function mapHtml(s) {
     const x = (Math.abs(c.row - 4) + 2 * c.at) * 50 + 50, y = c.row * 86.600 + 58, on = view.tiles[i];
     const act = s.legal.find((m) => m.kind === "place" && m.n === i), odds = s.odds("place", null, i), next = s.next("place", null, i);
     const brings = c.bonus.map((n, g) => (n ? many(n, ["stone", "iron", "seedling", "card"][g]) : "")).filter(Boolean).join(", ");
-    const at = `${"ABCDEFGHI"[c.row]}${c.at + 1}`, says = on ? `${at}: ${TILES[on[0]]}${on[0] ? `, ${ctx.seats[on[1]].name}` : ""}` : `${at}: ${c.hollow ? "a hollow, only for pools" : "free"}${brings ? `, brings ${brings}` : ""}`;
+    const at = `${"ABCDEFGHI"[c.row]}${c.at + 1}`, says = on ? `${at}: ${TILES[on[0]]}${on[0] ? `, ${ctx.seats[on[1]]?.name ?? "nobody’s"}` : ""}` : `${at}: ${c.hollow ? "a hollow, only for pools" : "free"}${brings ? `, brings ${brings}` : ""}`;
     const light = act || next ? `<path class="cw-light" d="M0-51 44-25.500V25.500L0 51-44 25.500V-25.500Z"/>` : "";
     const tag = odds >= SHOWN || next ? `<g class="cw-hexodds"><rect x="-30" y="-19" width="60" height="38" rx="19"/><text y="10">${odds >= SHOWN ? pct(odds) : "here"}</text></g>` : "";
     return `<g transform="translate(${x} ${y})" class="cw-hex${act ? " cw-can" : ""}${next ? " cw-next" : ""}" ${act ? `data-act="${act.index}" tabindex="0" role="button" aria-label="${esc(`Place a ${TILES[placing]} at ${says}`)}"` : ""}><title>${esc(says)}</title>${on ? hexTile(on[0], OWNER[on[1]]) : ground(c.hollow, c.bonus)}${light}${tag}</g>`;
@@ -97,26 +99,29 @@ function ordersHtml(s) {
 
 function goalsHtml(s) {
   const { ctx, view } = s;
+  if (ctx.seats.length < 2) return "";       // there is nobody to compete with
   const owner = (p) => `<i class="cw-flag" style="background:${OWNER[p]}"></i>`;
-  const both = (f) => [0, 1].map((p) => `<span class="cw-val cw-v${p}">${f(p)}</span>`).join("");
+  const each = (f) => seated(ctx, (p) => `<span class="cw-val cw-v${p}" title="${esc(ctx.seats[p].name)}">${f(p)}</span>`);
   const honour = (h, i) => {
     const by = view.honours[i];
-    return `<li>${choice(s, { kind: "honour", n: i }, `<b>${esc(h.name)}</b><span>${esc(h.text)}</span>${by != null ? `<em>${owner(by)}5${SIGN.star}</em>` : `<em>${both((p) => Math.min(view.seats[p].reached[i], h.needs))}</em>`}`, `Claim the honour of ${h.name} for 8 coins`, `cw-row${by != null ? " cw-taken" : ""}`)}</li>`;
+    return `<li>${choice(s, { kind: "honour", n: i }, `<b>${esc(h.name)}</b><span>${esc(h.text)}</span>${by != null ? `<em>${owner(by)}5${SIGN.star}</em>` : `<em>${each((p) => Math.min(view.seats[p].reached[i], h.needs))}</em>`}`, `Claim the honour of ${h.name} for 8 coins`, `cw-row${by != null ? " cw-taken" : ""}`)}</li>`;
   };
   const contest = (c, i) => {
     const by = view.contests[i];
-    return `<li>${choice(s, { kind: "contest", n: i }, `<b>${esc(c.name)}</b><span>${esc(c.text)}</span><em>${both((p) => minus(view.seats[p].contests[i]))}</em>`, `Open the contest for ${c.name} for ${view.contest_price} coins: ${c.text}`, `cw-row${by != null ? " cw-taken" : ""}`)}</li>`;
+    return `<li>${choice(s, { kind: "contest", n: i }, `<b>${esc(c.name)}</b><span>${esc(c.text)}</span><em>${each((p) => minus(view.seats[p].contests[i]))}</em>`, `Open the contest for ${c.name} for ${view.contest_price} coins: ${c.text}`, `cw-row${by != null ? " cw-taken" : ""}`)}</li>`;
   };
+  const second = ctx.seats.length > 2 ? ", second place 2" : "";
   const honoursLeft = 3 - view.honours.filter((x) => x != null).length;
   return `<section class="cw-office cw-goals"><div><h3>Honours <small>${honoursLeft ? `8 coins, 5 points, ${honoursLeft} left` : "all three claimed"}</small></h3><ul>${ctx.honours.map(honour).join("")}</ul></div>
-    <div><h3>Contests <small>${view.contest_price ? `open one for ${view.contest_price} coins; the most wins 5 points at the end` : "all three open"}</small></h3><ul>${ctx.contests.map(contest).join("")}</ul></div></section>`;
+    <div><h3>Contests <small>${view.contest_price ? `open one for ${view.contest_price} coins; the most wins 5 points at the end${second}` : "all three open"}</small></h3><ul>${ctx.contests.map(contest).join("")}</ul></div></section>`;
 }
 
 // ------------------------------------------------------------------ the players
 function goodsHtml(ctx, q) {
   return `<span class="cw-goods">${q.goods.map((n, i) => {
     const more = i ? q.yields[i] : q.standing + q.yields[0];
-    const why = i ? `${minus(more)} more every year` : `${more} more every year: ${q.standing} for standing, ${plus(q.yields[0])} besides`;
+    const worth = i === 1 || i === 2 ? `each worth ${q.worth[i - 1]} coins for ${i === 1 ? "Works" : "Rail"} cards, ` : "";
+    const why = i ? `${worth}${minus(more)} more every year` : `${more} more every year: ${q.standing} for standing, ${plus(q.yields[0])} besides`;
     return `<span title="${n} ${ctx.goods[i]}, and ${why}">${GOOD[i]}<b>${n}</b><small>${plus(more)}</small></span>`;
   }).join("")}</span>`;
 }
@@ -124,8 +129,8 @@ function goodsHtml(ctx, q) {
 function seatHtml(s, p) {
   const { ctx, view } = s, q = view.seats[p], acting = view.to_act[0] === p;
   const tags = q.tags.map((n, t) => (n ? `<span title="${many(n, `${ctx.tags[t]} tag`)}">${TAG[t]}${n}</span>` : "")).join("");
-  const state = view.over ? "" : q.passed ? `<span class="cw-state">Passed</span>` : view.first === p ? `<span class="cw-state cw-pale">Starts this year</span>` : "";
-  return `<section class="cw-seat cw-p${p}${acting ? " cw-acting" : ""}" aria-label="${esc(ctx.seats[p].name)}">
+  const state = view.over ? "" : q.passed ? `<span class="cw-state">Passed</span>` : view.first === p && ctx.seats.length > 1 ? `<span class="cw-state cw-pale">Starts this year</span>` : "";
+  return `<section class="cw-seat cw-p${p}${p === s.me ? " cw-me" : ""}${acting ? " cw-acting" : ""}" aria-label="${esc(ctx.seats[p].name)}">
     <div class="cw-who"><h3><i class="cw-flag" style="background:${OWNER[p]}"></i>${esc(ctx.seats[p].name)}</h3><span class="cw-points" title="Points so far">${SIGN.star}${q.points}</span><span class="cw-points" title="Standing">${SIGN.flag}${q.standing}</span><span class="cw-points" title="Cards in hand">${SIGN.card}${q.hand_size}</span>${state}</div>
     ${goodsHtml(ctx, q)}<span class="cw-count">${tags || `<small>No tags yet</small>`}</span></section>`;
 }
@@ -151,15 +156,20 @@ function nowHtml(s) {
   const { ctx, view, legal } = s;
   if (view.over) {
     const w = view.leader, name = ctx.seats[w].name;
-    return `<div class="cw-now"><p class="cw-ask">${name === "You" ? "You win" : `${esc(name)} wins`}, ${view.seats[w].points} points to ${view.seats[1 - w].points}.</p></div>`;
+    if (view.seats.length < 2) {
+      const alive = view.gauges.every((n, i) => n === ctx.tops[i]);
+      return `<div class="cw-now"><p class="cw-ask">${alive ? `The valley is alive again, and it brings ${view.seats[w].points} points.` : `The valley wasn’t ready after ${ALONE_YEARS} years. ${view.seats[w].points} points.`}</p></div>`;
+    }
+    const rest = view.seats.filter((_, p) => p !== w).map((q) => q.points).sort((a, b) => b - a);
+    return `<div class="cw-now"><p class="cw-ask">${name === "You" ? "You win" : `${esc(name)} wins`}, ${view.seats[w].points} points to ${rest.join(", ")}.</p></div>`;
   }
-  const p = view.to_act[0], who = esc(ctx.seats[p].name), mine = legal.length > 0, q = view.seats[p];
+  const p = view.to_act[0], others = view.seats.filter((_, x) => x !== p), who = esc(ctx.seats[p].name), mine = legal.length > 0, q = view.seats[p];
   const ask = {
     founder: "Choose who you are. You see your first ten cards below the two.", research: `Buy any of these cards, for 3 coins each. You have ${q.goods[0]}.`, sale: "Sell as many cards as you like. It counts as one action.",
-    pay: payText(s), feed: "Choose the card that gets the markers.", last: "The valley is alive. Turn the seedlings you have left into groves.",
-    work: view.acted ? "One more action, or end your turn." : view.seats[1 - p].passed ? "The other player has passed. Go on until you pass too." : "Your turn: one or two actions, or pass for the year.",
+    pay: payText(s), feed: "Choose the card that gets the markers.", target: view.target ? `Who loses up to ${view.target[1]} ${ctx.goods[view.target[0]]}?` : "", last: "The valley is alive. Turn the seedlings you have left into groves.",
+    work: view.acted ? "One more action, or end your turn." : others.length && others.every((x) => x.passed) ? `${others.length > 1 ? "The others have" : "The other player has"} passed. Go on until you pass too.` : "Your turn: one or two actions, or pass for the year.",
   }[view.phase] || `Place the ${view.phase} where the map is lit.`;
-  const doing = { founder: "is choosing a founder", research: "is buying cards", sale: "is selling cards", last: "is planting the last groves", feed: "is adding markers", pay: "is paying for a card", work: "is to move" }[view.phase] || `is placing a ${view.phase}`;
+  const doing = { founder: "is choosing a founder", research: "is buying cards", sale: "is selling cards", target: "is choosing who loses goods", last: "is planting the last groves", feed: "is adding markers", pay: "is paying for a card", work: "is to move" }[view.phase] || `is placing a ${view.phase}`;
   const words = mine ? ask : `${s.play && !s.spectator ? "Waiting. " : ""}${who} ${doing}.`;
   const label = { research: "Done buying", sale: "Done selling", last: "Finish", pay: "Pay" }[view.phase] || (view.acted ? "End turn" : "Pass for the year");
   const done = legal.find((m) => m.kind === "done"), odds = s.odds("done"), next = s.next("done");
@@ -170,9 +180,15 @@ function nowHtml(s) {
     return m ? `<button type="button" class="cw-toggle" data-act="${m.index}" aria-label="Use one ${kind} ${ctx.goods[view.pay[4]]}">${text}</button>`
       : !s.play && (p1 >= SHOWN || n1) ? `<span class="cw-pass${n1 ? " cw-next" : ""}">${text}${oddsTag(p1, n1)}</span>` : "";
   }).join("");
+  const targets = view.phase !== "target" ? "" : others.map((q, i) => {
+    const x = (p + 1 + i) % view.seats.length, m = legal.find((a) => a.kind === "target" && a.n === i), p1 = s.odds("target", null, i), n1 = s.next("target", null, i);
+    const text = `<i class="cw-flag" style="background:${OWNER[x]}"></i>${esc(ctx.seats[x].name)} (${view.seats[x].goods[view.target[0]]})`;
+    return m ? `<button type="button" class="cw-toggle" data-act="${m.index}">${text}</button>`
+      : !s.play && (p1 >= SHOWN || n1) ? `<span class="cw-pass${n1 ? " cw-next" : ""}">${text}${oddsTag(p1, n1)}</span>` : "";
+  }).join("");
   const sell = view.phase === "work" && legal.some((m) => m.kind === "sell") ? `<button type="button" class="cw-toggle" aria-pressed="false">Sell cards</button>` : "";
   const full = view.gauges.every((n, i) => n === ctx.tops[i]);
-  return `<div class="cw-now${mine ? " cw-yours" : ""}"><p class="cw-date"><b>Year ${view.year}</b>${full ? " the last" : ""}</p><p class="cw-ask" aria-live="polite">${words}</p>${sell}${change}${doneHtml}</div>`;
+  return `<div class="cw-now${mine ? " cw-yours" : ""}"><p class="cw-date"><b>Year ${view.year}</b>${others.length ? (full ? " the last" : "") : ` of ${ALONE_YEARS}`}</p><p class="cw-ask" aria-live="polite">${words}</p>${sell}${targets}${change}${doneHtml}</div>`;
 }
 
 function handHtml(s, p) {
@@ -191,11 +207,11 @@ function handHtml(s, p) {
 function draw(box, s) {
   const { view, me } = s, mine = s.legal.length > 0;
   const old = box.querySelector(":scope > .game-chalkwater");
-  const root = document.createElement("div");
+  const root = document.createElement("div"), n = view.seats.length, rest = view.seats.map((_, i) => (me + i) % n).slice(1);
   const placing = TILES.includes(view.phase);
   const selling = mine && view.phase === "work" && old?.classList.contains("cw-selling");
-  root.className = `game-chalkwater cw${s.opts.demo ? " cw-demo" : ""}${mine && placing ? " cw-placing" : ""}${view.phase === "sale" || selling ? " cw-selling" : ""}`;
-  root.innerHTML = `<div class="cw-table"><div class="cw-seats">${seatHtml(s, 0)}${seatHtml(s, 1)}</div>${nowHtml(s)}<div class="cw-side">${mapHtml(s)}${ordersHtml(s)}</div><div class="cw-side"><div class="cw-own">${handHtml(s, me)}</div>${goalsHtml(s)}</div><div class="cw-plays">${builtHtml(s, me)}${builtHtml(s, 1 - me)}</div></div>`;
+  root.className = `game-chalkwater cw cw-n${n}${n > 2 ? " cw-many" : ""}${s.opts.demo ? " cw-demo" : ""}${mine && placing ? " cw-placing" : ""}${view.phase === "sale" || selling ? " cw-selling" : ""}`;
+  root.innerHTML = `<div class="cw-table"><div class="cw-seats">${seated(s.ctx, (p) => seatHtml(s, p))}</div>${nowHtml(s)}<div class="cw-side">${mapHtml(s)}${ordersHtml(s)}</div><div class="cw-side"><div class="cw-own">${handHtml(s, me)}</div>${goalsHtml(s)}</div><div class="cw-plays">${builtHtml(s, me)}${rest.map((p) => builtHtml(s, p)).join("")}</div></div>`;
   const scroll = old?.scrollTop || 0, hadFocus = old?.contains(document.activeElement);
   if (old) old.replaceWith(root); else box.replaceChildren(root);
   root.scrollTop = scroll;

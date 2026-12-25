@@ -47,8 +47,8 @@ struct Slot {
 }
 
 impl Slot {
-    fn new(seed: u64, quiet: bool) -> Self {
-        let mut g = State::deal(seed);
+    fn new(seed: u64, n: usize, quiet: bool) -> Self {
+        let mut g = State::deal(seed, n);
         g.quiet = quiet;
         Slot { g, seed, history: Vec::new() }
     }
@@ -60,6 +60,7 @@ pub struct VecEnv {
     margin_coef: f64,
     margin_clip: f64,
     quiet: bool,
+    n: usize,
 }
 
 impl VecEnv {
@@ -76,7 +77,7 @@ impl VecEnv {
         }
         let one = |(&e, &p): (&i64, &i64)| {
             self.slot(e)?;
-            if !(0..N as i64).contains(&p) {
+            if !(0..self.n as i64).contains(&p) {
                 return Err(PyIndexError::new_err(format!("seat {p} out of range")));
             }
             Ok((e as usize, p as usize))
@@ -90,16 +91,19 @@ impl VecEnv {
     /// `n_envs` games; game `i` starts from seed `seed + i`. With `events`, `events(i)` tells
     /// what the last action did.
     #[new]
-    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false))]
-    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, events: bool) -> Self {
-        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), !events)).collect();
-        VecEnv { slots, margin_coef, margin_clip, quiet: !events }
+    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false, n_players = 2))]
+    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, events: bool, n_players: usize) -> PyResult<Self> {
+        if !(1..=N).contains(&n_players) {
+            return Err(verr(format!("1 to {N} players, not {n_players}")));
+        }
+        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), n_players, !events)).collect();
+        Ok(VecEnv { slots, margin_coef, margin_clip, quiet: !events, n: n_players })
     }
 
     /// Start a new game in slot `env_id`, dealt from `seed`.
     fn reset(&mut self, env_id: i64, seed: u64) -> PyResult<()> {
         self.slot(env_id)?;
-        self.slots[env_id as usize] = Slot::new(seed, self.quiet);
+        self.slots[env_id as usize] = Slot::new(seed, self.n, self.quiet);
         Ok(())
     }
 
@@ -109,7 +113,7 @@ impl VecEnv {
     fn fork(&mut self, src: PyRef<'_, VecEnv>, src_env: i64, seat: usize, env_ids: &Bound<'_, PyAny>,
             seeds: &Bound<'_, PyAny>) -> PyResult<()> {
         let (ids, seeds) = (idx_vec(env_ids)?, idx_vec(seeds)?);
-        if ids.len() != seeds.len() || seat >= N {
+        if ids.len() != seeds.len() || seat >= self.n {
             return Err(verr("env_ids and seeds differ in length, or the seat is out of range"));
         }
         let from = src.slot(src_env)?;
@@ -203,7 +207,7 @@ impl VecEnv {
     /// Final reward per seat (float32).
     fn rewards<'py>(&self, py: Python<'py>, env_id: i64) -> PyResult<Bound<'py, PyArray1<f32>>> {
         let r = self.slot(env_id)?.g.rewards(self.margin_coef, self.margin_clip);
-        Ok(PyArray1::from_slice(py, &r))
+        Ok(PyArray1::from_slice(py, &r[..self.n]))
     }
 
     /// Points per seat as they stand, by where they come from.
@@ -217,7 +221,7 @@ impl VecEnv {
             d.set_item("built", g.count(Place::Built(p as u8)))?;
             Ok(d)
         };
-        (0..N).map(one).collect()
+        (0..self.n).map(one).collect()
     }
 
     /// Every (seat, action) so far.
@@ -247,6 +251,7 @@ impl VecEnv {
         let phase = match g.phase {
             Phase::Tile(t) => format!("{t:?}"),
             Phase::Feed(_) => "Feed".into(),
+            Phase::Target(..) => "Target".into(),
             Phase::Pay(_) => "Pay".into(),
             x => format!("{x:?}"),
         };
@@ -254,6 +259,8 @@ impl VecEnv {
         // the payment being made: card, coins, stone, iron, and which of the last two is chosen now
         let pay = if let Phase::Pay(x) = g.phase { Some((x.card, g.coins_for(&x), x.stone, x.iron, x.of)) } else { None };
         d.set_item("pay", pay)?;
+        // whose goods go, and which
+        d.set_item("target", if let Phase::Target(i, n) = g.phase { Some((i, n)) } else { None })?;
         d.set_item("acted", g.acted)?;
         d.set_item("gauges", list(&[g.warmth, g.cover, g.pools]))?;
         d.set_item("tiles", g.tiles.iter().map(|x| x.map(|(t, p)| (t as usize, p))).collect::<Vec<_>>())?;
@@ -262,7 +269,7 @@ impl VecEnv {
         d.set_item("contest_price", g.contest_price())?;
         d.set_item("deck", g.count(Place::Deck))?;
         d.set_item("leader", g.leader())?;
-        let seats = (0..N).map(|p| {
+        let seats = (0..g.n).map(|p| {
             let (q, i, d) = (&g.seats[p], p as u8, PyDict::new(py));
             d.set_item("goods", list(&q.goods))?;
             d.set_item("yields", list(&q.yields))?;
@@ -271,6 +278,7 @@ impl VecEnv {
             d.set_item("points", g.score(p))?;
             d.set_item("reached", (0..HONOURS).map(|h| g.reached(p, h)).collect::<Vec<_>>())?;
             d.set_item("contests", (0..CONTESTS).map(|c| g.standing_in(p, c)).collect::<Vec<_>>())?;
+            d.set_item("worth", g.worth(p).to_vec())?;
             d.set_item("tags", (0..TAGS.len()).map(|t| g.tagged(p, t)).collect::<Vec<_>>())?;
             for (key, x) in [("hand", Place::Hand(i)), ("look", Place::Look(i)), ("built", Place::Built(i)), ("done", Place::Done(i))] {
                 d.set_item(key, cards(x))?;
@@ -302,7 +310,7 @@ impl VecEnv {
 
     /// Which cards a seat was first dealt to choose from, for measuring what they are worth.
     fn first_plans(&self, env_id: i64, seat: u8) -> PyResult<Vec<usize>> {
-        Ok(State::deal(self.slot(env_id)?.seed).at(Place::Look(seat)).collect())
+        Ok(State::deal(self.slot(env_id)?.seed, self.n).at(Place::Look(seat)).collect())
     }
 
     /// The actions a scripted bot (`BOT_NAMES`) chooses for each (env, seat) (int64). Plays
@@ -362,7 +370,7 @@ fn chalkwater_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(cells, m)?)?;
     for (key, n) in [("OBS_DIM", OBS_DIM), ("OBS_REST", REST), ("OBS_ITEM", ITEM), ("OBS_CELL", CELL), ("KINDS", KINDS), ("PROJECTS", PROJECTS),
         ("CELLS", CELLS), ("N_ACTIONS", N_ACTIONS), ("PLAY", PLAY), ("USE", USES), ("TAKE", TAKE), ("SELL", SELL), ("PLACE", PLACE), ("ORDER", ORDER),
-        ("PLANT", PLANT_GROVE), ("WARM", WARM_UP), ("HONOUR", HONOUR), ("CONTEST", CONTEST), ("DONE", DONE), ("LESS", LESS), ("MORE", MORE)] {
+        ("PLANT", PLANT_GROVE), ("WARM", WARM_UP), ("HONOUR", HONOUR), ("CONTEST", CONTEST), ("DONE", DONE), ("LESS", LESS), ("MORE", MORE), ("TARGET", TARGET), ("MAX_PLAYERS", N)] {
         m.add(key, n)?;
     }
     m.add("TOPS", list(&[WARMTH, COVER, POOLS]))?;

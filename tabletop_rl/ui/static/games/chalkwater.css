@@ -5,7 +5,7 @@
    class of the renderer's root element. */
 
 :where(.game-chalkwater).cw {
-  --ink: #1c3035; --soft: #50646a; --chalk: #f3f5ef; --edge: #b6c4bf; --mark: #ffb52e; --p0: #c14f26; --p1: #14798a;
+  --ink: #1c3035; --soft: #50646a; --chalk: #f3f5ef; --edge: #b6c4bf; --mark: #ffb52e; --p0: #c14f26; --p1: #14798a; --p2: #6d4192; --p3: #966600; --p4: #1c3035;
   position: absolute; inset: 0; overflow: auto; container-type: inline-size; color: var(--ink); font: 400 15px/1.3 "Alegreya Sans", "Gill Sans", "Segoe UI", sans-serif; font-variant-numeric: lining-nums tabular-nums;
   background: #dbe3df repeating-linear-gradient(178deg, transparent 0 58px, #d0dad5 58px 60px, transparent 60px 131px, #e4eae6 131px 134px);
 }
@@ -23,8 +23,8 @@
 :where(.game-chalkwater) .cw-empty { color: var(--soft); }
 :where(.game-chalkwater) .cw-flag { display: inline-block; width: 13px; height: 13px; margin-right: 6px; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--ink); }
 
-/* the two players */
-:where(.game-chalkwater) .cw-seats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+/* the players */
+:where(.game-chalkwater) .cw-seats { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
 :where(.game-chalkwater) .cw-seat { display: grid; gap: 4px; padding: 7px 12px 8px; border-radius: 8px; background: rgb(255 255 255 / .82); }
 :where(.game-chalkwater) .cw-acting { box-shadow: 0 0 0 2px var(--ink); }
 :where(.game-chalkwater) .cw-who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; }
@@ -118,11 +118,11 @@
 :where(.game-chalkwater) .cw-taken:has(.cw-flag) b::after { content: ""; }
 :where(.game-chalkwater) .cw-row .cw-val { grid-column: auto; min-width: 24px; padding: 0 5px; border-radius: 10px; color: #fff; font-size: 14px; text-align: center; line-height: 20px; }
 :where(.game-chalkwater) .cw-v0 { background: var(--p0); }
-:where(.game-chalkwater) .cw-v1 { background: var(--p1); }
+:where(.game-chalkwater) .cw-v1 { background: var(--p1); } :where(.game-chalkwater) .cw-v2 { background: var(--p2); } :where(.game-chalkwater) .cw-v3 { background: var(--p3); } :where(.game-chalkwater) .cw-v4 { background: var(--p4); }
 
 /* cards in play */
 :where(.game-chalkwater) .cw-plays { grid-column: 1 / -1; display: grid; gap: 9px; }
-:where(.game-chalkwater) .cw-play { display: grid; gap: 7px; padding: 8px 12px 11px; border-radius: 8px; background: rgb(255 255 255 / .82); }
+:where(.game-chalkwater) .cw-play { display: grid; align-content: start; gap: 7px; padding: 8px 12px 11px; border-radius: 8px; background: rgb(255 255 255 / .82); }
 :where(.game-chalkwater) .cw-built { display: flex; flex-wrap: wrap; gap: 6px; min-height: 34px; }
 :where(.game-chalkwater) .cw-tile { position: relative; display: flex; align-items: center; gap: 6px; min-height: 34px; padding-right: 8px; border-radius: 5px; background: #fff; box-shadow: 0 0 0 1px var(--edge); font-size: 14.5px; font-weight: 500; }
 :where(.game-chalkwater) .cw-tile > .cw-art { width: 50px; height: 34px; border-radius: 5px 0 0 5px; }
@@ -152,7 +152,7 @@
   :where(.game-chalkwater) .cw-orders { order: 5; }
   :where(.game-chalkwater) .cw-goals { order: 6; }
   :where(.game-chalkwater) .cw-plays { order: 7; }
-  :where(.game-chalkwater) .cw-seats { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  :where(.game-chalkwater) .cw-seats { grid-auto-flow: row; gap: 6px; }
   :where(.game-chalkwater) .cw-seat { padding: 5px 10px 6px; }
   :where(.game-chalkwater) .cw-goods { flex-wrap: nowrap; gap: 2px; font-size: 14px; }
   :where(.game-chalkwater) .cw-goods > span { gap: 2px; }
@@ -168,6 +168,34 @@
   :where(.game-chalkwater) .cw-pop { width: 210px; }
 }
 
+/* three to five players: narrower seats, and everyone's numbers under a goal */
+:where(.game-chalkwater).cw-many .cw-seats { gap: 9px; }
+:where(.game-chalkwater).cw-many .cw-seat { align-content: start; padding: 6px 10px 7px; }
+:where(.game-chalkwater).cw-many .cw-who { gap: 1px 10px; }
+:where(.game-chalkwater).cw-many .cw-who h3 { flex-basis: 100%; overflow: hidden; margin: 0 -3px; padding: 1px 3px; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; }
+:where(.game-chalkwater).cw-many .cw-goods { display: grid; grid-template-columns: 1.2fr 1fr 1fr; font-size: 15px; }
+:where(.game-chalkwater).cw-many .cw-goods > span { gap: 3px; }
+:where(.game-chalkwater).cw-many .cw-goods b { font-size: 17px; }
+:where(.game-chalkwater).cw-many .cw-count { font-size: 14px; }
+:where(.game-chalkwater).cw-many .cw-goals .cw-row { padding-bottom: 5px; }
+:where(.game-chalkwater).cw-many .cw-goals em:has(.cw-val) { grid-column: 1; grid-row: auto; gap: 3px; margin-top: 2px; }
+@container (min-width: 1041px) {
+  :where(.game-chalkwater).cw-many .cw-plays { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :where(.game-chalkwater).cw-many .cw-play:first-child { grid-column: 1 / -1; }
+}
+@container (max-width: 1040px) {
+  :where(.game-chalkwater).cw-many .cw-seats { grid-auto-flow: row; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  :where(.game-chalkwater).cw-many .cw-seat { grid-column: span 2; }
+  :where(.game-chalkwater).cw-n4 .cw-seat, :where(.game-chalkwater).cw-n5 .cw-seat:nth-child(n+4) { grid-column: span 3; }
+}
+@container (max-width: 700px) {
+  :where(.game-chalkwater).cw-many .cw-seat.cw-seat { grid-column: span 3; }
+  :where(.game-chalkwater).cw-many .cw-seat.cw-me { grid-column: 1 / -1; order: -1; }
+  :where(.game-chalkwater).cw-n4 .cw-seat:not(.cw-me):nth-child(4), :where(.game-chalkwater).cw-n4 .cw-seat:nth-child(3):has(+ .cw-me) { grid-column: 1 / -1; }
+  :where(.game-chalkwater).cw-many .cw-goods { grid-template-columns: 1.45fr 1fr 1fr; gap: 2px 3px; font-size: 14px; }
+  :where(.game-chalkwater).cw-many .cw-goods b { font-size: 15.5px; }
+  :where(.game-chalkwater).cw-many .cw-goods small { font-size: 12px; }
+}
 /* the root's own states */
 :where(.game-chalkwater).cw-selling .cw-sell { display: block; }
 :where(.game-chalkwater).cw-sent .cw-can .cw-face { box-shadow: 0 0 0 1px var(--edge); }

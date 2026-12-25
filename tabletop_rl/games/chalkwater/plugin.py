@@ -15,7 +15,7 @@ from typing import Any, Iterable
 
 import chalkwater_core as _sc
 
-from .env import CARDS, CONTEST, DONE, HONOUR, LESS, LOG_VERSION, MORE, N_PLAYERS, ORDER, PLACE, PLANT, PLAY, SELL, TAKE, USE, WARM, ChalkwaterEnv
+from .env import CARDS, CONTEST, DONE, HONOUR, LESS, LOG_VERSION, MORE, ORDER, PLACE, PLANT, PLAY, SELL, TAKE, TARGET, USE, WARM, ChalkwaterEnv
 
 NAMES = [c["name"] for c in CARDS]
 GOODS, PRICES = _sc.GOODS, _sc.PRICES
@@ -89,9 +89,8 @@ class ChalkwaterPlugin:
     rules_page = "games/chalkwater_rules.html"
     about: dict[str, Any] = {
         "tagline": "Bring an abandoned chalk valley back to life: warm it, plant it, fill its pools, and build an engine that pays for it all.",
-        "players": "2 players",
         "length": "about 12 years",
-        "credit": "Chalkwater plays by the rules of Terraforming Mars, for two. The cards, the map, the name and the "
+        "credit": "Chalkwater plays by the rules of Terraforming Mars. The cards, the map, the name and the "
                   "artwork are its own, made for this site. It isn't made or endorsed by the publisher of Terraforming Mars.",
     }
 
@@ -115,7 +114,7 @@ class ChalkwaterPlugin:
     @staticmethod
     def _replay(log: dict):
         """The game before every step, then finished. Always the same env object."""
-        env = ChalkwaterEnv()
+        env = ChalkwaterEnv(n_players=log["n_players"])
         env.reset(log["seed"])
         yield env
         for p, a in log["actions"]:
@@ -124,7 +123,7 @@ class ChalkwaterPlugin:
 
     @staticmethod
     def _placing(scores: list[dict]) -> list[int]:
-        return sorted(range(N_PLAYERS), key=lambda p: (-scores[p]["total"], -scores[p]["coins"], -p))
+        return sorted(range(len(scores)), key=lambda p: (-scores[p]["total"], -scores[p]["coins"], -p))
 
     def meta(self, log: dict) -> dict[str, Any]:
         names, winner = self._names(log), None
@@ -160,7 +159,7 @@ class ChalkwaterPlugin:
                 "seats": [{"label": seat_label(p), "name": n} for p, n in enumerate(names)]}
 
     def reference(self) -> dict[str, Any]:
-        return self._context(["?"] * N_PLAYERS)
+        return self._context([])
 
     # ------------------------------------------------------------- views
     def views(self, log: dict) -> list[dict[str, Any]]:
@@ -185,7 +184,7 @@ class ChalkwaterPlugin:
         if a < PLACE:
             card = a % len(CARDS)
             return {"index": a, "kind": KINDS[a - card], "card": card}
-        for start, kind in ((MORE, "more"), (LESS, "less"), (DONE, "done"), (CONTEST, "contest"), (HONOUR, "honour"), (WARM, "warm"), (PLANT, "plant"),
+        for start, kind in ((TARGET, "target"), (MORE, "more"), (LESS, "less"), (DONE, "done"), (CONTEST, "contest"), (HONOUR, "honour"), (WARM, "warm"), (PLANT, "plant"),
                             (ORDER, "order"), (PLACE, "place")):
             if a >= start:
                 return {"index": a, "kind": kind, "n": a - start}
@@ -198,7 +197,7 @@ class ChalkwaterPlugin:
         for p, q in enumerate(g["seats"]):
             known = everything or p == seat
             seats.append({
-                **{k: q[k] for k in ("goods", "yields", "standing", "passed", "points", "tags", "built", "done", "used", "markers", "contests")},
+                **{k: q[k] for k in ("goods", "yields", "standing", "passed", "points", "tags", "built", "done", "used", "markers", "contests", "worth")},
                 # how many cards are in hand is known, so all of this is
                 "reached": q["reached"],
                 "hand": q["hand"] if known else None, "hand_size": len(q["hand"]),
@@ -206,11 +205,11 @@ class ChalkwaterPlugin:
                 "costs": q["costs"] if known else {},
             })
         doing = {"founder": "chooses a founder", "research": "does research", "work": "to move", "sale": "sells cards",
-                 "last": "plants the last groves", "feed": "adds markers", "pay": "pays for a card"}
+                 "last": "plants the last groves", "feed": "adds markers", "target": "chooses who loses goods", "pay": "pays for a card"}
         title = "Game over" if env.done else f"Year {g['year']} · {seat_label(who[0])} " + doing.get(g["phase"], f"places a {g['phase']}")
         return {
             "step": step, "over": env.done, "to_act": who, "title": title,
-            **{k: g[k] for k in ("year", "first", "phase", "pay", "acted", "gauges", "tiles", "honours", "contests", "contest_price", "deck", "leader")},
+            **{k: g[k] for k in ("year", "first", "phase", "pay", "target", "acted", "gauges", "tiles", "honours", "contests", "contest_price", "deck", "leader")},
             "seats": seats,
             "events": ChalkwaterPlugin._events(env, seat, everything),
         }
@@ -218,7 +217,8 @@ class ChalkwaterPlugin:
     @staticmethod
     def _events(env: ChalkwaterEnv, seat: int | None, everything: bool = False) -> list[str]:
         if not env.events:
-            return ["Two founders come to the valley"]
+            n = env.spec.n_players
+            return [f"{('One founder comes', 'Two founders come', 'Three founders come', 'Four founders come', 'Five founders come')[n - 1]} to the valley"]
         return event_texts(env.events[-1], seat, everything) + (["Game over"] if env.done else [])
 
     # ------------------------------------------------------------- the bot's odds
@@ -233,6 +233,8 @@ class ChalkwaterPlugin:
         if kind == "place":
             c = _sc.cells()[m["n"]]
             return f"Place it at {'ABCDEFGHI'[c[0]]}{c[1] + 1}"
+        if kind == "target":
+            return f"Take from the {('next player', 'second player on', 'third player on', 'fourth player on')[m['n']]}"
         if "n" in m:
             i = m["n"]
             return {"order": lambda: f"Order: {ORDERS[i].lower()}", "plant": lambda: "Turn seedlings into a grove",

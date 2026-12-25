@@ -1,11 +1,11 @@
-//! The rules, for two players. They follow the well-known game about warming up a planet; the
+//! The rules, for one to five players. They follow the well-known game about warming up a planet; the
 //! setting, the map and the cards are this game's own.
 //!
-//! Both players start with a standing of 20, a founder (one of two) and any of ten cards at 3
+//! Players start with a standing of 20, a founder (one of two) and any of ten cards at 3
 //! coins each. A year:
 //!
 //! 1. **Research** (not in the first year). Look at four cards and buy any at 3 coins each.
-//! 2. **Work.** In turn, one or two actions, until both have passed. Who starts alternates.
+//! 2. **Work.** In turn, one or two actions, until all have passed. The next player starts the next year.
 //! 3. **Yields.** Power left over turns into heat. Then everyone gets coins equal to their
 //!    standing, and what their yields say.
 //!
@@ -18,6 +18,11 @@
 //! finished, players may plant their last groves, and the points are counted: standing,
 //! honours, contests, groves, villages and cards. Coins break a tie.
 //!
+//! Of a contest, the first gets 5 points and, with three or more players, the second 2.
+//!
+//! **Alone**, one starts with a standing of 14 and two villages and two groves that are nobody's.
+//! There are no honours or contests. The game lasts 14 years, and is won if the gauges are full.
+//!
 //! Hands and cards looked at are secret. The deck is kept as a set, and a card is drawn at
 //! random when it is needed.
 
@@ -25,11 +30,16 @@ use crate::cards::*;
 use crate::map::{map, near, CELLS};
 use crate::rng::Rng;
 
-pub const N: usize = 2;
+/// The most players there can be.
+pub const N: usize = 5;
+/// Owner of the tiles that lie there from the start when one plays alone.
+pub const NOBODY: u8 = N as u8;
 pub const WARMTH: u8 = 19;
 pub const COVER: u8 = 14;
 pub const POOLS: u8 = 9;
 pub const START: i16 = 20;
+pub const ALONE: i16 = 14;
+pub const ALONE_YEARS: u8 = 14;
 pub const CARD: i16 = 3;
 pub const PLANTING: i16 = 8;
 pub const HEATING: i16 = 8;
@@ -60,10 +70,13 @@ pub const DONE: usize = CONTEST + CONTESTS;
 /// While paying: one stone or iron less than proposed, or one more, though part of it is wasted.
 pub const LESS: usize = DONE + 1;
 pub const MORE: usize = DONE + 2;
-pub const N_ACTIONS: usize = DONE + 3;
+/// Choose who loses goods: the next player, the one after, and so on.
+pub const TARGET: usize = DONE + 3;
+pub const N_ACTIONS: usize = TARGET + N - 1;
 pub const HONOUR_PRICE: i16 = 8;
 pub const CONTEST_PRICES: [i16; 3] = [8, 14, 20];
 pub const PRIZE: i32 = 5;
+pub const SECOND: i32 = 2;
 pub const HONOUR_NAMES: [&str; HONOURS] = ["Steward", "Reeve", "Planter", "Mason", "Dreamer"];
 pub const HONOUR_NEEDS: [u8; HONOURS] = [35, 3, 3, 8, 16];
 pub const CONTEST_NAMES: [&str; CONTESTS] = ["Landholder", "Treasurer", "Scholar", "Stoker", "Smith"];
@@ -99,6 +112,8 @@ pub enum Phase {
     Sale,
     Tile(Tile),
     Feed(u8),
+    /// Somebody loses up to this much of a good.
+    Target(u8, u8),
     /// After the last year: groves for seedlings.
     Last,
 }
@@ -165,6 +180,8 @@ pub struct Seat {
 
 #[derive(Clone)]
 pub struct State {
+    /// How many play; the seats after them are empty.
+    pub n: usize,
     pub seats: [Seat; N],
     pub place: [Place; KINDS],
     pub used: [bool; KINDS],
@@ -208,15 +225,16 @@ impl Score {
 }
 
 impl State {
-    pub fn deal(seed: u64) -> Self {
-        let seat = Seat { standing: START, ..Seat::default() };
+    pub fn deal(seed: u64, n: usize) -> Self {
+        assert!((1..=N).contains(&n));
+        let seat = Seat { standing: if n == 1 { ALONE } else { START }, ..Seat::default() };
         let mut s = State {
-            seats: [seat.clone(), seat], place: std::array::from_fn(|k| if k < PROJECTS { Place::Deck } else { Place::Out }), used: [false; KINDS],
+            n, seats: std::array::from_fn(|_| seat.clone()), place: std::array::from_fn(|k| if k < PROJECTS { Place::Deck } else { Place::Out }), used: [false; KINDS],
             markers: [0; KINDS], warmth: 0, cover: 0, pools: 0, tiles: [None; CELLS], honours: [None; HONOURS], contests: [None; CONTESTS],
             year: 1, first: 0, turn: 0, phase: Phase::Founder, acted: 0, todo: Vec::new(), over: false, events: Vec::new(), quiet: true, rng: Rng(seed),
         };
         let mut pool: Vec<usize> = (PROJECTS..KINDS).collect();
-        for p in 0..N {
+        for p in 0..n {
             for _ in 0..2 {
                 let k = pool.swap_remove(s.rng.below(pool.len()));
                 s.place[k] = Place::Look(p as u8);
@@ -225,8 +243,31 @@ impl State {
                 s.deal_to(Place::Look(p as u8));
             }
         }
+        if n == 1 {
+            s.settle();
+        }
         s.quiet = false;
         s
+    }
+
+    /// Two villages with a grove beside each, for a game alone. They raise nothing.
+    fn settle(&mut self) {
+        for _ in 0..2 {
+            let spots: Vec<usize> = (0..CELLS).filter(|&c| self.can_place(NOBODY as usize, Tile::Village, c) && near(c).any(|b| self.free(b))).collect();
+            let c = spots[self.rng.below(spots.len())];
+            self.tiles[c] = Some((Tile::Village, NOBODY));
+            let spots: Vec<usize> = near(c).filter(|&b| self.free(b)).collect();
+            self.tiles[spots[self.rng.below(spots.len())]] = Some((Tile::Grove, NOBODY));
+        }
+    }
+    fn free(&self, cell: usize) -> bool {
+        self.tiles[cell].is_none() && !map().hollow[cell]
+    }
+
+    /// The other players, the next one first.
+    pub fn others(&self, p: usize) -> impl Iterator<Item = usize> + use<> {
+        let n = self.n;
+        (1..n).map(move |i| (p + i) % n)
     }
 
     pub fn at(&self, place: Place) -> impl Iterator<Item = usize> + '_ {
@@ -247,21 +288,27 @@ impl State {
         (i16::from(CARDS[k].cost) - off).max(0)
     }
 
+    /// What a stone and an iron are worth to a seat.
+    pub fn worth(&self, p: usize) -> [i16; 2] {
+        self.at(Place::Built(p as u8)).filter_map(|k| CARDS[k].metal).fold([WORTH_STONE, WORTH_IRON], |w, m| [w[0] + m[0], w[1] + m[1]])
+    }
+
     /// How paying for a card starts: (coins, stone, iron), or None if it can't be paid. Stone and iron go
     /// first, as far as none of their worth is wasted; more only if there aren't enough coins.
     pub fn payment(&self, p: usize, k: usize) -> Option<(i16, i16, i16)> {
+        let [ws, wi] = self.worth(p);
         let (have, mut left) = (&self.seats[p].goods, self.cost(p, k));
-        let mut iron = if CARDS[k].has(RAIL) { have[IRON].min(left / WORTH_IRON) } else { 0 };
-        left -= iron * WORTH_IRON;
-        let mut stone = if CARDS[k].has(WORKS) { have[STONE].min(left / WORTH_STONE) } else { 0 };
-        left -= stone * WORTH_STONE;
+        let mut iron = if CARDS[k].has(RAIL) { have[IRON].min(left / wi) } else { 0 };
+        left -= iron * wi;
+        let mut stone = if CARDS[k].has(WORKS) { have[STONE].min(left / ws) } else { 0 };
+        left -= stone * ws;
         if left > have[COIN] && CARDS[k].has(WORKS) && have[STONE] > stone {
             stone += 1;
-            left -= WORTH_STONE;
+            left -= ws;
         }
         if left > have[COIN] && CARDS[k].has(RAIL) && have[IRON] > iron {
             iron += 1;
-            left -= WORTH_IRON;
+            left -= wi;
         }
         let coins = left.max(0);
         (coins <= have[COIN]).then_some((coins, stone, iron))
@@ -269,32 +316,35 @@ impl State {
 
     /// The coins and stone for a card once the iron is chosen, or None if there isn't enough.
     fn rest(&self, p: usize, k: usize, iron: i16) -> Option<(i16, i16)> {
-        let (have, left) = (&self.seats[p].goods, (self.cost(p, k) - iron * WORTH_IRON).max(0));
-        let mut stone = if CARDS[k].has(WORKS) { have[STONE].min(left / WORTH_STONE) } else { 0 };
-        if left - stone * WORTH_STONE > have[COIN] && CARDS[k].has(WORKS) && have[STONE] > stone {
+        let [ws, wi] = self.worth(p);
+        let (have, left) = (&self.seats[p].goods, (self.cost(p, k) - iron * wi).max(0));
+        let mut stone = if CARDS[k].has(WORKS) { have[STONE].min(left / ws) } else { 0 };
+        if left - stone * ws > have[COIN] && CARDS[k].has(WORKS) && have[STONE] > stone {
             stone += 1;
         }
-        let coins = (left - stone * WORTH_STONE).max(0);
+        let coins = (left - stone * ws).max(0);
         (coins <= have[COIN]).then_some((coins, stone))
     }
 
     /// The coins that a payment leaves to pay.
     pub fn coins_for(&self, x: &Pay) -> i16 {
-        (self.cost(self.turn, x.card as usize) - x.iron * WORTH_IRON - x.stone * WORTH_STONE).max(0)
+        let [ws, wi] = self.worth(self.turn);
+        (self.cost(self.turn, x.card as usize) - x.iron * wi - x.stone * ws).max(0)
     }
 
     /// Whether one less, and one more, of what is being chosen is possible.
     fn pay_choices(&self, x: &Pay) -> (bool, bool) {
+        let [ws, wi] = self.worth(self.turn);
         let (p, k) = (self.turn, x.card as usize);
         let (have, cost) = (&self.seats[p].goods, self.cost(p, k));
         if x.more {
             (false, false)
         } else if x.of as usize == IRON {
-            (x.iron > 0 && self.rest(p, k, x.iron - 1).is_some(), CARDS[k].has(RAIL) && have[IRON] > x.iron && x.iron == cost / WORTH_IRON && x.iron * WORTH_IRON < cost)
+            (x.iron > 0 && self.rest(p, k, x.iron - 1).is_some(), CARDS[k].has(RAIL) && have[IRON] > x.iron && x.iron == cost / wi && x.iron * wi < cost)
         } else {
-            let left = cost - x.iron * WORTH_IRON;
+            let left = cost - x.iron * wi;
             let less = Pay { stone: x.stone - 1, ..*x };
-            (x.stone > 0 && self.coins_for(&less) <= have[COIN], CARDS[k].has(WORKS) && have[STONE] > x.stone && x.stone == left / WORTH_STONE && x.stone * WORTH_STONE < left)
+            (x.stone > 0 && self.coins_for(&less) <= have[COIN], CARDS[k].has(WORKS) && have[STONE] > x.stone && x.stone == left / ws && x.stone * ws < left)
         }
     }
 
@@ -348,7 +398,7 @@ impl State {
         match t {
             Tile::Pool => true,
             Tile::Village => !near(cell).any(|b| matches!(self.tiles[b], Some((Tile::Village, _)))),
-            Tile::Grove => self.beside_own(p, cell) || !(0..CELLS).any(|c| !m.hollow[c] && self.tiles[c].is_none() && self.beside_own(p, c)),
+            Tile::Grove => self.beside_own(p, cell) || !(0..CELLS).any(|c| self.free(c) && self.beside_own(p, c)),
         }
     }
     fn beside_own(&self, p: usize, cell: usize) -> bool {
@@ -405,6 +455,7 @@ impl State {
             Phase::Sale => a == DONE || ((SELL..PLACE).contains(&a) && self.place[a - SELL] == Place::Hand(i)),
             Phase::Tile(t) => (PLACE..ORDER).contains(&a) && self.can_place(p, t, a - PLACE),
             Phase::Feed(_) => taking.is_some_and(|k| self.feeds(p, k)),
+            Phase::Target(i, _) => (TARGET..N_ACTIONS).contains(&a) && a - TARGET + 1 < self.n && self.seats[(p + 1 + a - TARGET) % self.n].goods[i as usize] > 0,
             Phase::Last => a == DONE || (a == PLANT_GROVE && me.goods[SEED] >= PLANTING && self.room(p, Tile::Grove)),
             Phase::Work => match a {
                 _ if a < USES => self.can_play(p, a),
@@ -426,9 +477,9 @@ impl State {
                 WARM_UP => me.goods[HEAT] >= HEATING && self.warmth < WARMTH,
                 _ if a < CONTEST => {
                     let h = a - HONOUR;
-                    self.honours[h].is_none() && self.honours.iter().flatten().count() < 3 && me.goods[COIN] >= HONOUR_PRICE && self.reached(p, h) >= i16::from(HONOUR_NEEDS[h])
+                    self.n > 1 && self.honours[h].is_none() && self.honours.iter().flatten().count() < 3 && me.goods[COIN] >= HONOUR_PRICE && self.reached(p, h) >= i16::from(HONOUR_NEEDS[h])
                 }
-                _ if a < DONE => self.contests[a - CONTEST].is_none() && self.contest_price().is_some_and(|n| me.goods[COIN] >= n),
+                _ if a < DONE => self.n > 1 && self.contests[a - CONTEST].is_none() && self.contest_price().is_some_and(|n| me.goods[COIN] >= n),
                 _ => a == DONE,
             },
         }
@@ -577,12 +628,13 @@ impl State {
                 self.mark(p, a - TAKE, n);
                 self.go_on(p);
             }
+            Phase::Target(i, n) => {
+                self.lose((p + 1 + a - TARGET) % self.n, i as usize, n);
+                self.go_on(p);
+            }
             Phase::Last if a == DONE => {
-                if p == self.first {
-                    self.turn = 1 - p;
-                } else {
-                    self.over = true;
-                }
+                self.turn = (p + 1) % self.n;
+                self.over = self.turn == self.first;
             }
             Phase::Last => self.plant(p),
             Phase::Work => self.work(p, a),
@@ -689,14 +741,19 @@ impl State {
         if c.feed > 0 && (0..KINDS).any(|b| self.feeds(p, b)) {
             self.todo.push(Phase::Feed(c.feed));
         }
-        self.carry_out(p, k, &c.now);
         if let Some((i, n)) = c.hit {
-            let q = 1 - p;
-            let n = self.seats[q].goods[i].min(i16::from(n));
-            if n > 0 {
-                self.seats[q].goods[i] -= n;
-                self.say(What::Lose, q, None, i, n, false);
+            let some: Vec<usize> = self.others(p).filter(|&q| self.seats[q].goods[i] > 0).collect();
+            match some[..] {
+                [] => {}
+                [q] => self.lose(q, i, n),
+                _ => self.todo.push(Phase::Target(i as u8, n)),
             }
+        }
+        self.carry_out(p, k, &c.now);
+        if let Some((t, n, i)) = c.per {
+            // a job's own tags count while it is played
+            let tags = self.tagged(p, t) + if c.job { c.tags.iter().filter(|&&x| x == t).count() } else { 0 };
+            self.change_yield(p, i, (tags / n as usize) as i16);
         }
         for b in 0..KINDS {
             // "another" card: not the one just played
@@ -704,6 +761,12 @@ impl State {
                 self.carry_out(p, b, &CARDS[b].answer);
             }
         }
+    }
+
+    fn lose(&mut self, q: usize, i: usize, n: u8) {
+        let n = self.seats[q].goods[i].min(i16::from(n));
+        self.seats[q].goods[i] -= n;
+        self.say(What::Lose, q, None, i, n, false);
     }
 
     fn lay(&mut self, p: usize, t: Tile, cell: usize) {
@@ -731,7 +794,7 @@ impl State {
             }
             _ => {}
         }
-        for q in [p, 1 - p] {
+        for q in std::iter::once(p).chain(self.others(p)) {
             self.answer(q, |w| w == When::Any(t) || (q == p && w == When::Mine(t)));
         }
     }
@@ -763,10 +826,10 @@ impl State {
     fn end_turn(&mut self, p: usize) {
         self.acted = 0;
         self.phase = Phase::Work;
-        if !self.seats[1 - p].passed {
-            self.turn = 1 - p;
-        } else if self.seats[p].passed {
-            self.end_year();
+        let next = self.others(p).chain(std::iter::once(p)).find(|&q| !self.seats[q].passed);
+        match next {
+            Some(q) => self.turn = q,
+            None => self.end_year(),
         }
     }
 
@@ -777,8 +840,8 @@ impl State {
             }
         }
         self.say(What::Reject, p, None, 0, 1, false);
-        self.turn = 1 - p;
-        self.phase = if p != self.first {
+        self.turn = (p + 1) % self.n;
+        self.phase = if self.turn == self.first {
             Phase::Work
         } else if self.year == 1 {
             Phase::Founder
@@ -792,13 +855,13 @@ impl State {
     }
 
     fn end_year(&mut self) {
-        let done = self.full() || self.year == YEARS;
+        let done = if self.n == 1 { self.year == ALONE_YEARS } else { self.full() || self.year == YEARS };
         if !done {
             self.year += 1;
-            self.first = 1 - self.first;
+            self.first = (self.first + 1) % self.n;
         }
         self.say(What::Year, self.first, None, 0, i16::from(self.year), false);
-        for p in 0..N {
+        for p in 0..self.n {
             let q = &mut self.seats[p];
             q.passed = false;
             q.goods[HEAT] += std::mem::take(&mut q.goods[POWER]);
@@ -812,7 +875,8 @@ impl State {
             self.phase = Phase::Last;
             return;
         }
-        for p in [self.first, 1 - self.first] {
+        let (first, n) = (self.first, self.n);
+        for p in (0..n).map(|i| (first + i) % n) {
             for _ in 0..4 {
                 self.deal_to(Place::Look(p as u8));
             }
@@ -836,40 +900,62 @@ impl State {
         Score {
             standing: i32::from(self.seats[p].standing),
             honours: PRIZE * self.honours.iter().filter(|x| **x == Some(i)).count() as i32,
-            // with two players there is no second prize; a tie is a win for both
-            contests: PRIZE * (0..CONTESTS).filter(|&c| self.contests[c].is_some() && self.standing_in(p, c) >= self.standing_in(1 - p, c)).count() as i32,
+            contests: (0..CONTESTS).filter(|&c| self.contests[c].is_some()).map(|c| self.prize(p, c)).sum(),
             groves: self.tiles_of(p, Tile::Grove) as i32,
             villages: villages.map(|c| near(c).filter(|&b| matches!(self.tiles[b], Some((Tile::Grove, _)))).count() as i32).sum(),
             cards: self.at(Place::Built(i)).map(|k| self.card_points(p, k)).sum(),
         }
     }
+    /// What a contest brings a seat. Level players share a place, and if the first is shared there
+    /// is no second. With two players there never is.
+    pub fn prize(&self, p: usize, c: usize) -> i32 {
+        let mine = self.standing_in(p, c);
+        match self.others(p).filter(|&q| self.standing_in(q, c) > mine).count() {
+            0 => PRIZE,
+            1 if self.n > 2 => SECOND,
+            _ => 0,
+        }
+    }
+
     pub fn score(&self, p: usize) -> i32 {
         self.points(p).total()
     }
 
-    /// The seat that wins, or would if the game were over now. (Still level: the second seat.)
+    /// The seat that wins, or would if the game were over now. (Still level: the later seat.)
     pub fn leader(&self) -> usize {
-        let key = |p: usize| (self.score(p), self.seats[p].goods[COIN], p);
-        usize::from(key(1) > key(0))
+        (0..self.n).max_by_key(|&p| (self.score(p), self.seats[p].goods[COIN], p)).unwrap()
     }
 
-    /// +1 and -1 for winning and losing, and `coef` for every point between them, up to `clip`.
+    /// The winner gets 1, the others share -1, and everyone gets `coef` for every point that
+    /// they are ahead of the best of the others, up to `clip` points. Alone, winning is filling the gauges.
     pub fn rewards(&self, coef: f64, clip: f64) -> [f32; N] {
-        let w = self.leader();
-        let x = coef * f64::from(self.score(0) - self.score(1)).clamp(-clip, clip);
-        [(if w == 0 { 1.0 + x } else { x - 1.0 }) as f32, (if w == 1 { 1.0 - x } else { -1.0 - x }) as f32]
+        if self.n == 1 {
+            let left = f64::from(WARMTH + COVER + POOLS - self.warmth - self.cover - self.pools);
+            let x = if left == 0.0 { 1.0 + coef * f64::from(self.score(0) - 60).clamp(-clip, clip) } else { -1.0 - coef * left.min(clip) };
+            return std::array::from_fn(|p| if p == 0 { x as f32 } else { 0.0 });
+        }
+        let (w, m) = (self.leader(), (self.n - 1) as f64);
+        let all: Vec<i32> = (0..self.n).map(|p| self.score(p)).collect();
+        std::array::from_fn(|p| {
+            if p >= self.n {
+                return 0.0;
+            }
+            let best = self.others(p).map(|q| all[q]).max().unwrap();
+            let ahead = f64::from(all[p] - best).clamp(-clip, clip);
+            (if p == w { 1.0 } else { -1.0 / m } + coef * ahead) as f32
+        })
     }
 
-    /// Deal anew what `seat` doesn't know: the other's hand and looks, what the other left, and
-    /// all luck to come. (Rejected cards lie face down, but which ones is only the other's
+    /// Deal anew what `seat` doesn't know: the others' hands and looks, what they left, and
+    /// all luck to come. (Rejected cards lie face down, but which ones is only their
     /// secret; the seat is taken to have forgotten its own.)
     pub fn redeal(&mut self, seat: usize, rng: Rng) {
         self.rng = rng;
         self.quiet = true;
-        let q = 1 - seat as u8;
+        let mine = seat as u8;
         let hidden = |k: usize, x: Place| match x {
             Place::Deck | Place::Discard => true,
-            Place::Hand(i) | Place::Look(i) => i == q && k < PROJECTS,
+            Place::Hand(i) | Place::Look(i) => i != mine && k < PROJECTS,
             _ => false,
         };
         let mut pool: Vec<usize> = (0..PROJECTS).filter(|&k| hidden(k, self.place[k])).collect();
@@ -878,8 +964,8 @@ impl State {
             let k = pool.swap_remove(self.rng.below(pool.len()));
             self.place[k] = x;
         }
-        // founders the other is choosing from: any that are left
-        let mut pool: Vec<usize> = (PROJECTS..KINDS).filter(|&k| self.place[k] == Place::Look(q) || (self.place[k] == Place::Out && self.phase == Phase::Founder)).collect();
+        // founders the others are choosing from: any that are left
+        let mut pool: Vec<usize> = (PROJECTS..KINDS).filter(|&k| matches!(self.place[k], Place::Look(i) if i != mine) || (self.place[k] == Place::Out && self.phase == Phase::Founder)).collect();
         let places: Vec<Place> = pool.iter().map(|&k| self.place[k]).collect();
         for x in places {
             let k = pool.swap_remove(self.rng.below(pool.len()));

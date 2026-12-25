@@ -7,9 +7,9 @@ use crate::cards::*;
 use crate::map::{map, near, CELLS};
 use crate::state::*;
 
-pub const REST: usize = 122;
-pub const ITEM: usize = 21;
-pub const CELL: usize = 21;
+pub const REST: usize = 122 + 1 + N + 5 + 3 * (29 + 2) + 5 * 3 * 3;
+pub const ITEM: usize = 21 + 3 * 2;
+pub const CELL: usize = 21 + 3 * 4 + 1;
 pub const OBS_DIM: usize = REST + KINDS * ITEM + CELLS * CELL;
 
 struct Out<'a> {
@@ -33,9 +33,27 @@ impl Out<'_> {
     }
 }
 
+fn seat(o: &mut Out, s: &State, i: usize) {
+    let x = &s.seats[i];
+    o.flag(x.passed);
+    (0..6).for_each(|g| o.i(x.goods[g], if g == COIN { 50.0 } else { 12.0 }));
+    (0..6).for_each(|g| o.i(x.yields[g], if g == COIN { 20.0 } else { 6.0 }));
+    o.i(x.standing, 40.0);
+    (0..TAGS.len()).for_each(|t| o.n(s.tagged(i, t), 6.0));
+    o.n(s.count(Place::Hand(i as u8)), 12.0);
+    o.n(s.count(Place::Built(i as u8)), 20.0);
+    o.n(s.tiles_of(i, Tile::Grove), 8.0);
+    o.n(s.tiles_of(i, Tile::Village), 5.0);
+    o.flag(x.goods[SEED] >= PLANTING);
+    o.flag(x.goods[HEAT] >= HEATING);
+    o.put(s.score(i) as f32 / 60.0);
+}
+
 pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     let mut o = Out { row, at: 0 };
-    let q = 1 - p;
+    // the next player, and those after; with fewer players the last are empty, and all 0
+    let q = (p + 1) % N.min(s.n.max(2));
+    let more: [usize; 3] = std::array::from_fn(|i| if i + 2 < s.n { (p + 2 + i) % s.n } else { N });
     let turn = s.turn == p && !s.over;
     let mine = Place::Built(p as u8);
 
@@ -48,21 +66,7 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     o.flag(s.first == p);
     o.flag(p == 1);
     o.flag(turn && s.acted > 0);
-    for i in [p, q] {
-        let x = &s.seats[i];
-        o.flag(x.passed);
-        (0..6).for_each(|g| o.i(x.goods[g], if g == COIN { 50.0 } else { 12.0 }));
-        (0..6).for_each(|g| o.i(x.yields[g], if g == COIN { 20.0 } else { 6.0 }));
-        o.i(x.standing, 40.0);
-        (0..TAGS.len()).for_each(|t| o.n(s.tagged(i, t), 6.0));
-        o.n(s.count(Place::Hand(i as u8)), 12.0);
-        o.n(s.count(Place::Built(i as u8)), 20.0);
-        o.n(s.tiles_of(i, Tile::Grove), 8.0);
-        o.n(s.tiles_of(i, Tile::Village), 5.0);
-        o.flag(x.goods[SEED] >= PLANTING);
-        o.flag(x.goods[HEAT] >= HEATING);
-        o.put(s.score(i) as f32 / 60.0);
-    }
+    [p, q].iter().for_each(|&i| seat(&mut o, s, i));
     o.put(((s.score(p) - s.score(q)) as f32 / 15.0).clamp(-3.0, 3.0));
     for (n, top) in [(s.warmth, WARMTH), (s.cover, COVER), (s.pools, POOLS)] {
         o.n(n as usize, f32::from(top));
@@ -88,12 +92,32 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     o.i(paying.map_or(0, |x| x.iron), 6.0);
     o.i(paying.map_or(0, |x| x.stone), 6.0);
     o.i(paying.map_or(0, |x| s.coins_for(&x)), 20.0);
+    // what more than two players add
+    o.flag(turn && matches!(s.phase, Phase::Target(..)));
+    (1..=N).for_each(|n| o.flag(s.n == n));
+    (0..5).for_each(|i| o.flag(turn && matches!(s.phase, Phase::Target(g, _) if g as usize == i + 1)));
+    for i in more {
+        if i == N {
+            (0..31).for_each(|_| o.put(0.0));
+        } else {
+            seat(&mut o, s, i);
+            o.flag(s.first == i);
+            o.put(((s.score(p) - s.score(i)) as f32 / 15.0).clamp(-3.0, 3.0));
+        }
+    }
+    for i in more {
+        for h in 0..HONOURS {
+            o.flag(i < N && s.honours[h] == Some(i as u8));
+            o.put(if i < N { (f32::from(s.reached(i, h)) / f32::from(HONOUR_NEEDS[h])).min(1.0) } else { 0.0 });
+            o.put(if i < N { (f32::from(s.standing_in(p, h) - s.standing_in(i, h)) / 5.0).clamp(-3.0, 3.0) } else { 0.0 });
+        }
+    }
     debug_assert_eq!(o.at, REST);
 
     for k in 0..KINDS {
         let (c, at) = (&CARDS[k], s.place[k]);
         // all 0 for a card that the seat can't see, so that a network can leave it out
-        let known = !matches!(at, Place::Deck | Place::Discard | Place::Out) && !matches!(at, Place::Hand(i) | Place::Look(i) if i as usize == q);
+        let known = !matches!(at, Place::Deck | Place::Discard | Place::Out) && !matches!(at, Place::Hand(i) | Place::Look(i) if i as usize != p);
         if !known {
             (0..ITEM).for_each(|_| o.put(0.0));
             continue;
@@ -131,6 +155,11 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
         o.put(if k < PROJECTS { s.card_points(p, k) as f32 / 4.0 } else { 0.0 });
         o.put(if theirs { s.card_points(q, k) as f32 / 4.0 } else { 0.0 });
         o.flag(paying.is_some_and(|x| x.card as usize == k));
+        for i in more {
+            let his = at == Place::Built(i as u8);
+            o.flag(his);
+            o.n(if his { s.markers[k] as usize } else { 0 }, 5.0);
+        }
     }
     for c in 0..CELLS {
         let (b, on) = (&map().bonus[c], s.tiles[c]);
@@ -153,6 +182,13 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
         o.flag(s.can_place(p, Tile::Village, c));
         o.flag(s.can_place(p, Tile::Grove, c));
         o.flag(turn && s.is_legal(PLACE + c));
+        for i in more {
+            for t in [Tile::Grove, Tile::Village] {
+                o.flag(i < N && on == Some((t, i as u8)));
+                o.n(if i < N { beside(&|x| s.tiles[x] == Some((t, i as u8))) } else { 0 }, 3.0);
+            }
+        }
+        o.flag(matches!(on, Some((_, NOBODY))));
     }
     debug_assert_eq!(o.at, OBS_DIM);
 }

@@ -2,7 +2,7 @@
 in ``tabletop_rl/ui/analysis.py``).
 
 Every number is a share of wins over many ways the game could have gone on: what the player
-to act couldn't know is dealt anew each time, the network plays both seats for some days, and
+to act couldn't know is dealt anew each time, the network plays every seat for some years, and
 its value network says who is then how likely to win. The moves compared at a decision meet
 the same deals: ``loss`` is how much less often a move wins than the best of them, and
 ``se`` the standard error of that difference.
@@ -14,11 +14,11 @@ from typing import Callable, Iterator
 
 import numpy as np
 
-from .env import ChalkwaterEnv
+from .env import N_PLAYERS, ChalkwaterEnv
 from .search import Searcher
 
 TOP, MIN_PROB = 4, 0.02
-CHANCES = 48             # deals for the win chances at a step
+CHANCES = 48             # deals for the win chances at a step (for each seat, if they are more than two: half)
 BLOCK = 32               # deals added to a decision at a time
 FEW, MANY = 96, 320      # per move: at first, and while the played move's loss is unclear
 CLEAR = 2.0              # standard errors
@@ -30,14 +30,26 @@ class Analyst:
 
     def __init__(self, params: dict, pause: Callable[[], None] | None = None, seed: int = 0):
         self.pause = pause or (lambda: None)
-        self.search = Searcher(params, seed=seed)
+        self._make = lambda n: Searcher(params, seed=seed, n_players=n)
+        self.search = self._make(N_PLAYERS)
+        self.n = N_PLAYERS
 
     def _play(self, env: ChalkwaterEnv, p: int, actions: list[int], n: int) -> np.ndarray:
         """Seat ``p``'s chance to win in each deal after each move: (actions, n)"""
         self.pause()
         self.search.sims = n
         x, = self.search.measure(env.game, [0], [p], [(0, np.array(actions))])
-        return np.clip((x + 1) / 2, 0, 1)
+        # a win is worth 1, a loss -1 shared by those who lose
+        lost = -1 / max(self.n - 1, 1)
+        return np.clip((x - lost) / (1 - lost), 0, 1)
+
+    def _chances(self, env: ChalkwaterEnv, p: int) -> list[float]:
+        """Every seat's chance to win when ``p`` is to act."""
+        if self.n <= 2:
+            x = round(float(self._play(env, p, [ANY], CHANCES).mean()), 4)
+            return [x, round(1 - x, 4)][::1 if p == 0 else -1] if self.n == 2 else [x]
+        x = np.array([self._play(env, q, [ANY], CHANCES // 2).mean() for q in range(self.n)]) + 1e-6
+        return [round(float(q), 4) for q in x / x.sum()]
 
     def run(self, raw: dict, known: dict | None = None) -> Iterator[tuple[float, dict]]:
         known = known or {}
@@ -45,13 +57,15 @@ class Analyst:
                        "moves": {i: dict(m) for i, m in (known.get("moves") or {}).items()}}
         review = {(int(i), int(p)) for p, at in ((raw.get("review") or {}).get("steps") or {}).items() for i in at}
         notes = raw.get("annotations") or {}
-        env = ChalkwaterEnv()
+        env = ChalkwaterEnv(n_players=raw["n_players"])
+        if self.n != raw["n_players"]:
+            self.n = raw["n_players"]
+            self.search = self._make(self.n)
         env.reset(raw["seed"])
         for i, (p, a) in enumerate(raw["actions"]):
             at, seat = str(i), str(p)
             if at not in block["wins"]:
-                x = round(float(self._play(env, p, [ANY], CHANCES).mean()), 4)
-                block["wins"][at] = [x, round(1 - x, 4)][::1 if p == 0 else -1]
+                block["wins"][at] = self._chances(env, p)
             if (i, p) in review and seat not in block["moves"].get(at, {}):
                 probs = ((notes.get(at) or {}).get(seat) or {}).get("probs") or {}
                 worth = self._decision(env, p, int(a), {int(k): q for k, q in probs.items()})

@@ -10,7 +10,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `tabletop_rl/games/patchwork`: Patchwork, for two players: its environment, bot, trainer (on tree search) and UI plugin. The rules are only in Rust, in `rust/patchwork_core`.
 - `tabletop_rl/games/azul`: Azul (base game) for two on the site; its environment, UI plugin and a trainer that learns from tree search (`train.py`).
 - `rust/azul_core`: the Azul rules for 2 to 4 players, scripted bots and tree search in Rust. There is no Python version.
-- `tabletop_rl/games/chalkwater`: Chalkwater, an engine-building card game for two with the rules of Terraforming Mars and its own cards, map and art: its environment, bot and UI plugin. The rules are only in Rust, in `rust/chalkwater_core`.
+- `tabletop_rl/games/chalkwater`: Chalkwater, an engine-building card game for one to five players with the rules of Terraforming Mars and its own cards, map and art: its environment, bot and UI plugin. The rules are only in Rust, in `rust/chalkwater_core`.
 - `tabletop_rl/games/toy`: a tiny test game that proves the pipeline is game-agnostic.
 
 ## Common commands (from the repo root, with `.venv`)

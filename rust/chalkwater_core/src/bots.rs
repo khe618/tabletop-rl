@@ -56,6 +56,12 @@ pub fn value(s: &State, p: usize, k: usize) -> f32 {
         When::Any(Tile::Pool) => f32::from(POOLS - s.pools),
         When::Any(_) => 0.7 * n,
     };
+    if let Some((t, m, i)) = c.per {
+        v += WORTH[i] * n * f32::from((s.tagged(p, t) as u8 + u8::from(c.has(t))) / m);
+    }
+    if let Some(m) = c.metal {
+        v += n * f32::from(s.seats[p].yields[STONE] * m[0] + s.seats[p].yields[IRON] * m[1]) + 3.0;
+    }
     if let Some((t, m)) = c.cheaper {
         v += f32::from(m) * n * if t.is_none() { 1.7 } else { 0.5 };
     }
@@ -109,6 +115,8 @@ pub fn act(bot: usize, s: &State, rng: &mut Rng) -> usize {
         Phase::Sale | Phase::Pay(_) => return DONE,
         Phase::Tile(t) => return best(&|a| spot(s, p, t, a - PLACE)).0,
         Phase::Feed(_) => return best(&|a| if a == DONE { 0.0 } else { value(s, p, a - TAKE) }).0,
+        // the one who has the most points of those who can lose something
+        Phase::Target(..) => return best(&|a| s.score((p + 1 + a - TARGET) % s.n) as f32).0,
         Phase::Last => return all[0],
         Phase::Work => {}
     }
@@ -143,7 +151,7 @@ pub fn act(bot: usize, s: &State, rng: &mut Rng) -> usize {
             _ if a < CONTEST => 60.0,
             _ if a < DONE => {
                 let c = a - CONTEST;
-                let ahead = f32::from(s.standing_in(p, c) - s.standing_in(1 - p, c));
+                let ahead = f32::from(s.standing_in(p, c) - s.others(p).map(|q| s.standing_in(q, c)).max().unwrap_or(0));
                 if n < 2.5 && ahead > 0.0 { POINT * 5.0 * (ahead / 3.0).min(1.0) - coin * f32::from(s.contest_price().unwrap()) } else { -1.0 }
             }
             _ => 0.0,
