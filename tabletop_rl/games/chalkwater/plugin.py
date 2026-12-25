@@ -122,14 +122,17 @@ class ChalkwaterPlugin:
             yield env
 
     @staticmethod
-    def _placing(scores: list[dict]) -> list[int]:
+    def _placing(scores: list[dict], won: list[bool]) -> list[int]:
+        """The seats from first to last; nobody if a game alone was lost."""
+        if won == [False]:
+            return []
         return sorted(range(len(scores)), key=lambda p: (-scores[p]["total"], -scores[p]["coins"], -p))
 
     def meta(self, log: dict) -> dict[str, Any]:
         names, winner = self._names(log), None
         if log.get("final"):
-            best = self._placing(log["final"])[0]
-            winner = f"{names[best]} ({log['final'][best]['total']})"
+            for best in self._placing(log["final"], log["won"])[:1]:
+                winner = f"{names[best]} ({log['final'][best]['total']})"
         return {"title": " vs ".join(log["players"]), "seed": log["seed"], "players": names, "winner": winner,
                 "decisions": len(log["actions"]), "annotated": bool(log.get("annotations"))}
 
@@ -140,10 +143,11 @@ class ChalkwaterPlugin:
             return {"players": self._names(log), "rows": [], "placing": []}
         x = env.score_breakdown()
         row = lambda label, k: {"label": label, "values": [int(s[k]) for s in x]}   # noqa: E731
-        return {"players": self._names(log), "placing": self._placing(x), "rows": [
-            row("Standing", "standing"), row("Honours", "honours"), row("Contests", "contests"), row("Groves", "groves"),
+        alone = len(x) == 1         # then there are no honours, contests or ties
+        return {"players": self._names(log), "placing": self._placing(x, [bool(r > 0) for r in env.rewards()]), "rows": [
+            row("Standing", "standing"), *([] if alone else [row("Honours", "honours"), row("Contests", "contests")]), row("Groves", "groves"),
             row("Villages", "villages"), row("Cards", "cards"), {**row("Total", "total"), "total": True},
-            row("Coins (more wins a tie)", "coins"),
+            *([] if alone else [row("Coins (more wins a tie)", "coins")]),
         ]}
 
     def context(self, log: dict) -> dict[str, Any]:

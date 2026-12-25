@@ -56,7 +56,7 @@ def test_env(n):
     for seed in range(5):
         random_rollout(env, seed)
         x = env.score_breakdown()
-        best = PLUGIN._placing(x)[0]
+        best = PLUGIN._placing(x, [])[0]
         want = np.array([1.0 if p == best else -1.0 / (n - 1) for p in range(n)])
         want += margin_rewards([q["total"] for q in x], env.margin_coef, env.margin_clip)
         assert np.allclose(env.rewards(), want)
@@ -186,7 +186,7 @@ def test_review(n, monkeypatch):
     *_, (done, block) = Analyst(small_params()).run(log)
     assert done == 1.0 and len(block["wins"]) == len(env.history) + 1
     assert all(len(x) == n and (n == 1 or abs(sum(x) - 1) < 1e-3) for x in block["wins"].values())
-    assert n == 1 or block["wins"][str(len(env.history))][PLUGIN._placing(env.score_breakdown())[0]] == 1.0
+    assert n == 1 or block["wins"][str(len(env.history))][PLUGIN._placing(env.score_breakdown(), [])[0]] == 1.0
     assert block["moves"]
     for per in block["moves"].values():
         for win, loss, se in per["0"].values():
@@ -209,7 +209,10 @@ def test_replay(tmp_path, n):
     total = next(r for r in final["rows"] if r.get("total"))
     parts = final["rows"][:final["rows"].index(total)]
     assert [sum(r["values"][p] for r in parts) for p in range(n)] == total["values"]
-    assert PLUGIN.meta(log)["winner"].startswith(PLUGIN._names(log)[final["placing"][0]])
+    if n == 1:
+        assert final["placing"] == [] and PLUGIN.meta(log)["winner"] is None      # the planner can't do it in time
+    else:
+        assert PLUGIN.meta(log)["winner"].startswith(PLUGIN._names(log)[final["placing"][0]])
     rows = PLUGIN.annotations(log)[0]
     assert {m["label"] for m in rows[0]["moves"]} == {f"Choose {CARDS[a - TAKE]['name']}", "Done, or pass"}
 

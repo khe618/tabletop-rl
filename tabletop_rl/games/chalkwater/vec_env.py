@@ -43,7 +43,7 @@ class ChalkwaterVecEnv:
     def export_log(self, env_id: int, annotations: Mapping | None = None,
                    players: Sequence[str] | None = None) -> dict:
         v, e = self._v, int(env_id)
-        return game_log(self.spec.n_players, v.seed(e), v.history(e), annotations, players, v.scores(e) if v.done([e])[0] else None)
+        return game_log(self.spec.n_players, v.seed(e), v.history(e), annotations, players, (v.scores(e), v.rewards(e)) if v.done([e])[0] else None)
 
 
 VEC_ENV_FACTORY = ChalkwaterVecEnv

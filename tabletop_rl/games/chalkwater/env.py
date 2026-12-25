@@ -106,11 +106,12 @@ class ChalkwaterEnv:
         return policy
 
     def export_log(self, annotations: Mapping | None = None, players: Sequence[str] | None = None) -> dict:
-        return game_log(self.spec.n_players, self.seed, self.history, annotations, players, self.score_breakdown() if self.done else None)
+        final = (self.score_breakdown(), self.rewards()) if self.done else None
+        return game_log(self.spec.n_players, self.seed, self.history, annotations, players, final)
 
 
 def game_log(n_players: int, seed: int, history: Sequence[tuple[int, int]], annotations: Mapping | None,
-             players: Sequence[str] | None, final: list[dict[str, int]] | None) -> dict:
+             players: Sequence[str] | None, final: tuple[list[dict[str, int]], np.ndarray] | None) -> dict:
     """The game as JSON: the seed and the actions are all it takes to play it again."""
     d = {
         "game": ChalkwaterEnv.name, "version": LOG_VERSION, "n_players": n_players, "seed": seed,
@@ -123,7 +124,8 @@ def game_log(n_players: int, seed: int, history: Sequence[tuple[int, int]], anno
                      for p, a in per.items()}
             for i, per in annotations.items()}
     if final:
-        d["final"] = final
+        d["final"] = final[0]
+        d["won"] = [bool(r > 0) for r in final[1]]      # alone, not every game is won
     return d
 
 
