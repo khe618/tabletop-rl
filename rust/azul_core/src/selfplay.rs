@@ -7,8 +7,8 @@ use crate::bots::{self, Bot};
 use crate::net::{Net, Scratch};
 use crate::obs::{obs_dim, observe};
 use crate::rng::Rng;
-use crate::search::{Search, Settings, MARGIN_CLIP, MARGIN_COEF};
-use crate::state::{n_actions, Phase, State};
+use crate::search::{n_values, Search, Settings, Values, MARGIN_CLIP, MARGIN_COEF};
+use crate::state::{n_actions, Phase, State, MAX_SEATS};
 
 /// Positions, row by row.
 #[derive(Default)]
@@ -18,9 +18,9 @@ pub struct Rows {
     /// The improved policy, where `searched`.
     pub policy: Vec<f32>,
     pub searched: Vec<bool>,
-    /// The game's result for the seat the row belongs to.
+    /// The game's result, as the value head has it (`n_values` numbers): the row's seat first.
     pub result: Vec<f32>,
-    /// What the search thought the position was worth to it.
+    /// What the search thought the position was worth, likewise.
     pub value: Vec<f32>,
 }
 
@@ -58,16 +58,18 @@ fn spread(n: usize, threads: usize, job: impl Fn(usize) + Sync) {
     });
 }
 
-/// Games of the network against itself. A share `full` of the moves is searched with
+/// Games of the network against itself, for `players`. A share `full` of the moves is searched with
 /// `cfg.sims` and recorded with its policy; the others get `quick` and only teach the value.
 /// The positions between two rounds are recorded too, since the search asks for their value.
-pub fn play(net: &Net, games: usize, cfg: Settings, quick: usize, full: f32, seed: u64, threads: usize) -> Totals {
+#[allow(clippy::too_many_arguments)]
+pub fn play(net: &Net, players: usize, games: usize, cfg: Settings, quick: usize, full: f32, seed: u64, threads: usize) -> Totals {
     let all = Mutex::new(Totals { rows: Rows::default(), rounds: 0, moves: 0, points: 0 });
     spread(games, threads, |i| {
         let mut rng = Rng(seed.wrapping_add(i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let mut s = State::new(2, rng.next());
+        let mut s = State::new(players, rng.next());
         let mut search = Search::new(net, cfg);
-        let (dim, actions) = (obs_dim(2), n_actions(2));
+        let (dim, actions, outs) = (obs_dim(players), n_actions(players), n_values(players));
+        let turned = |x: &Values, seat: usize| -> Vec<f32> { (0..outs).map(|i| x[(seat + i) % players]).collect() };
         let (mut rows, mut seats, mut waiting) = (Rows::default(), Vec::new(), None);
         let mut moves = 0;
         while !s.is_over() {
@@ -84,8 +86,8 @@ pub fn play(net: &Net, games: usize, cfg: Settings, quick: usize, full: f32, see
             if s.phase == Phase::Deal {
                 start(&mut rows, &s);
                 rows.searched.push(false);
-                rows.value.push(0.0);
-                waiting = Some(rows.value.len() - 1);
+                rows.value.resize(rows.value.len() + outs, 0.0);
+                waiting = Some(rows.value.len() - outs);
                 s.deal();
                 continue;
             }
@@ -100,20 +102,21 @@ pub fn play(net: &Net, games: usize, cfg: Settings, quick: usize, full: f32, see
                 out.moves.iter().for_each(|x| rows.policy[row + x.0] = (x.1 - most).exp() / sum);
             }
             rows.searched.push(deep);
-            rows.value.push(out.value);
+            let value = turned(&out.values, s.turn);
             if let Some(i) = waiting.take() {
-                rows.value[i] = out.value;          // the same seat starts the round
+                rows.value[i..i + outs].copy_from_slice(&value);          // the same seat starts the round
             }
+            rows.value.extend(value);
             s.play(out.action, &mut |_| ());
             moves += 1;
         }
         let r = s.rewards(MARGIN_COEF, MARGIN_CLIP);
-        rows.result = seats.iter().map(|&p| r[p]).collect();
+        rows.result = seats.iter().flat_map(|&p| turned(&r, p)).collect();
         let mut all = all.lock().unwrap();
         all.rows.append(rows);
         all.rounds += s.round as usize;
         all.moves += moves;
-        all.points += i64::from(s.seats[0].score + s.seats[1].score);
+        all.points += s.seats[..players].iter().map(|q| i64::from(q.score)).sum::<i64>();
     });
     all.into_inner().unwrap()
 }
@@ -130,7 +133,7 @@ impl Player<'_> {
             Player::Bot(b) => bots::act(*b, s, rng),
             Player::Net(net, cfg) if cfg.sims > 0 => Search::new(net, *cfg).run(s, rng).action,
             Player::Net(net, _) => {
-                let (mut obs, mut x) = (vec![0.0; obs_dim(2)], Scratch::default());
+                let (mut obs, mut x) = (vec![0.0; obs_dim(s.n)], Scratch::default());
                 observe(s, s.turn, &mut obs);
                 net.eval(&obs, &mut x, true);
                 let best = s.legal().into_iter().max_by(|&a, &b| x.logits[a].total_cmp(&x.logits[b]));
@@ -140,20 +143,22 @@ impl Player<'_> {
     }
 }
 
-/// Points of `a` and of `b` in each game. Games come in pairs from the same seed, in which they
-/// change seats.
-pub fn matches(a: &Player, b: &Player, games: usize, seed: u64, threads: usize) -> Vec<[f32; 3]> {
+/// One seat for `a`, all others for `b`. Per game: `a`'s share of the win, its points and the
+/// average of the others'. Games come in groups of `players` from the same seed, in which `a`
+/// takes each seat once.
+pub fn matches(a: &Player, b: &Player, players: usize, games: usize, seed: u64, threads: usize) -> Vec<[f32; 3]> {
     let out = Mutex::new(vec![[0.0; 3]; games]);
     spread(games, threads, |i| {
-        let mut rng = Rng(seed.wrapping_add(i as u64 / 2).wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let mut s = State::new(2, rng.next());
+        let mut rng = Rng(seed.wrapping_add((i / players) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let (mut s, x) = (State::new(players, rng.next()), i % players);
         while !s.is_over() {
-            let who = if s.turn == i % 2 { a } else { b };
+            let who = if s.turn == x { a } else { b };
             let m = who.act(&s, &mut rng);
             s.step(m, |_| ());
         }
-        let (x, y) = (i % 2, 1 - i % 2);
-        out.lock().unwrap()[i] = [share(&s, x), f32::from(s.seats[x].score), f32::from(s.seats[y].score)];
+        let own = f32::from(s.seats[x].score);
+        let all: f32 = s.seats[..players].iter().map(|q| f32::from(q.score)).sum();
+        out.lock().unwrap()[i] = [shares(&s)[x], own, (all - own) / (players - 1) as f32];
     });
     out.into_inner().unwrap()
 }
@@ -161,8 +166,8 @@ pub fn matches(a: &Player, b: &Player, games: usize, seed: u64, threads: usize) 
 /// The game played to its end `deals` times after each of `first` (None: whatever the network
 /// does), drawing every move from the network's own odds. Per playout, each seat's share of the
 /// win. Playout `d` gets the same tiles after every first move, so luck mostly cancels between them.
-pub fn playouts(net: &Net, from: &State, first: &[Option<usize>], deals: usize, seed: u64) -> Vec<[f32; 2]> {
-    let (mut obs, mut x) = (vec![0.0; obs_dim(2)], Scratch::default());
+pub fn playouts(net: &Net, from: &State, first: &[Option<usize>], deals: usize, seed: u64) -> Vec<Values> {
+    let (mut obs, mut x) = (vec![0.0; obs_dim(from.n)], Scratch::default());
     let mut out = Vec::with_capacity(first.len() * deals);
     for &a in first {
         for d in 0..deals {
@@ -184,18 +189,18 @@ pub fn playouts(net: &Net, from: &State, first: &[Option<usize>], deals: usize, 
                 });
                 s.step(best.1, |_| ());
             }
-            let won = share(&s, 0);
-            out.push([won, 1.0 - won]);
+            out.push(shares(&s));
         }
     }
     out
 }
 
-/// Seat `p`'s share of the win in a finished two-player game.
-fn share(s: &State, p: usize) -> f32 {
-    match s.rank_key(p).cmp(&s.rank_key(1 - p)) {
-        std::cmp::Ordering::Greater => 1.0,
-        std::cmp::Ordering::Equal => 0.5,
-        std::cmp::Ordering::Less => 0.0,
-    }
+/// Everyone's share of the win in a finished game: 1, split among those who tie.
+fn shares(s: &State) -> Values {
+    let best = (0..s.n).map(|p| s.rank_key(p)).max().expect("players");
+    let first = |p: usize| p < s.n && s.rank_key(p) == best;
+    let n = (0..s.n).filter(|&p| first(p)).count() as f32;
+    let mut out = [0.0; MAX_SEATS];
+    (0..s.n).filter(|&p| first(p)).for_each(|p| out[p] = 1.0 / n);
+    out
 }
