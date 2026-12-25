@@ -236,7 +236,9 @@ class Session:
     reviewed: dict[int, list[int]] = field(default_factory=dict)   # seat -> steps
     prev: Any = None                                # plugin snapshot before the last step
     history: list[list[str]] = field(default_factory=list)  # per seat
-    public_history: list[str] | None = None         # a spectator's (online rooms only)
+    public_history: list[str] | None = None         # a spectator's
+    moved: float | None = None                      # when a person last made a move (time.monotonic)
+    watched: tuple[str, str] | None = None          # what watchers see, by version (live.py)
     log_path: str | None = None
     final: dict | None = None
     token: str = field(default_factory=lambda: secrets.token_urlsafe(18))
@@ -346,7 +348,7 @@ class PlayManager:
         (``seed`` None: a random one; only server code and tests pass one,
         never a client). ``register`` False: the session is not kept in
         ``sessions`` (so the hot-seat endpoints cannot reach it; online rooms
-        own theirs) and it also keeps a spectator's history."""
+        own theirs)."""
         plugin = self._plugin(game)
         try:
             env = make_env(game, **(options or {}))
@@ -377,8 +379,7 @@ class PlayManager:
         s.reviewer = self._reviewer(game, env, seed)
         for p in range(n):
             s.history[p] = list(plugin.play_events(None, env, p))
-        if not register:
-            s.public_history = list(plugin.play_events(None, env, None))
+        s.public_history = list(plugin.play_events(None, env, None))
         with s.lock:
             self._advance(s)
         if not register:
@@ -441,6 +442,7 @@ class PlayManager:
             if not (0 <= index < len(mask)) or not mask[index]:
                 raise PlayError(f"action {index} is not legal for seat {seat}")
             s.chosen[seat] = int(index)
+            s.moved = time.monotonic()
             self._review(s, seat)
             self._advance(s)
 

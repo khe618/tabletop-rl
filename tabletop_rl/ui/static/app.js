@@ -6,11 +6,12 @@
 // "#play" (or no hash) is the new-game form, "#new=<game>" deals a game with
 // the usual seats at once, "#friends=<game>" the online-room form,
 // "#play=<id>" a hot-seat game in progress (play.js), "#room=<id>" an online
-// room (room.js).
+// room (room.js), "#watch=<id>" somebody else's game as it is played (spectate.js).
 
 import { $ } from "./common.js";
 import { initPlay, isPlaying, leave as leavePlay, quickStart, resumeGame, showFriends, showSetup } from "./play.js";
 import { initRoom, leaveRoom, openRoom } from "./room.js";
+import { stopWatching, watchLive } from "./spectate.js";
 
 // ------------------------------------------------------------------ rules link
 // A game plugin may ship a rules page (GET /api/games -> rules URL). The bar
@@ -49,12 +50,18 @@ $("btn-mode-play").addEventListener("click", () => {
 
 function route() {
   const h = new URLSearchParams(location.hash.slice(1));
+  stopWatching();
   if (h.has("log")) { location.replace(`/watch/game${location.hash}`); return undefined; }    // where replays used to be
   if (h.get("room")) {
     if (isPlaying()) leavePlay();
     return openRoom(h.get("room"));
   }
   leaveRoom();
+  if (h.get("watch")) {
+    if (isPlaying()) leavePlay();
+    enter();
+    return watchLive(h.get("watch"), { setRulesGame });
+  }
   if (h.get("new")) return quickStart(h.get("new"));
   if (h.has("friends")) return showFriends(h.get("friends"));
   return h.get("play") ? resumeGame(h.get("play")) : showSetup();
