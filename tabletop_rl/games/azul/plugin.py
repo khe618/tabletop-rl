@@ -73,20 +73,20 @@ class AzulPlugin:
         "length": "usually 5 rounds",
         "image": "/static/games/azul.jpg",
         "tile": "/static/games/azul_tile.jpg",
-        "sample": "@samples/azul/azul-v1-agent-selfplay_seed5.json",     # scripts/make_play_sample.py
-        "learned": ("It began knowing only the rules and played about 780,000 games against itself, thinking ahead in "
+        "sample": "@samples/azul/azul-v2-agent-selfplay_seed8.json",     # scripts/make_play_sample.py
+        "learned": ("It began knowing only the rules and played about 2 million games against itself, thinking ahead in "
                     "each and learning from what it found. Before each move it looks at up to 800 ways the rest of the "
                     "round could go."),
-        "bot": {     # thinking ahead as on the site, 400 games against each
-            "name": "azul-v1",
-            "trained_games": 782080,
+        "bot": {     # with two players, thinking ahead as on the site, 400 games against each
+            "name": "azul-v2",
+            "trained_games": 1969152,
             "wins": [
                 {"vs": "planner bots", "rate": 1.0},
                 {"vs": "simple bots", "rate": 1.0},
                 {"vs": "random bots", "rate": 1.0},
             ],
-            "avg_score": 72.4,          # against planner bots
-            "opp_avg_score": 34.4,
+            "avg_score": 71.4,          # against planner bots
+            "opp_avg_score": 33.0,
         },
         "credit": ("Azul is a game by Michael Kiesling, published by Next Move Games. This is an unofficial fan project "
                    "with its own artwork; the name and the game belong to their owners."),
