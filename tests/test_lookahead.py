@@ -15,7 +15,7 @@ from tabletop_rl.games.seven_wonders.env import SevenWondersEnv  # noqa: E402
 from tabletop_rl.games.seven_wonders.lookahead import REST, Lookahead, mirror  # noqa: E402
 from tabletop_rl.rl.agents import PolicyAgent, load_npz  # noqa: E402
 
-MODEL = next((Path(__file__).resolve().parents[1] / "models").glob("*/latest.npz"))
+MODEL = Path(__file__).resolve().parents[1] / "models/v2/latest.npz"
 
 
 @pytest.fixture(scope="module")

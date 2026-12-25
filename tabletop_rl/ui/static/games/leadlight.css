@@ -1,0 +1,93 @@
+@import url("https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700;800&display=swap");
+
+/* Leadlight: two windows in a plastered wall, filled with colored glass by leadlight.js.
+   --u is the side of a window's cell, from the room there is. Violet marks what you can do.
+   Every selector starts with :where(.game-leadlight), the class of the renderer's root. */
+
+:where(.game-leadlight).ll {
+  --wall: #cdd5da; --card: #eef2f4; --ink: #1c242b; --soft: #4d5a64; --edge: #9fabb4; --lead: #15191d; --mark: #6a2bc2; --p0: #b81f3c; --p1: #1a62a8;
+  position: absolute; inset: 0; overflow: auto; container-type: size; background: var(--wall); color: var(--ink);
+  font: 500 16px/1.3 "Alegreya Sans", "Segoe UI", system-ui, sans-serif; font-variant-numeric: lining-nums tabular-nums;
+}
+:where(.game-leadlight) * { box-sizing: border-box; }
+:where(.game-leadlight) p, :where(.game-leadlight) h3 { margin: 0; }
+:where(.game-leadlight) button { font: inherit; color: inherit; cursor: pointer; }
+:where(.game-leadlight) :focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+:where(.game-leadlight) .ll-defs { position: absolute; width: 0; height: 0; }
+:where(.game-leadlight) .ll-table { --u: clamp(20px, min((100cqw - 96px) / 18.6, (100cqh - 322px) / 9.5), 58px);
+  min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; padding: 10px 16px; }
+
+/* the day */
+:where(.game-leadlight) .ll-day { display: block; flex: none; width: min(100%, 1180px); height: auto; }
+:where(.game-leadlight) .ll-day text { font: 700 13px "Alegreya Sans", system-ui, sans-serif; text-anchor: middle; fill: var(--ink); }
+:where(.game-leadlight) .ll-day .ll-who { fill: #fff; font-size: 14px; }
+:where(.game-leadlight) .ll-day .ll-to { fill: none; stroke: var(--mark); stroke-width: 2.5; stroke-dasharray: 4 3; }
+:where(.game-leadlight) .ll-gone { opacity: .22; }
+
+/* the rack */
+:where(.game-leadlight) .ll-rack { display: flex; align-items: stretch; gap: 12px; width: 100%; max-width: 1240px; }
+:where(.game-leadlight) .ll-reach { display: flex; gap: 8px; flex: none; }
+:where(.game-leadlight) .ll-offer { position: relative; display: grid; grid-template-rows: 72px auto; justify-items: center; align-items: center; gap: 2px; width: 118px; padding: 6px 6px 4px;
+  border: 2px solid transparent; border-radius: 8px; background: var(--card); }
+:where(.game-leadlight) button.ll-offer { border-color: var(--mark); }
+:where(.game-leadlight) button.ll-offer:hover { background: #fff; }
+:where(.game-leadlight) .ll-offer.ll-sel, :where(.game-leadlight) .ll-offer.ll-next { background: #fff; border-color: var(--mark); box-shadow: 0 0 0 2px var(--mark); }
+:where(.game-leadlight) .ll-cant { background: #dbe1e5; }
+:where(.game-leadlight) .ll-cant svg { opacity: .75; }
+:where(.game-leadlight) .ll-odds { position: absolute; top: -7px; right: -6px; z-index: 1; padding: 1px 7px; border-radius: 9px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 700; }
+:where(.game-leadlight) .ll-price { display: flex; gap: 8px; font-weight: 700; white-space: nowrap; }
+:where(.game-leadlight) .ll-price span { display: inline-flex; align-items: center; gap: 3px; }
+:where(.game-leadlight) .ll-i { width: 15px; height: 15px; flex: none; }
+:where(.game-leadlight) .ll-later { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 4px 12px; overflow-x: auto; border-radius: 8px; background: rgba(238, 242, 244, .55); scrollbar-width: thin; }
+:where(.game-leadlight) .ll-later > span { flex: none; display: grid; grid-template-rows: 48px auto; place-items: center; gap: 2px; font-size: 13px; color: var(--soft); }
+:where(.game-leadlight) .ll-glass { display: block; overflow: visible; }
+
+/* what to do now */
+:where(.game-leadlight) .ll-prompt { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 10px; min-height: 42px; text-align: center; }
+:where(.game-leadlight) .ll-yours { font-weight: 700; }
+:where(.game-leadlight) .ll-prompt button { min-height: 38px; padding: 4px 14px; border: 2px solid var(--mark); border-radius: 8px; background: var(--card); font-weight: 700; }
+:where(.game-leadlight) .ll-prompt button:hover { background: #fff; }
+:where(.game-leadlight) .ll-prompt .ll-main { background: var(--mark); color: #fff; }
+:where(.game-leadlight) .ll-prompt .ll-main:hover { background: #5620a3; }
+:where(.game-leadlight) .ll-prompt button:disabled { border-color: var(--edge); background: none; color: var(--soft); cursor: default; }
+:where(.game-leadlight) .ll-wait { position: relative; }
+:where(.game-leadlight) .ll-wait.ll-next { outline: 3px solid var(--mark); outline-offset: 2px; border-radius: 6px; padding: 2px 8px; }
+
+/* the windows */
+:where(.game-leadlight) .ll-windows { display: flex; justify-content: center; align-items: flex-start; gap: 28px; }
+:where(.game-leadlight) .ll-window { width: calc(var(--u) * 9.3); }
+:where(.game-leadlight) .ll-window header { display: flex; align-items: center; gap: 12px; margin-bottom: 5px; font-weight: 700; white-space: nowrap; }
+:where(.game-leadlight) .ll-window h3 { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 18px; font-weight: 800; }
+:where(.game-leadlight) .ll-window h3 span { overflow: hidden; text-overflow: ellipsis; }
+:where(.game-leadlight) .ll-dot { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--c); }
+:where(.game-leadlight) .ll-has { display: inline-flex; align-items: center; gap: 4px; }
+:where(.game-leadlight) .ll-has:first-of-type { margin-left: auto; }
+:where(.game-leadlight) .ll-has .ll-i { width: 18px; height: 18px; }
+:where(.game-leadlight) .ll-pane { display: block; width: 100%; height: auto; border-radius: 4px; box-shadow: 0 0 0 calc(var(--u) * .09) #87949d, 0 3px 10px rgba(20, 30, 40, .45); touch-action: manipulation; }
+:where(.game-leadlight) .ll-acting .ll-pane { box-shadow: 0 0 0 calc(var(--u) * .09) var(--c), 0 3px 10px rgba(20, 30, 40, .45); }
+:where(.game-leadlight) .ll-placing { cursor: pointer; }
+:where(.game-leadlight) .ll-grid { stroke: #fff; stroke-opacity: .28; stroke-width: 1; }
+:where(.game-leadlight) .ll-lead { fill: none; stroke: var(--lead); stroke-width: 5; stroke-linecap: round; }
+:where(.game-leadlight) .ll-new { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; }
+:where(.game-leadlight) .ll-ghost .ll-lead { stroke: var(--mark); stroke-width: 7; }
+:where(.game-leadlight) .ll-bad .ll-lead { stroke: #c01818; }
+:where(.game-leadlight) .ll-bad .ll-sheet { opacity: .45; }
+:where(.game-leadlight) .ll-heat { fill: #fff; pointer-events: none; }
+:where(.game-leadlight) .ll-note { display: flex; justify-content: space-between; gap: 10px; min-height: 21px; margin-top: 6px; font-size: 15px; color: var(--soft); }
+:where(.game-leadlight) .ll-note span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.game-leadlight) .ll-note b { flex: none; color: var(--ink); font-weight: 700; }
+
+/* narrow: one window under the other, the other player's smaller */
+@container (max-width: 760px) {
+  :where(.game-leadlight) .ll-table { --u: min((100cqw - 34px) / 9.3, 52px); justify-content: flex-start; gap: 8px; padding: 8px 8px 18px; }
+  :where(.game-leadlight) .ll-rack { flex-direction: column; gap: 6px; }
+  :where(.game-leadlight) .ll-reach { justify-content: center; }
+  :where(.game-leadlight) .ll-offer { flex: 1 1 0; width: auto; max-width: 130px; grid-template-rows: 58px auto; }
+  :where(.game-leadlight) .ll-offer .ll-glass { max-height: 56px; max-width: 86px; }
+  :where(.game-leadlight) .ll-price { gap: 5px; font-size: 15px; }
+  :where(.game-leadlight) .ll-later { flex: none; }
+  :where(.game-leadlight) .ll-later > span { grid-template-rows: 34px auto; }
+  :where(.game-leadlight) .ll-windows { flex-direction: column; align-items: center; gap: 14px; }
+  :where(.game-leadlight) .ll-window:not(:first-child) { --u: min((100cqw - 34px) / 12.5, 40px); }
+  :where(.game-leadlight) .ll-window:not(:first-child) header { gap: 8px; }
+}

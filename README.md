@@ -6,6 +6,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `tabletop_rl/ui`: game-agnostic replay viewer and hot-seat play mode, served by FastAPI. Game-specific rendering comes from plugins.
 - `tabletop_rl/games/seven_wonders`: the 7 Wonders rules engine, scripted bots and UI plugin.
 - `rust/wonders_core`: the Rust version of the 7 Wonders engine (built with PyO3 and maturin), used for training and for the bots' thinking ahead.
+- `tabletop_rl/games/leadlight`: Leadlight, an original two-player game of stained glass built on Patchwork's rules: its environment, bot, trainer (on tree search) and UI plugin. The rules are only in Rust, in `rust/leadlight_core`.
 - `tabletop_rl/games/toy`: a tiny test game that proves the pipeline is game-agnostic.
 
 ## Common commands (from the repo root, with `.venv`)
@@ -14,12 +15,13 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 |---|---|
 | Tests | `.venv/Scripts/python -m pytest -q` (every pull request runs them all: `.github/workflows/tests.yml`) |
 | Train / resume | `python -m tabletop_rl.rl.train --game seven_wonders --run-dir runs/v1 --resume --minutes 60 --workers 8 --envs-per-worker 64 --games-per-iter 1024` |
+| Train Leadlight's bot, which has its own trainer | `python -m tabletop_rl.games.leadlight.train --run-dir runs/leadlight --minutes 60` (run it again to go on) |
 | Evaluate | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --games 1200` |
 | Ladder | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --ladder runs/v1` |
 | Training curves | `python -m tabletop_rl.rl.curves runs/v1` writes `runs/v1/curves.html` |
 | Site, viewer + play | `python -m tabletop_rl.ui --port 8077`, then open http://127.0.0.1:8077/ (games are played at `/play`, replays open from `/watch`) |
 
-The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`.
+The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`. Leadlight needs its own, `rust/leadlight_core`, to be there at all.
 
 ## Playing from code, adding a game
 
@@ -28,7 +30,7 @@ The Rust engine is built with `maturin develop --release -m rust/wonders_core/Ca
 
 ## Hosted play site
 
-`render.yaml` deploys the play site to Render's free tier (https://tabletop-rl.onrender.com). It runs only numpy, FastAPI and uvicorn, plus the bundled agent in `models/v2/latest.npz` and the Rust engine from `rust/wheels` (built and tested by `.github/workflows/rust-wheel.yml`), which lets the bots think ahead. `LOOKAHEAD_SAMPLES` (default 8, 0 turns it off) and `LOOKAHEAD_SECONDS` (default 1.5 per move, after which the bot plays its plain choice) set how much; `GET /api/thinking` shows how long it takes. While people play, the server works out in the background what each move cost and everyone's chance to win (`tabletop_rl/ui/analysis.py`), giving way to the bots' own thinking, so the review is ready, or nearly, when the game ends. A game it hasn't gone over is done when someone opens it (a few minutes on the free tier); `LIVE_ANALYSIS=0` leaves every game until then. Finished games are kept in Postgres (Neon) when `DATABASE_URL` is set, and only on the server's disk, which Render wipes on every deploy, when it isn't; `GET /api/storage` says which and whether it works. The newest finished games are listed on the Watch page with their players' names; to take one off, set its `shared` to false in the `saved_games` table and restart the server. With `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `SITE_URL` set as well, people can sign in with Google to keep their games together and see how they are doing on a profile page, which is public at `/players/<id>` (`tabletop_rl/ui/accounts.py`, `profile.py`); the OAuth client's redirect address is `<SITE_URL>/auth/google/callback`. The site is public and indexable, as the owner decided on 2026-12-20. Card and wonder names and the rules belong to the 7 Wonders publisher, so if they object, the fallback is to reskin the game with original names.
+`render.yaml` deploys the play site to Render's free tier (https://tabletop-rl.onrender.com). It runs only numpy, FastAPI and uvicorn, plus the bundled agents in `models/` and the Rust engines from `rust/wheels` (built and tested by `.github/workflows/rust-wheel.yml`), which lets the bots think ahead. `LOOKAHEAD_SAMPLES` (default 8, 0 turns it off) and `LOOKAHEAD_SECONDS` (default 1.5 per move, after which the bot plays its plain choice) set how much; `GET /api/thinking` shows how long it takes. While people play, the server works out in the background what each move cost and everyone's chance to win (`tabletop_rl/ui/analysis.py`), giving way to the bots' own thinking, so the review is ready, or nearly, when the game ends. A game it hasn't gone over is done when someone opens it (a few minutes on the free tier); `LIVE_ANALYSIS=0` leaves every game until then. Finished games are kept in Postgres (Neon) when `DATABASE_URL` is set, and only on the server's disk, which Render wipes on every deploy, when it isn't; `GET /api/storage` says which and whether it works. The newest finished games are listed on the Watch page with their players' names; to take one off, set its `shared` to false in the `saved_games` table and restart the server. With `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `SITE_URL` set as well, people can sign in with Google to keep their games together and see how they are doing on a profile page, which is public at `/players/<id>` (`tabletop_rl/ui/accounts.py`, `profile.py`); the OAuth client's redirect address is `<SITE_URL>/auth/google/callback`. The site is public and indexable, as the owner decided on 2026-12-20. Card and wonder names and the rules belong to the 7 Wonders publisher, so if they object, the fallback is to reskin the game with original names.
 
 ## Licence
 
