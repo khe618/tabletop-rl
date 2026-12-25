@@ -213,7 +213,7 @@ function deskHtml() {
 
 // ------------------------------------------------------------------ drawing
 function draw() {
-  const { box, opts, me } = ui, order = [0, 1, 2, 3].map((k) => (me + k) % 4);
+  const { box, opts, me, view } = ui, order = view.seats.map((_, k) => (me + k) % view.seats.length);
   ui.wide = opts.demo ? true : (box.clientWidth || 1000) >= NARROW;
   const root = document.createElement("div");
   root.className = `game-catan ct${opts.demo ? " ct-demo" : ""}${ui.wide ? "" : " ct-tall"}`;

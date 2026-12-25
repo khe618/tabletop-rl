@@ -25,12 +25,13 @@ class CatanVecEnv:
     scripted_names = CatanEnv.scripted_names
     eval_opponents = CatanEnv.eval_opponents
 
-    def __init__(self, n_envs: int, seed: int = 0, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP):
+    def __init__(self, n_envs: int, seed: int = 0, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP,
+                 n_players: int = N_PLAYERS):
         v = _cc.VecEnv(int(n_envs), int(seed), float(margin_coef), float(margin_clip), hurry=True,
-                       vain_cost=VAIN_COST)
+                       vain_cost=VAIN_COST, n_players=int(n_players))
         self._v = v
         self.n_envs = int(n_envs)
-        self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, N_PLAYERS)
+        self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, int(n_players))
         # the hot-loop calls go straight to the extension
         self.to_act = v.to_act
         self.observe_into = v.observe_into
@@ -49,7 +50,8 @@ class CatanVecEnv:
     def export_log(self, env_id: int, annotations: Mapping | None = None,
                    players: Sequence[str] | None = None) -> dict:
         v, e = self._v, int(env_id)
-        return game_log(v.seed(e), v.history(e), annotations, players, v.scores(e) if v.done([e])[0] else None)
+        return game_log(v.seed(e), v.history(e), annotations, players, v.scores(e) if v.done([e])[0] else None,
+                        self.spec.n_players)
 
 
 VEC_ENV_FACTORY = CatanVecEnv

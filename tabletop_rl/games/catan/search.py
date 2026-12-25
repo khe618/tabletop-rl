@@ -1,6 +1,7 @@
 """Thinking ahead in Catan: ``tabletop_rl.rl.search`` for every decision.
 
-Matches, one seat of A (each seat in a quarter of the games) against three of B; even is 25%:
+Matches, one seat of A (each seat in a quarter of the games) against B in the others; even is 25% for
+four players and 33.3% for three (``--players 3``):
 
     python -m tabletop_rl.games.catan.search --a models/catan-v1/latest.npz --a-sims 8 \\
         --b models/catan-v1/latest.npz --games 400
@@ -25,8 +26,9 @@ from .env import BOTS, MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, N_PLAYERS, OBS_DIM, 
 HORIZON = 6        # of the player's own decisions, about a turn
 
 
-def make(n: int) -> _cc.VecEnv:
-    return _cc.VecEnv(n, 0, MARGIN_COEF, MARGIN_CLIP, hurry=True)
+def make(n: int, n_players: int = N_PLAYERS) -> _cc.VecEnv:
+    """A copy of a game (``fork``) keeps its own number of players."""
+    return _cc.VecEnv(n, 0, MARGIN_COEF, MARGIN_CLIP, hurry=True, n_players=n_players)
 
 
 class Searcher(search.Searcher):
@@ -35,20 +37,20 @@ class Searcher(search.Searcher):
 
 
 def _match(job) -> tuple[list[float], float, int]:
-    a, b, games, seed, kw = job
+    a, b, games, seed, kw, n = job
     players = [(p, Searcher(p, seed=[seed, i], **k) if k else None) for i, (p, k) in enumerate(zip((a, b), kw))]
-    v = make(games)
+    v = make(games, n)
     for i in range(games):
-        v.reset(i, seed + i // N_PLAYERS)    # A plays every deal from each seat
+        v.reset(i, seed + i // n)    # A plays every deal from each seat
     spent, searched, turn = 0.0, 0, 0
     while True:
         e, s = v.to_act()
         if not len(e):
-            return [float(v.rewards(i)[i % N_PLAYERS] > 0.5) for i in range(games)], spent, searched
+            return [float(v.rewards(i)[i % n] > 0.5) for i in range(games)], spent, searched
         turn += 1
         act = np.zeros(len(e), np.int64)
         for k, (p, searcher) in enumerate(players):
-            mine = (s != e % N_PLAYERS) == bool(k)
+            mine = (s != e % n) == bool(k)
             if not mine.any():
                 continue
             ei, si = e[mine], s[mine]
@@ -70,17 +72,17 @@ def _match(job) -> tuple[list[float], float, int]:
 
 
 def match(a: dict, b: dict | str, games: int, kw_a: dict | None = None, kw_b: dict | None = None, seed: int = 1,
-          workers: int = 4) -> dict:
+          workers: int = 4, players: int = N_PLAYERS) -> dict:
     """How often A wins, all playing their likeliest move. ``kw``: search settings, None for none."""
-    batch = 12 if kw_a or kw_b else 200
+    batch = 12 if kw_a or kw_b else 240
     n = max(1, round(games / batch))
-    jobs = [(a, b, batch, seed * 10_000_000 + i * batch, (kw_a, kw_b)) for i in range(n)]
+    jobs = [(a, b, batch, seed * 10_000_000 + i * batch, (kw_a, kw_b), players) for i in range(n)]
     # the batches are small: more threads in every worker only get in each other's way (40 times slower)
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     with mp.get_context("spawn").Pool(workers) as pool:
         res = pool.map(_match, jobs, chunksize=1)
     x = np.array([w for r in res for w in r[0]])
-    pairs = x.reshape(-1, N_PLAYERS).mean(1)  # the games of a deal aren't independent
+    pairs = x.reshape(-1, players).mean(1)  # the games of a deal aren't independent
     moves = sum(r[2] for r in res)
     return {"win": 100 * x.mean(), "margin": 196 * pairs.std() / len(pairs) ** 0.5, "games": len(x),
             "ms_per_move": 1000 * sum(r[1] for r in res) / moves if moves else None}
@@ -91,6 +93,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--games", type=int, default=1000)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--players", type=int, default=N_PLAYERS, choices=(3, 4))
     ap.add_argument("--seed", type=int, default=1)
     for k in "ab":
         ap.add_argument(f"--{k}", required=True, help="weights (.npz)" + (", or a scripted bot" if k == "b" else ""))
@@ -105,7 +108,7 @@ def main(argv=None) -> int:
         return dict(sims=x[f"{k}_sims"], top=x[f"{k}_top"], eta=x[f"{k}_eta"], horizon=None if h < 0 else h) if x[f"{k}_sims"] else None
     b = x["b"] if x["b"] in BOTS else load_params(x["b"])[0]
     t = time.time()
-    r = match(load_params(x["a"])[0], b, x["games"], kw("a"), kw("b"), x["seed"], x["workers"])
+    r = match(load_params(x["a"])[0], b, x["games"], kw("a"), kw("b"), x["seed"], x["workers"], x["players"])
     ms = f", {r['ms_per_move']:.0f} ms per searched move" if r["ms_per_move"] else ""
     print(f"A {kw('a')} against B {kw('b')}: wins {r['win']:.1f}% +/- {r['margin']:.1f} ({r['games']} games, "
           f"{time.time() - t:.0f}s{ms})", flush=True)

@@ -33,7 +33,7 @@ class Analyst:
 
     def _chances(self, env: CatanEnv) -> list[float]:
         """Everyone's share of wins when the game is played out ``CHANCES`` times, everybody's cards as they are."""
-        v, wins = make(CHANCES), np.zeros(N_PLAYERS)
+        v, wins = make(CHANCES), np.zeros(env.spec.n_players)
         v.fork(env.game, 0, None, np.arange(CHANCES), self.search.rng.integers(0, 2 ** 62, CHANCES))
         o, m = np.empty((CHANCES, OBS_DIM), np.float32), np.empty((CHANCES, N_ACTIONS), bool)
         while True:
@@ -52,7 +52,7 @@ class Analyst:
                        "moves": {i: dict(m) for i, m in (known.get("moves") or {}).items()}}
         review = {(int(i), int(p)) for p, at in ((raw.get("review") or {}).get("steps") or {}).items() for i in at}
         notes = raw.get("annotations") or {}
-        env = CatanEnv()
+        env = CatanEnv(n_players=raw.get("n_players", N_PLAYERS))
         env.reset(raw["seed"])
         for i, (p, a) in enumerate(raw["actions"]):
             at, seat = str(i), str(p)

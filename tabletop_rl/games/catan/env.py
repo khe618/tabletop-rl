@@ -26,7 +26,7 @@ import numpy as np
 
 from tabletop_rl.rl.env import EnvSpec
 
-N_PLAYERS = 4
+N_PLAYERS = 4                            # as a rule; 3 can play too
 ISLAND: dict = _cc.island()
 RESOURCES: list[str] = ISLAND["resources"]
 DEVS: list[str] = ISLAND["devs"]
@@ -57,10 +57,13 @@ class CatanEnv:
     scripted_names = BOTS
     eval_opponents = ("trader", "builder")
     obs_layout = OBS_LAYOUT
+    player_counts = (3, 4)
 
-    def __init__(self, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP):
-        self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, N_PLAYERS)
-        self.game = _cc.VecEnv(1, 0, float(margin_coef), float(margin_clip), events=True)
+    def __init__(self, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP,
+                 n_players: int = N_PLAYERS):
+        self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, int(n_players))
+        self.game = _cc.VecEnv(1, 0, float(margin_coef), float(margin_clip), events=True,
+                               n_players=int(n_players))
         self.margin_coef, self.margin_clip = float(margin_coef), float(margin_clip)
         self.seed: int | None = None
 
@@ -129,15 +132,17 @@ class CatanEnv:
         return policy
 
     def export_log(self, annotations: Mapping | None = None, players: Sequence[str] | None = None) -> dict:
-        return game_log(self.seed, self.history, annotations, players, self.score_breakdown() if self.done else None)
+        return game_log(self.seed, self.history, annotations, players, self.score_breakdown() if self.done else None,
+                        self.spec.n_players)
 
 
 def game_log(seed: int, history: Sequence[tuple[int, int]], annotations: Mapping | None,
-             players: Sequence[str] | None, final: list[dict[str, int]] | None) -> dict:
+             players: Sequence[str] | None, final: list[dict[str, int]] | None,
+             n_players: int = N_PLAYERS) -> dict:
     """The game as JSON: the seed and the actions are all it takes to play it again."""
     d = {
-        "game": CatanEnv.name, "version": LOG_VERSION, "seed": seed,
-        "players": list(players) if players else ["?"] * N_PLAYERS,
+        "game": CatanEnv.name, "version": LOG_VERSION, "seed": seed, "n_players": n_players,
+        "players": list(players) if players else ["?"] * n_players,
         "actions": [[int(p), int(a)] for p, a in history],
     }
     if annotations:

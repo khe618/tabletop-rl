@@ -103,7 +103,7 @@ class CatanPlugin:
     rules_page = "games/catan_rules.html"
     about: dict[str, Any] = {
         "tagline": "Settle an island of hexes, trade what you have for what you need, and be the first to ten points.",
-        "players": "4 players",
+        "players": "3–4 players",
         "length": "about 18 rounds",
         "tile": "/static/games/catan_tile.jpg",
         "sample": "@samples/catan/catan-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py
@@ -136,7 +136,7 @@ class CatanPlugin:
     @staticmethod
     def _replay(log: dict):
         """The game before every step, then finished. Always the same env object."""
-        env = CatanEnv()
+        env = CatanEnv(n_players=log.get("n_players", N_PLAYERS))
         env.reset(log["seed"])
         yield env
         for p, a in log["actions"]:
@@ -145,12 +145,12 @@ class CatanPlugin:
 
     @staticmethod
     def _placing(rewards) -> list[int]:
-        return sorted(range(N_PLAYERS), key=lambda p: (-float(rewards[p]), p))
+        return sorted(range(len(rewards)), key=lambda p: (-float(rewards[p]), p))
 
     def meta(self, log: dict) -> dict[str, Any]:
         names, winner = self._names(log), None
         if log.get("final"):
-            best = max(range(N_PLAYERS), key=lambda p: log["final"][p]["total"])
+            best = max(range(len(log["final"])), key=lambda p: log["final"][p]["total"])
             winner = f"{names[best]} ({log['final'][best]['total']})"
         return {"title": " vs ".join(log["players"]), "seed": log["seed"], "players": names, "winner": winner,
                 "decisions": len(log["actions"]), "annotated": bool(log.get("annotations"))}
@@ -190,13 +190,13 @@ class CatanPlugin:
                 v["marker"] = f"Round {marks.pop(0)}"
             if i < len(log["actions"]):
                 p, a = log["actions"][i]
-                v["next"] = {str(p): self._move(int(a), int(p))}
+                v["next"] = {str(p): self._move(int(a), int(p), env.spec.n_players)}
             out.append(v)
         return out
 
     @staticmethod
-    def _move(a: int, p: int) -> dict[str, Any]:
-        """An action of seat ``p`` in the renderer's terms."""
+    def _move(a: int, p: int, n: int) -> dict[str, Any]:
+        """An action of seat ``p``, of ``n``, in the renderer's terms."""
         d: dict[str, Any] = {"index": a}
         for start, kind, key in KINDS:           # from the last to the first
             if a >= start:
@@ -209,7 +209,7 @@ class CatanPlugin:
             give, get = pair(a - start)
             return {**d, "kind": kind, "give": give, "get": get}
         if key == "seat":
-            return {**d, "kind": kind, "seat": (p + 1 + a - start) % N_PLAYERS}
+            return {**d, "kind": kind, "seat": (p + 1 + a - start) % n}
         return {**d, "kind": kind, **({key: a - start} if key else {})}
 
     @staticmethod
@@ -238,7 +238,8 @@ class CatanPlugin:
     def _view(env: CatanEnv, step: int, seat: int | None) -> dict[str, Any]:
         """The game as ``seat`` sees it (None for a spectator, ``ALL`` for a replay)."""
         g = env.game.view(0)
-        g["round"] = (g["turns"] + N_PLAYERS - 1) // N_PLAYERS
+        n = len(g["seats"])
+        g["round"] = (g["turns"] + n - 1) // n
         news = CatanPlugin._news(env, seat)
         for p, q in enumerate(g["seats"]):
             q["news"] = news[p]
@@ -252,7 +253,8 @@ class CatanPlugin:
     @staticmethod
     def _news(env: CatanEnv, seat: int | None) -> list[list[str]]:
         """What each seat did in its latest turn, so far or as a whole."""
-        g, out = env.game.view(0), [[] for _ in range(N_PLAYERS)]
+        g = env.game.view(0)
+        out: list[list[str]] = [[] for _ in g["seats"]]
         offers = iter(env.offers)
         for step in env.events:
             for what, p, a, b, n in step:
@@ -269,14 +271,14 @@ class CatanPlugin:
     @staticmethod
     def _events(env: CatanEnv, seat: int | None) -> list[str]:
         if not env.events:
-            return ["Four players reach the island"]
+            return [f"{env.spec.n_players} players reach the island"]
         return event_texts(env.events[-1], env.game.view(0), seat) + (["Game over"] if env.done else [])
 
     # ------------------------------------------------------------- the bot's odds
     @staticmethod
     def action_label(view: dict, a: int) -> str:
         """``view``: the engine's (``env.game.view(0)``)."""
-        m = CatanPlugin._move(a, view["actor"])
+        m = CatanPlugin._move(a, view["actor"], len(view["seats"]))
         return {
             "house": lambda: f"Settlement at {corner_text(view, m['node'])}",
             "city": lambda: f"City at {corner_text(view, m['node'])}",
@@ -310,7 +312,7 @@ class CatanPlugin:
             seat, played = (int(x) for x in log["actions"][i])
             view, rows = env.game.view(0), []
             for p, ann in sorted((int(p), a) for p, a in per.items()):
-                moves = [{**self._move(int(a), p), "label": self.action_label(view, int(a)), "action": int(a),
+                moves = [{**self._move(int(a), p, env.spec.n_players), "label": self.action_label(view, int(a)), "action": int(a),
                           "p": float(q), "chosen": p == seat and int(a) == played} for a, q in ann.get("probs", {}).items()]
                 moves.sort(key=lambda m: -m["p"])
                 row: dict[str, Any] = {"player": seat_label(p), "seat": p, "moves": moves}
@@ -334,7 +336,7 @@ class CatanPlugin:
         v = self._view(env, step, seat)
         v["you"] = seat
         if seat is not None and seat in env.to_act():
-            v["legal"] = [self._move(a, seat) for a in env.game.legal(0)]
+            v["legal"] = [self._move(a, seat, env.spec.n_players) for a in env.game.legal(0)]
         return v
 
 

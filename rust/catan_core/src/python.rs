@@ -41,8 +41,8 @@ struct Slot {
 }
 
 impl Slot {
-    fn new(seed: u64, quiet: bool) -> Self {
-        let mut g = State::deal(seed, N);
+    fn new(seed: u64, quiet: bool, n: usize) -> Self {
+        let mut g = State::deal(seed, n);
         g.quiet = quiet;
         Slot { g, seed, history: Vec::new() }
     }
@@ -56,6 +56,7 @@ pub struct VecEnv {
     quiet: bool,
     hurry: bool,
     vain_cost: f64,
+    n_players: usize,
 }
 
 impl VecEnv {
@@ -71,8 +72,7 @@ impl VecEnv {
             return Err(verr("env_ids and seats differ in length"));
         }
         let one = |(&e, &p): (&i64, &i64)| {
-            self.slot(e)?;
-            if !(0..N as i64).contains(&p) {
+            if !(0..self.slot(e)?.g.n as i64).contains(&p) {
                 return Err(PyIndexError::new_err(format!("seat {p} out of range")));
             }
             Ok((e as usize, p as usize))
@@ -88,17 +88,21 @@ impl VecEnv {
     /// legal action, such as to roll the dice: nothing to learn there. `vain_cost` is taken off the
     /// final reward for every offer that nobody took.
     #[new]
-    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false, hurry = false, vain_cost = 0.0))]
+    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false, hurry = false, vain_cost = 0.0,
+                        n_players = 4))]
     fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, events: bool, hurry: bool,
-           vain_cost: f64) -> Self {
-        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), !events)).collect();
-        VecEnv { slots, margin_coef, margin_clip, quiet: !events, hurry, vain_cost }
+           vain_cost: f64, n_players: usize) -> PyResult<Self> {
+        if !(3..=N).contains(&n_players) {
+            return Err(verr("Catan is for 3 or 4 players"));
+        }
+        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), !events, n_players)).collect();
+        Ok(VecEnv { slots, margin_coef, margin_clip, quiet: !events, hurry, vain_cost, n_players })
     }
 
     /// Start a new game in slot `env_id`, dealt from `seed`.
     fn reset(&mut self, env_id: i64, seed: u64) -> PyResult<()> {
         self.slot(env_id)?;
-        self.slots[env_id as usize] = Slot::new(seed, self.quiet);
+        self.slots[env_id as usize] = Slot::new(seed, self.quiet, self.n_players);
         Ok(())
     }
 
@@ -108,7 +112,7 @@ impl VecEnv {
     fn fork(&mut self, src: PyRef<'_, VecEnv>, src_env: i64, seat: Option<usize>, env_ids: &Bound<'_, PyAny>,
             seeds: &Bound<'_, PyAny>) -> PyResult<()> {
         let (ids, seeds) = (idx_vec(env_ids)?, idx_vec(seeds)?);
-        if ids.len() != seeds.len() || seat.is_some_and(|p| p >= N) {
+        if ids.len() != seeds.len() || seat.is_some_and(|p| p >= src.slots.first().map_or(0, |s| s.g.n)) {
             return Err(verr("env_ids and seeds differ in length, or the seat is out of range"));
         }
         let from = src.slot(src_env)?;
@@ -213,7 +217,7 @@ impl VecEnv {
         let g = &self.slot(env_id)?.g;
         let mut r = g.rewards(self.margin_coef, self.margin_clip);
         r.iter_mut().zip(g.vain).for_each(|(r, n)| *r -= (self.vain_cost * f64::from(n)) as f32);
-        Ok(PyArray1::from_slice(py, &r))
+        Ok(PyArray1::from_slice(py, &r[..g.n]))
     }
 
     /// Points per seat as they stand, by where they came from.

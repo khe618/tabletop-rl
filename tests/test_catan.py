@@ -100,6 +100,29 @@ def test_batched_games_are_the_same_games():
     assert v.scripted_act("random", *v.to_act(), seed=2 ** 63).shape == (3,)
 
 
+def test_three_players(tmp_path):
+    env = make_env(GAME, n_players=3)
+    assert env.spec.n_players == 3 and env.spec.obs_dim == OBS_DIM and env.player_counts == (3, 4)
+    env.reset(5)
+    rng, act = random.Random(5), env.scripted("trader")
+    while not env.done:
+        p, = env.to_act()
+        env.step({p: act(env, p, rng)})
+    assert len(env.rewards()) == 3 and abs(sum(env.rewards())) < 0.2 and {p for p, _ in env.history} == {0, 1, 2}
+    path = tmp_path / "three.json"
+    path.write_text(json.dumps(env.export_log()))
+    log = PLUGIN.load_log(path)
+    views, final = PLUGIN.views(log), PLUGIN.final(log)
+    assert len(views[0]["seats"]) == len(final["placing"]) == 3 and views[-1]["over"]
+    v = CatanVecEnv(2, seed=5, n_players=3)
+    assert v.spec.n_players == 3 and len(v.rewards(0)) == 3
+    look, live = Lookahead(small_params(), samples=2, seconds=30), CatanEnv(n_players=3)
+    live.reset(5)
+    p, = live.to_act()
+    PolicyAgent(look._search.params, think=look.think).act(live, p, random.Random(0))
+    assert look.moves == 1 and not look.failed
+
+
 # ------------------------------------------------------------------ the network, thinking ahead, reviews
 def test_thinking_ahead_reads_the_live_game():
     look, env = Lookahead(small_params(), samples=2, seconds=30), played(3, 20)
@@ -245,11 +268,12 @@ def test_a_player_sees_only_their_own_cards():
 
 def test_moves_in_the_renderers_terms():
     starts = (HOUSE, CITY, ROAD, ROBBER, STEAL, RES, ROLL, BUY, PLAY, BANK, GIVE, GET, PROPOSE, CANCEL, YES, NO, PICK, END, QUICK)
-    kinds = [PLUGIN._move(a, 1)["kind"] for a in starts]
+    kinds = [PLUGIN._move(a, 1, 4)["kind"] for a in starts]
     assert kinds == ["house", "city", "road", "robber", "steal", "res", "roll", "buy", "play", "bank", "give", "get", "propose", "cancel",
                      "yes", "no", "pick", "end", "quick"]
-    assert PLUGIN._move(BANK + 4, 1) == {"index": BANK + 4, "kind": "bank", "give": 1, "get": 0}
-    assert [PLUGIN._move(PICK + k, 2)["seat"] for k in range(3)] == [3, 0, 1]
+    assert PLUGIN._move(BANK + 4, 1, 4) == {"index": BANK + 4, "kind": "bank", "give": 1, "get": 0}
+    assert [PLUGIN._move(PICK + k, 2, 4)["seat"] for k in range(3)] == [3, 0, 1]
+    assert [PLUGIN._move(PICK + k, 2, 3)["seat"] for k in range(2)] == [0, 1]
 
 
 def test_a_game_on_the_site(tmp_path):
