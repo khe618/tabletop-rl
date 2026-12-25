@@ -2,8 +2,8 @@
 //! `tabletop_rl/games/seven_wonders/env.py` (`SevenWondersEnv.observe`, `_track`,
 //! `rewards`) and `tabletop_rl/rl/env.py` (`placement_rewards`, `margin_rewards`).
 //!
-//! The vector layout is Python's `OBS_LAYOUT` (1227 floats for the current
-//! card data); `Layout` derives it from the data the same way. Every float is
+//! The vector layout is Python's `obs_layout(n_players)` (1227 floats for three
+//! players and the current card data); `Layout` derives it from the data the same way. Every float is
 //! produced with the same arithmetic as numpy (float64 division then a cast
 //! to float32 where Python divides a Python number; float32 arithmetic where
 //! Python divides a float32 array), so observations match bit for bit
@@ -12,18 +12,72 @@
 use std::sync::OnceLock;
 
 use crate::data::*;
-use crate::game::{ActKind, Decision, Game, TURNS_PER_AGE};
+use crate::game::{ActKind, Decision, Game, MAX_PLAYERS, MIN_PLAYERS, TURNS_PER_AGE};
 
-/// Card-id sets as bitsets over card indices (`cards.json` order; < 128 cards).
-pub type Cards = u128;
-
-#[inline]
-fn bit(c: u8) -> Cards {
-    1u128 << c
+/// Counts (0 to 3) of cards by card index (`cards.json` order; < 128 cards), as two
+/// bit planes. No card has more than three copies.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cards {
+    lo: u128,
+    hi: u128,
 }
 
-fn bits_of(v: &[u8]) -> Cards {
-    v.iter().fold(0, |a, &c| a | bit(c))
+impl Cards {
+    pub fn of(v: &[u8]) -> Cards {
+        v.iter().fold(Cards::default(), |mut a, &c| {
+            a.add(c);
+            a
+        })
+    }
+    #[inline]
+    pub fn count(&self, c: u8) -> u8 {
+        ((self.lo >> c & 1) | (self.hi >> c & 1) << 1) as u8
+    }
+    pub fn is_empty(&self) -> bool {
+        self.lo | self.hi == 0
+    }
+    /// One more `c` (never beyond 3).
+    pub fn add(&mut self, c: u8) {
+        let b = 1u128 << c;
+        if self.lo & b == 0 {
+            self.lo |= b;
+        } else if self.hi & b == 0 {
+            self.lo &= !b;
+            self.hi |= b;
+        }
+    }
+    /// One `c` fewer; false if there was none.
+    pub fn take(&mut self, c: u8) -> bool {
+        let b = 1u128 << c;
+        if self.lo & b != 0 {
+            self.lo &= !b;
+        } else if self.hi & b != 0 {
+            self.hi &= !b;
+            self.lo |= b;
+        } else {
+            return false;
+        }
+        true
+    }
+    /// Every card, as often as it is there.
+    pub fn each(&self, mut f: impl FnMut(u8)) {
+        let mut b = self.lo | self.hi;
+        while b != 0 {
+            let c = b.trailing_zeros() as u8;
+            b &= b - 1;
+            for _ in 0..self.count(c) {
+                f(c);
+            }
+        }
+    }
+    pub fn add_all(&mut self, o: &Cards) {
+        o.each(|c| self.add(c));
+    }
+    pub fn take_all(&mut self, o: &Cards) {
+        o.each(|c| {
+            self.take(c);
+        });
+    }
 }
 
 /// Offsets of every part of the observation (Python `OBS_LAYOUT` / `SEAT_LAYOUT`).
@@ -71,19 +125,24 @@ pub struct Layout {
     pub held_kind: usize,
     pub held_card: usize,
     pub pay_options: usize,
+    // with four or more players: the seats that aren't neighbours, from the left on
+    pub far: Vec<usize>,
+    pub far_built: usize,
+    pub track_far: usize,
 }
 
 /// Python `POWERS` (sorted wonder-only effect names) as power bits.
 pub const POWER_ORDER: [u8; 5] = [P_DISCARD_BUILD, P_FREE_FIRST, P_FREE_COLOR, P_FREE_LAST, P_SEVENTH];
 const N_CATEGORIES: usize = 7;
 
-static LAYOUT: OnceLock<Layout> = OnceLock::new();
+static LAYOUTS: OnceLock<Vec<Layout>> = OnceLock::new();
 
-pub fn layout() -> &'static Layout {
-    LAYOUT.get_or_init(build_layout)
+/// The layout for `n` players: the three-player one, then what is only there with more.
+pub fn layout(n: usize) -> &'static Layout {
+    &LAYOUTS.get_or_init(|| (MIN_PLAYERS..=MAX_PLAYERS).map(build_layout).collect())[n - MIN_PLAYERS]
 }
 
-fn build_layout() -> Layout {
+fn build_layout(n_players: usize) -> Layout {
     let d = data();
     let nn = d.names.len();
     let nw = d.wonders.len();
@@ -125,10 +184,23 @@ fn build_layout() -> Layout {
         parts.push((k.to_string(), off, off + n));
         off += n;
     }
+    // a far seat's features are a neighbour's without `built`, which is summed over them
+    let mut far = Vec::new();
+    for i in 2..n_players - 1 {
+        far.push(off);
+        parts.push((format!("far{i}"), off, off + seat_dim - nn));
+        off += seat_dim - nn;
+    }
+    let (far_built, track_far) = (off, off + nn);
+    if n_players > MIN_PLAYERS {
+        parts.push(("far_built".into(), far_built, far_built + nn));
+        parts.push(("track_far".into(), track_far, track_far + nn));
+        off += 2 * nn;
+    }
     let g = |k: &str| parts.iter().find(|x| x.0 == k).unwrap().1;
     let s = |k: &str| local.iter().find(|x| x.0 == k).unwrap().1;
     Layout {
-        nn, nw, n_pay, dim: off, seat_dim, seats,
+        nn, nw, n_pay, dim: off, seat_dim, seats, far, far_built, track_far,
         age: g("age"), turn: g("turn"), decision: g("decision"), progress: g("progress"),
         discard_count: g("discard_count"),
         s_coins: s("coins"), s_shields: s("shields"), s_science: s("science"), s_wild: s("science_wild"),
@@ -143,8 +215,8 @@ fn build_layout() -> Layout {
     }
 }
 
-pub fn obs_dim() -> usize {
-    layout().dim
+pub fn obs_dim(n: usize) -> usize {
+    layout(n).dim
 }
 
 // --------------------------------------------------------------- tracking
@@ -164,7 +236,7 @@ impl Prev {
             held_kind: g.held_kind,
             age: g.age,
             turn: g.turn,
-            hands: g.hands.iter().map(|h| bits_of(h)).collect(),
+            hands: g.hands.iter().map(|h| Cards::of(h)).collect(),
         }
     }
 }
@@ -181,7 +253,7 @@ pub struct Tracker {
 
 impl Tracker {
     pub fn new(n: usize) -> Tracker {
-        Tracker { n, know: vec![0; n * n], gone: vec![0; n], own: vec![0; n] }
+        Tracker { n, know: vec![Cards::default(); n * n], gone: vec![Cards::default(); n], own: vec![Cards::default(); n] }
     }
 
     /// Redeal, uniformly among the deals `p` can't tell apart, everything
@@ -211,77 +283,115 @@ impl Tracker {
         // face-down card is from is public: everyone saw when it was put there.
         // (A player building from the discard pile is looking at all of it.)
         let looking = g.pending == Decision::DiscardBuild && g.players.contains(&(p as u8));
-        let own = self.own[p] | if looking { bits_of(&g.discard) } else { 0 };
-        let seen: Cards = own | (0..n).filter(|&q| q != p).fold(self.gone[p], |a, q| a | self.know[p * n + q]);
+        let mut fixed = if looking { Cards::of(&g.discard) } else { self.own[p] };
+        // each place belongs to a group: a hand p has seen (its seat), those p hasn't and
+        // the guilds left out (`dark`), or a face-down pile (`down`)
+        let (dark, down) = (n, n + 1);
         let mut cards: Vec<u8> = Vec::new();
-        let mut may: Vec<Cards> = Vec::new();           // what each place can hold
-        let guilds: Cards = (0..d.cards.len() as u8).filter(|&c| guild(c)).fold(0, |a, c| a | bit(c));
-        let ages: Vec<Cards> = (1..=3).map(|a| (0..d.cards.len() as u8)
-            .filter(|&c| d.cards[c as usize].age == a).fold(0, |x, c| x | bit(c))).collect();
-        let same = |c: u8| ages[d.cards[c as usize].age as usize - 1];
+        let mut group: Vec<usize> = Vec::new();
+        let mut hand_at = vec![0..0; n];
         for q in (0..n).filter(|&q| q != p) {
-            let k = self.know[p * n + q];
-            for &c in &g.hands[q] {
-                cards.push(c);
-                may.push(same(c) & if k != 0 { k } else { !seen });
-            }
-            for &c in &g.wonder_cards[q] {
-                cards.push(c);
-                may.push(same(c));
-            }
+            hand_at[q] = cards.len()..cards.len() + g.hands[q].len();
+            cards.extend_from_slice(&g.hands[q]);
+            group.resize(cards.len(), if self.know[p * n + q].is_empty() { dark } else { q });
         }
-        for &c in g.discard.iter().filter(|&&c| own & bit(c) == 0) {
-            cards.push(c);
-            may.push(same(c));
+        let under_at = cards.len();
+        for q in (0..n).filter(|&q| q != p) {
+            cards.extend_from_slice(&g.wonder_cards[q]);
         }
+        let pile_at = cards.len();
+        let pile: Vec<usize> = (0..g.discard.len()).filter(|&i| !fixed.take(g.discard[i])).collect();
+        cards.extend(pile.iter().map(|&i| g.discard[i]));
+        group.resize(cards.len(), down);
+        let out_at = cards.len();
         if g.age == 3 {
-            for &c in &g.removed {
-                cards.push(c);
-                may.push(guilds & !seen);
-            }
+            cards.extend_from_slice(&g.removed);
+            group.resize(cards.len(), dark);
+        }
+        // how many of each card a group may hold: a seen hand, no more than p saw there;
+        // the unseen places, the copies p hasn't seen
+        let nc = d.cards.len();
+        let mut have = vec![0i8; (n + 2) * nc];
+        let mut most = vec![0i8; (n + 2) * nc];
+        most[down * nc..].fill(i8::MAX);
+        for (&c, &k) in cards.iter().zip(&group) {
+            have[k * nc + c as usize] += 1;
+            most[dark * nc + c as usize] += 1;
+        }
+        self.gone[p].each(|c| most[dark * nc + c as usize] -= 1);
+        for q in (0..n).filter(|&q| q != p) {
+            self.know[p * n + q].each(|c| {
+                most[q * nc + c as usize] += 1;
+                most[dark * nc + c as usize] -= 1;
+            });
         }
         let before = cards.clone();
         let m = cards.len();
         if m > 1 {
-            for _ in 0..m * 75 {      // (two places of different Ages never swap)
+            for _ in 0..m * 75 {
                 let (i, j) = (rng.below(m), rng.below(m));
-                if may[i] & bit(cards[j]) != 0 && may[j] & bit(cards[i]) != 0 {
-                    cards.swap(i, j);
+                let (a, b) = (cards[i], cards[j]);
+                if a == b || d.cards[a as usize].age != d.cards[b as usize].age
+                    || (i >= out_at && !guild(b)) || (j >= out_at && !guild(a)) {
+                    continue;
                 }
+                let (u, w, a, b) = (group[i] * nc, group[j] * nc, a as usize, b as usize);
+                if u != w {
+                    if have[u + b] >= most[u + b] || have[w + a] >= most[w + a] {
+                        continue;
+                    }
+                    have[u + a] -= 1;
+                    have[u + b] += 1;
+                    have[w + b] -= 1;
+                    have[w + a] += 1;
+                }
+                cards.swap(i, j);
             }
         }
-        let swapped = |x: Cards| before.iter().zip(&cards).filter(|(&a, _)| x & bit(a) != 0)
-            .fold(before.iter().fold(x, |x, &a| x & !bit(a)), |y, (_, &b)| y | bit(b));
+        // what a memory says of the places `at` (likeliest first), in the new deal
+        let moved = |x: Cards, at: &mut dyn Iterator<Item = usize>, not: Option<&Cards>| {
+            let (mut left, mut out) = (x, x);
+            if let Some(o) = not {
+                left.take_all(o);
+            }
+            let known: Vec<usize> = at.filter(|&i| left.take(before[i])).collect();
+            for &i in &known {      // all of them first: `out` never counts past 3
+                out.take(before[i]);
+            }
+            for &i in &known {
+                out.add(cards[i]);
+            }
+            out
+        };
+        let mine = Cards::of(&g.hands[p]);
         for q in (0..n).filter(|&q| q != p) {
-            self.own[q] = swapped(self.own[q]);
-            self.gone[q] = swapped(self.gone[q]);
+            self.own[q] = moved(self.own[q], &mut (pile_at..out_at), None);
+            self.gone[q] = moved(self.gone[q], &mut (under_at..out_at), None);
             for r in 0..n {
-                self.know[q * n + r] = swapped(self.know[q * n + r]);
+                self.know[q * n + r] = moved(self.know[q * n + r],
+                                             &mut hand_at[r].clone().chain(under_at..out_at),
+                                             (r == p).then_some(&mine));
             }
         }
         let mut it = cards.iter().copied();
         for q in (0..n).filter(|&q| q != p) {
-            for c in g.hands[q].iter_mut() {
-                *c = it.next().unwrap();
-            }
-            for c in g.wonder_cards[q].iter_mut() {
-                *c = it.next().unwrap();
-            }
+            g.hands[q].iter_mut().for_each(|c| *c = it.next().unwrap());
         }
-        for c in g.discard.iter_mut().filter(|c| own & bit(**c) == 0) {
-            *c = it.next().unwrap();
+        for q in (0..n).filter(|&q| q != p) {
+            g.wonder_cards[q].iter_mut().for_each(|c| *c = it.next().unwrap());
+        }
+        for i in pile {
+            g.discard[i] = it.next().unwrap();
         }
         if g.age == 3 {
-            for c in g.removed.iter_mut() {
-                *c = it.next().unwrap();
-            }
+            g.removed.iter_mut().for_each(|c| *c = it.next().unwrap());
         }
     }
 
     pub fn reset(&mut self) {
-        self.know.iter_mut().for_each(|x| *x = 0);
-        self.gone.iter_mut().for_each(|x| *x = 0);
-        self.own.iter_mut().for_each(|x| *x = 0);
+        self.know.fill(Cards::default());
+        self.gone.fill(Cards::default());
+        self.own.fill(Cards::default());
     }
 
     pub fn know(&self, p: usize, q: usize) -> Cards {
@@ -305,53 +415,58 @@ impl Tracker {
             let (q, c) = (e.player as usize, e.card);
             if e.from_discard {
                 for p in 0..n {
-                    self.gone[p] &= !bit(c);
-                    self.own[p] &= !bit(c);
+                    // (its own first: those are surely in the pile)
+                    if !self.own[p].take(c) {
+                        self.gone[p].take(c);
+                    }
                 }
                 continue;
             }
             match e.kind {
-                ActKind::Discard => self.own[q] |= bit(c),
+                ActKind::Discard => self.own[q].add(c),
                 ActKind::Build | ActKind::BuildFree => {
                     for p in 0..n {
                         if p != q {
-                            self.know[p * n + q] &= !bit(c);
+                            self.know[p * n + q].take(c);
                         }
                     }
                 }
                 ActKind::Wonder => {}
             }
             if resolved == Decision::Pick && prev.turn == TURNS_PER_AGE && !g.has_power(q, P_SEVENTH) {
-                self.own[q] |= prev.hands[q] & !bit(c);
+                let mut left = prev.hands[q];
+                left.take(c);
+                self.own[q].add_all(&left);
             }
         }
         if g.is_terminal() || g.age != prev.age {
             for p in 0..n {
                 for q in 0..n {
                     if q != p {
-                        self.gone[p] |= self.know[p * n + q];
-                        self.know[p * n + q] = 0;
+                        let k = std::mem::take(&mut self.know[p * n + q]);
+                        self.gone[p].add_all(&k);
                     }
                 }
             }
         } else if g.turn != prev.turn {
             let d = if prev.age == 2 { n - 1 } else { 1 }; // hands pass to seat p + d
             for p in 0..n {
-                let mut row = vec![0 as Cards; n];
+                let mut row = vec![Cards::default(); n];
                 for q in 0..n {
                     if q == p {
                         continue;
                     }
                     let dq = (q + d) % n;
-                    let k = self.know[p * n + q];
+                    let mut k = self.know[p * n + q];
                     if dq == p {
-                        self.gone[p] |= k & !bits_of(&g.hands[p]);
+                        k.take_all(&Cards::of(&g.hands[p]));
+                        self.gone[p].add_all(&k);
                     } else {
                         row[dq] = k;
                     }
                 }
                 let to = (p + d) % n;
-                row[to] = bits_of(&g.hands[to]);
+                row[to] = Cards::of(&g.hands[to]);
                 self.know[p * n..(p + 1) * n].copy_from_slice(&row);
             }
         }
@@ -366,17 +481,12 @@ fn f64c(x: f64) -> f32 {
 
 fn add_cards(out: &mut [f32], off: usize, cards: Cards) {
     let d = data();
-    let mut b = cards;
-    while b != 0 {
-        let c = b.trailing_zeros() as usize;
-        b &= b - 1;
-        out[off + d.cards[c].name_idx as usize] += 1.0;
-    }
+    cards.each(|c| out[off + d.cards[c as usize].name_idx as usize] += 1.0);
 }
 
 /// Python `_seat_block(state, q)` written at `out[0..seat_dim]` (pre-zeroed).
 fn seat_block(g: &Game, q: usize, out: &mut [f32]) {
-    let l = layout();
+    let l = layout(g.n);
     let d = data();
     let info = &g.info[q];
     out[l.s_coins] = f64c(g.coins[q] as f64 / 20.0);
@@ -435,10 +545,10 @@ fn seat_block(g: &Game, q: usize, out: &mut [f32]) {
     out[l.s_score + N_CATEGORIES] = f64c(sc.total() as f64 / 80.0);
 }
 
-/// Python `SevenWondersEnv.observe(p)` into `out` (length `obs_dim()`).
+/// Python `SevenWondersEnv.observe(p)` into `out` (length `obs_dim(n)`).
 /// `mask` is scratch space for the legal mask (ACTION_SIZE bytes).
 pub fn observe(g: &Game, trk: &Tracker, p: usize, out: &mut [f32], mask: &mut Vec<u8>) {
-    let l = layout();
+    let l = layout(g.n);
     out.iter_mut().for_each(|x| *x = 0.0);
     let (age, turn) = (g.age as usize, g.turn as usize);
     out[l.age + age - 1] = 1.0;
@@ -464,6 +574,21 @@ pub fn observe(g: &Game, trk: &Tracker, p: usize, out: &mut [f32], mask: &mut Ve
     let d = data();
     for &c in &g.hands[p] {
         out[l.hand + d.cards[c as usize].name_idx as usize] += 1.0;
+    }
+    if g.n > MIN_PLAYERS {
+        let mut block = vec![0f32; l.seat_dim];
+        for (i, &st) in l.far.iter().enumerate() {
+            let q = (p + 2 + i) % g.n;
+            block.fill(0.0);
+            seat_block(g, q, &mut block);
+            let (head, tail) = (l.s_built, l.s_built + l.nn);
+            out[st..st + head].copy_from_slice(&block[..head]);
+            out[st + head..st + l.seat_dim - l.nn].copy_from_slice(&block[tail..]);
+            for (x, b) in out[l.far_built..].iter_mut().zip(&block[head..tail]) {
+                *x += b;
+            }
+            add_cards(out, l.track_far, trk.know(p, q));
+        }
     }
     add_cards(out, l.track_left, trk.know(p, g.left(p)));
     add_cards(out, l.track_right, trk.know(p, g.right(p)));

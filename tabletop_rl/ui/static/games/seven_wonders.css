@@ -274,6 +274,9 @@
 :where(.game-seven_wonders) .seg { background: transparent; border: 0; padding: 5px 12px; cursor: pointer; color: var(--text); font: 600 15px var(--sans); max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 :where(.game-seven_wonders) .seg.on { background: var(--pill); color: var(--pill-t); }
 :where(.game-seven_wonders) .seg:hover:not(.on) { background: rgba(255, 240, 214, .2); }
+/* five names or more to choose from */
+:where(.game-seven_wonders) .tight .sb-right { gap: 12px; }
+:where(.game-seven_wonders) .tight .seg { padding: 5px 8px; max-width: 88px; }
 :where(.game-seven_wonders) .tb-hands { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text); }
 :where(.game-seven_wonders) .tb-hands input { accent-color: var(--brass); margin: 0; width: 15px; height: 15px; }
 :where(.game-seven_wonders) .discard-pile { display: inline-flex; align-items: center; gap: 9px; padding: 3px 4px; background: none; border: 0; border-radius: 6px; color: var(--soft); font: 16px var(--sans); cursor: pointer; }
@@ -323,6 +326,42 @@
 :where(.game-seven_wonders) .sh .sw-last { padding-right: 16px; mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); }
 :where(.game-seven_wonders) .sw-last { flex: 0 1 auto; margin-left: 8px; display: flex; align-items: center; min-width: 0; overflow: hidden; }
 :where(.game-seven_wonders) .sw-last .busy { color: var(--mark); font-size: 16px; }
+
+/* four players or more: the two neighbours, and between them the seats further
+   away as small cards; see renderTable() */
+:where(.game-seven_wonders) .sw-opps.many { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr) 292px minmax(0, 1fr); }
+:where(.game-seven_wonders) .sw-opps.many:not(.f1) { grid-template-columns: minmax(0, 1fr) minmax(0, 424px) minmax(0, 1fr); }
+:where(.game-seven_wonders) .sw-far { display: grid; gap: 10px; min-width: 0; min-height: 0; }
+:where(.game-seven_wonders) .sw-far.f2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:where(.game-seven_wonders) .sw-far.f3, :where(.game-seven_wonders) .sw-far.f4 { grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
+:where(.game-seven_wonders) .sw-far.f3 { grid-template-areas: "b b" "a c"; }
+:where(.game-seven_wonders) .sw-far.f4 { grid-template-areas: "b c" "a d"; }
+:where(.game-seven_wonders) .sw-far:is(.f3, .f4) > :nth-child(1) { grid-area: a; }
+:where(.game-seven_wonders) .sw-far:is(.f3, .f4) > :nth-child(2) { grid-area: b; }
+:where(.game-seven_wonders) .sw-far:is(.f3, .f4) > :nth-child(3) { grid-area: c; }
+:where(.game-seven_wonders) .sw-far.f4 > :nth-child(4) { grid-area: d; }
+:where(.game-seven_wonders) .sw-seat.small { cursor: pointer; outline: 0; justify-content: space-between; overflow: hidden; }
+:where(.game-seven_wonders) .sw-seat.tallcard { justify-content: flex-start; }
+:where(.game-seven_wonders) .sw-seat.small:is(:hover, :focus-visible, .open) { box-shadow: inset 0 0 0 2px var(--brass-2), 0 2px 8px rgba(30, 14, 4, .45); }
+:where(.game-seven_wonders) .sw-seat.small.acting { box-shadow: inset 0 0 0 2px var(--mark); }
+:where(.game-seven_wonders) .small .sh { flex-basis: 24px; gap: 6px; }
+:where(.game-seven_wonders) .small .sh-name { flex: 1 1 0; max-width: none; font-size: 17px; }
+:where(.game-seven_wonders) .small .hstrip .back.tiny { width: 14px; height: 20px; margin-right: -11px; }
+:where(.game-seven_wonders) .small .hstrip.closed b { margin-left: 14px; font-size: 16px; }
+:where(.game-seven_wonders) .far-nums { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+:where(.game-seven_wonders) .far-cards, :where(.game-seven_wonders) .far-wonder { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
+:where(.game-seven_wonders) .far-wonder { justify-content: space-between; }
+:where(.game-seven_wonders) .far-wonder b { font: 17px/1.1 var(--serif); color: var(--text); }
+:where(.game-seven_wonders) .far-cards small { font-size: 15px; color: var(--soft); }
+:where(.game-seven_wonders) .small .sh .ph-pips > .ic { display: none; }
+:where(.game-seven_wonders) .slim .sh-stats { flex: 0 0 30px; margin: 0; justify-content: space-between; gap: 6px; }
+:where(.game-seven_wonders) .slim .sh { flex-basis: 24px; }
+:where(.game-seven_wonders) .slim .sw-body { gap: 8px; }
+:where(.game-seven_wonders) .slim .ws-more { font-size: 14px; color: #8a5c12; }
+:where(.game-seven_wonders) .slim .ws-rew { gap: 1px; }
+:where(.game-seven_wonders) .slim .ws-words { font-size: 12px; }
+:where(.game-seven_wonders) .icons .chip { padding: 0 2px; justify-content: center; }
+:where(.game-seven_wonders) .icons .chip-name { display: none; }
 
 /* buildings */
 :where(.game-seven_wonders) .cgrid {
@@ -539,6 +578,9 @@
 }
 :where(.game-seven_wonders) .pop header { display: flex; justify-content: space-between; align-items: center; color: var(--text); font-size: 14px; margin-bottom: 8px; }
 :where(.game-seven_wonders) .pop-x { background: none; border: 1px solid rgba(16, 60, 46, .4); color: var(--text); border-radius: 6px; width: 26px; height: 24px; cursor: pointer; }
+:where(.game-seven_wonders) .sw-peek { top: calc(58px + var(--opp)); width: 720px; padding: 0; }
+:where(.game-seven_wonders) .sw-peek > .sw-seat { height: 262px; padding-right: 48px; box-shadow: none; background: none; }
+:where(.game-seven_wonders) .sw-peek > .pop-x { position: absolute; z-index: 3; right: 10px; top: 11px; }
 :where(.game-seven_wonders) .pop-cards { display: flex; flex-wrap: wrap; gap: 8px; max-height: 470px; overflow: auto; padding: 2px; }
 
 /* ---------------------------------------------------------------- your hand */
@@ -610,8 +652,12 @@
 :where(.game-seven_wonders) .sw-score thead th { padding: 4px 6px 8px; font-weight: 500; font-size: 15px; line-height: 1.15; color: var(--soft); vertical-align: bottom; }
 :where(.game-seven_wonders) .sw-score :is(td, tbody th) { padding: 10px 6px; border-top: 1px solid var(--edge); text-align: center; }
 :where(.game-seven_wonders) .sw-score tbody th { text-align: left; font-weight: 600; white-space: nowrap; }
+:where(.game-seven_wonders) .sw-score.many table { font-size: 17px; }
+:where(.game-seven_wonders) .sw-score.many thead th { padding: 0 6px 3px; font-size: 14px; }
+:where(.game-seven_wonders) .sw-score.many :is(td, tbody th) { padding: 1px 6px; line-height: 24px; }
 :where(.game-seven_wonders) .sw-score .total { font-weight: 700; color: var(--text); }
 :where(.game-seven_wonders) .sw-score td.total { font-size: 25px; }
+:where(.game-seven_wonders) .sw-score.many td.total { font-size: 20px; }
 :where(.game-seven_wonders) .sw-score .won :is(th, td) { background: rgba(237, 192, 90, .32); }
 :where(.game-seven_wonders) .sw-score .won td.total { color: var(--mark); }
 
@@ -804,6 +850,7 @@
 /* seats */
 :where(.game-seven_wonders) .ph-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 8px 12px; display: flex; flex-direction: column; gap: 8px; overscroll-behavior: contain; }
 :where(.game-seven_wonders) .ph-seat { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+:where(.game-seven_wonders) .ph-far { margin: 8px 2px 0; font: 600 14px var(--sans); color: #fff3d6; }
 :where(.game-seven_wonders) .ph-strip {
   display: flex; flex-direction: column; gap: 4px; width: 100%; min-height: 56px; padding: 6px 8px; text-align: left;
   border-radius: 8px; border: 1px solid rgba(16, 60, 46, .28); background: var(--panel); color: var(--text); cursor: pointer;
@@ -836,7 +883,7 @@
   background: var(--motif), linear-gradient(180deg, var(--k), var(--k2)); color: var(--kt);
   font: 700 12.5px/1 var(--sans); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45);
 }
-:where(.game-seven_wonders) .ph-seat > .badge-step { align-self: flex-start; font-size: 12.5px; padding: 4px 8px; }
+:where(.game-seven_wonders) .ph-seat > .badge-step { flex-wrap: wrap; align-self: flex-start; font-size: 12.5px; padding: 4px 8px; }
 
 :where(.game-seven_wonders) .ph-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 :where(.game-seven_wonders) .ph-seat.waiting .wboard { filter: saturate(.75) brightness(.85); }

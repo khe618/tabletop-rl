@@ -486,8 +486,12 @@ fn play_bot_games<'py>(py: Python<'py>, bots: Vec<String>, seeds: Vec<u64>, wond
 
 /// Python ``OBS_LAYOUT`` as ``{name: (start, stop)}``.
 #[pyfunction]
-fn obs_layout() -> Vec<(String, usize, usize)> {
-    obs::layout().parts.clone()
+#[pyo3(signature = (n_players = 3))]
+fn obs_layout(n_players: usize) -> PyResult<Vec<(String, usize, usize)>> {
+    if !(game::MIN_PLAYERS..=game::MAX_PLAYERS).contains(&n_players) {
+        return Err(verr("n_players out of range"));
+    }
+    Ok(obs::layout(n_players).parts.clone())
 }
 
 #[pymodule]
@@ -497,7 +501,7 @@ fn wonders_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(simulate_random, m)?)?;
     m.add_function(wrap_pyfunction!(play_bot_games, m)?)?;
     m.add_function(wrap_pyfunction!(obs_layout, m)?)?;
-    m.add("OBS_DIM", obs::obs_dim())?;
+    m.add("OBS_DIM", obs::obs_dim(game::MIN_PLAYERS))?;
     m.add("BOT_NAMES", bots::BOT_NAMES.to_vec())?;
     m.add("ACTION_SIZE", game::action_size())?;
     m.add("PAY_BASE", game::pay_base())?;

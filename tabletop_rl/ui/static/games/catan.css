@@ -1,0 +1,141 @@
+@import url("https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700;800&display=swap");
+
+/* Catan: an island cut in lino, drawn by catan.js and catan_art.js. Yellow marks what you can do
+   now. Every selector starts with :where(.game-catan), the class of the renderer's root element. */
+
+:where(.game-catan).ct {
+  --ink: #17274a; --soft: #50618a; --sea: #b9dbe4; --page: #f3f7fb; --edge: #b6c4dc; --mark: #ffe14a; --p0: #dc3b2a; --p1: #2450c8; --p2: #fff; --p3: #2a2a33;
+  position: absolute; inset: 0; display: grid; grid-template: "map side" minmax(0, 1fr) "desk side" auto / minmax(0, 1fr) minmax(280px, 330px);
+  background: var(--page); color: var(--ink); font: 500 16px/1.3 "Alegreya Sans", "Segoe UI", system-ui, sans-serif; font-variant-numeric: lining-nums tabular-nums;
+}
+:where(.game-catan) * { box-sizing: border-box; }
+:where(.game-catan) :is(p, h3, h4, ul) { margin: 0; padding: 0; }
+:where(.game-catan) em { font-style: normal; color: var(--soft); }
+:where(.game-catan) button { font: inherit; font-weight: 700; color: inherit; cursor: pointer; }
+:where(.game-catan) button:focus-visible { outline: 3px solid var(--p1); outline-offset: 2px; }
+:where(.game-catan) .ct-i { width: 22px; height: 22px; flex: none; vertical-align: -5px; }
+:where(.game-catan) .ct-none { opacity: .35; }
+
+/* the island */
+:where(.game-catan) .ct-table { grid-area: map; position: relative; min-width: 0; min-height: 0; background: var(--sea); }
+:where(.game-catan) .ct-map { position: absolute; inset: 44px 0 0; width: 100%; height: calc(100% - 44px); }
+:where(.game-catan) .ct-coast { fill: #e6f4f5; stroke: #e6f4f5; stroke-width: 12; stroke-linejoin: round; }
+:where(.game-catan) .ct-land { stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; }
+:where(.game-catan) .ct-token rect { fill: #fffdf6; stroke: var(--ink); stroke-width: 2; }
+:where(.game-catan) .ct-token text { font-size: 25px; font-weight: 800; text-anchor: middle; fill: var(--ink); }
+:where(.game-catan) .ct-token path { stroke: var(--ink); stroke-width: 3.5; }
+:where(.game-catan) .ct-red text { fill: #c92a17; }
+:where(.game-catan) .ct-red path { stroke: #c92a17; }
+:where(.game-catan) .ct-hit-now rect { fill: #ffb45e; stroke-width: 3.5; }
+:where(.game-catan) .ct-dock > path { fill: none; stroke: #8d6540; stroke-width: 6; stroke-linejoin: round; stroke-dasharray: 5 3; }
+:where(.game-catan) .ct-dock rect { fill: #fff; stroke: var(--ink); stroke-width: 2; }
+:where(.game-catan) .ct-dock text { font-size: 19px; font-weight: 800; text-anchor: middle; fill: var(--ink); }
+:where(.game-catan) .ct-road path { stroke-linecap: round; }
+:where(.game-catan) .ct-can { cursor: pointer; outline: none; }
+:where(.game-catan) .ct-hit { stroke: transparent; stroke-width: 30; fill: transparent; }
+:where(.game-catan) .ct-spot path.ct-mark { stroke: var(--mark); stroke-width: 9; stroke-linecap: round; stroke-dasharray: 1 12; paint-order: stroke; filter: drop-shadow(0 0 1.5px var(--ink)) drop-shadow(0 0 1px var(--ink)); }
+:where(.game-catan) .ct-spot circle.ct-mark { fill: var(--mark); stroke: var(--ink); stroke-width: 2.5; }
+:where(.game-catan) .ct-spot:is(:hover, :focus-visible, .ct-chosen) path.ct-mark { stroke-dasharray: none; stroke-width: 11; }
+:where(.game-catan) .ct-spot:is(:hover, :focus-visible) circle.ct-mark { stroke-width: 5; }
+:where(.game-catan) .ct-spot.ct-chosen circle.ct-mark { stroke: var(--p0); stroke-width: 6; }
+:where(.game-catan) .ct-spot.ct-chosen path.ct-mark { stroke: #ffd000; stroke-width: 14; }
+:where(.game-catan) .ct-hex.ct-can .ct-land { stroke: var(--mark); stroke-width: 7; }
+:where(.game-catan) .ct-hex.ct-can:is(:hover, :focus-visible) .ct-land { stroke: #ffd000; stroke-width: 11; }
+:where(.game-catan) .ct-hex:is(.ct-chosen, .ct-next) .ct-land { stroke: var(--p0); stroke-width: 9; }
+:where(.game-catan) .ct-piece { pointer-events: none; }
+:where(.game-catan) .ct-was { fill: none; stroke: var(--ink); stroke-width: 6; stroke-dasharray: 8 5; }
+:where(.game-catan) path.ct-was { stroke-width: 13; }
+:where(.game-catan) .ct-odds { pointer-events: none; }
+:where(.game-catan) .ct-odds rect { fill: var(--ink); stroke: #fff; stroke-width: 2; }
+:where(.game-catan) .ct-odds text { fill: #fff; font-size: 18px; font-weight: 800; text-anchor: middle; }
+
+/* the dice and the bank, above the island */
+:where(.game-catan) .ct-bar { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 12px; height: 44px; padding: 0 12px; background: var(--ink); color: #fff; }
+:where(.game-catan) .ct-bar :is(.ct-dice, .ct-bank) { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+:where(.game-catan) .ct-bar em { color: #b9c7e4; }
+:where(.game-catan) .ct-die { width: 31px; height: 31px; }
+:where(.game-catan) .ct-dice b { font-size: 25px; margin-left: 4px; }
+:where(.game-catan) .ct-bank span { display: flex; align-items: center; gap: 4px; padding: 1px 7px 1px 3px; border-radius: 6px; background: #eef4fb; color: var(--ink); font-weight: 700; }
+
+/* costs and trading, under the chart */
+:where(.game-catan) .ct-desk { grid-area: desk; display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; justify-content: space-between; padding: 8px 12px; border-top: 3px solid var(--ink); }
+:where(.game-catan) .ct-costs { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+:where(.game-catan) .ct-cost { display: flex; align-items: center; gap: 6px; color: var(--soft); }
+:where(.game-catan) .ct-cost > span { display: flex; gap: 5px; }
+:where(.game-catan) .ct-paid { color: var(--ink); font-weight: 800; }
+:where(.game-catan) button.ct-cost { padding: 3px 9px; border: 2px solid var(--ink); border-radius: 7px; background: var(--mark); }
+:where(.game-catan) .ct-cards { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+:where(.game-catan) .ct-choice small { margin-left: 2px; color: var(--soft); }
+:where(.game-catan) .ct-deals span { color: var(--soft); }
+:where(.game-catan) .ct-n { white-space: nowrap; }
+:where(.game-catan) .ct-trade { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+:where(.game-catan) :is(.ct-choice, .ct-deals) { display: flex; align-items: center; gap: 5px; }
+:where(.game-catan) .ct-deals { flex-wrap: wrap; min-height: 38px; }
+:where(.game-catan) :is(.ct-choice, .ct-deals, .ct-go, .ct-cards) button { min-width: 38px; min-height: 38px; padding: 4px 9px; border: 2px solid var(--ink); border-radius: 7px; background: #fff; }
+:where(.game-catan) .ct-choice button { padding: 4px 6px; border-color: var(--edge); }
+:where(.game-catan) button[aria-pressed="true"] { border-color: var(--ink); background: var(--mark); }
+:where(.game-catan) button:disabled { opacity: .4; cursor: default; }
+:where(.game-catan) :is(.ct-choice, .ct-deals, .ct-go, .ct-cards) button:not(:disabled):hover { background: var(--mark); }
+:where(.game-catan) .ct-go .ct-main { background: var(--mark); }
+
+/* the panel */
+:where(.game-catan) .ct-side { grid-area: side; display: flex; flex-direction: column; gap: 9px; padding: 10px; overflow: auto; border-left: 3px solid var(--ink); }
+:where(.game-catan) .ct-prompt { flex: none; min-height: 104px; padding: 9px 12px; border-radius: 9px; background: #dbe6f3; font-size: 17px; }
+:where(.game-catan) .ct-prompt em { font-size: 14px; }
+:where(.game-catan) .ct-yours { background: #fff; box-shadow: 0 0 0 3px var(--ink), 0 0 0 7px var(--mark); margin: 7px 7px 5px; }
+:where(.game-catan) .ct-who { font-weight: 800; }
+:where(.game-catan) .ct-who .ct-i { width: 17px; height: 18px; margin-right: 3px; vertical-align: -3px; }
+:where(.game-catan) .ct-deal { white-space: nowrap; }
+:where(.game-catan) .ct-go { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+:where(.game-catan) .ct-go .ct-i { margin-right: 5px; }
+:where(.game-catan) .ct-list { margin-top: 6px; list-style: none; font-size: 15px; }
+:where(.game-catan) .ct-list li { display: flex; justify-content: space-between; gap: 8px; padding: 1px 6px; border-radius: 5px; }
+:where(.game-catan) .ct-list .ct-next { background: var(--ink); color: #fff; }
+:where(.game-catan) .ct-seat { flex: none; padding: 6px 10px 7px 16px; border-radius: 9px; background: #fff; box-shadow: inset 0 0 0 1px var(--edge), inset 8px 0 0 var(--p); }
+:where(.game-catan) .ct-b0 { --p: var(--p0); }
+:where(.game-catan) .ct-b1 { --p: var(--p1); }
+:where(.game-catan) .ct-b2 { --p: #cdd8ea; }
+:where(.game-catan) .ct-b3 { --p: var(--p3); }
+:where(.game-catan) .ct-on { box-shadow: inset 0 0 0 2px var(--ink), inset 9px 0 0 var(--p); }
+:where(.game-catan) .ct-seat h3 { display: flex; align-items: baseline; gap: 8px; font-size: 17px; font-weight: 800; }
+:where(.game-catan) .ct-seat h3 span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.game-catan) .ct-seat h3 b { font-size: 25px; line-height: 1; }
+:where(.game-catan) .ct-seat small { font-size: 14px; font-weight: 500; color: var(--soft); }
+:where(.game-catan) .ct-yes { padding: 0 7px; border-radius: 5px; background: var(--mark); font-size: 14px; }
+:where(.game-catan) .ct-hand { display: flex; justify-content: space-between; margin: 3px 0; font-size: 18px; font-weight: 700; }
+:where(.game-catan) .ct-hand .ct-i { margin-right: 3px; }
+:where(.game-catan) .ct-shut { color: var(--soft); font-size: 16px; }
+:where(.game-catan) .ct-facts { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 14.5px; color: var(--soft); }
+:where(.game-catan) .ct-facts .ct-i { width: 18px; height: 18px; margin-right: 2px; vertical-align: -4px; }
+:where(.game-catan) .ct-best { padding: 0 6px; border-radius: 5px; background: var(--ink); color: #fff; font-weight: 700; }
+:where(.game-catan) .ct-news { font-size: 14.5px; line-height: 1.2; margin-top: 3px; }
+:where(.game-catan).ct-sent :is(.ct-prompt, .ct-desk) { opacity: .6; }
+
+/* a narrow screen: one column */
+:where(.game-catan).ct-tall { display: flex; flex-direction: column; overflow: auto; }
+:where(.game-catan).ct-tall .ct-table { flex: none; }
+:where(.game-catan).ct-tall .ct-map { position: static; display: block; height: auto; }
+:where(.game-catan).ct-tall .ct-bar { position: static; padding: 0 6px; gap: 4px; }
+:where(.game-catan).ct-tall .ct-bank { gap: 3px; }
+:where(.game-catan).ct-tall .ct-bank em { display: none; }
+:where(.game-catan).ct-tall .ct-bank span { padding: 1px 4px 1px 1px; gap: 1px; }
+:where(.game-catan).ct-tall .ct-side { display: contents; }
+:where(.game-catan).ct-tall .ct-prompt { position: sticky; top: 0; z-index: 3; order: -1; min-height: 0; margin: 0; border-radius: 0; border-bottom: 3px solid var(--ink); box-shadow: none; }
+:where(.game-catan).ct-tall .ct-yours { background: var(--mark); }
+:where(.game-catan).ct-tall .ct-yours .ct-go button { background: #fff; }
+:where(.game-catan).ct-tall .ct-seat { margin: 8px 8px 0; }
+:where(.game-catan).ct-tall .ct-seat:last-child { margin-bottom: 12px; }
+:where(.game-catan).ct-tall .ct-desk { padding: 8px; }
+:where(.game-catan).ct-tall .ct-costs { gap: 4px 12px; font-size: 15px; }
+
+/* the home page's board: the island and the scores only */
+:where(.game-catan).ct-demo { grid-template: "map" minmax(0, 1fr) "side" auto / minmax(0, 1fr); overflow: hidden; }
+:where(.game-catan).ct-demo .ct-side { display: grid; grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)); gap: 5px; padding: 6px; border: 0; border-top: 3px solid var(--ink); }
+:where(.game-catan).ct-demo .ct-prompt { height: 74px; min-height: 0; padding: 4px 8px; overflow: hidden; font-size: 13px; line-height: 1.15; }
+:where(.game-catan).ct-demo .ct-list { margin: 2px 0 0; font-size: 12px; }
+:where(.game-catan).ct-demo :is(.ct-facts, .ct-news, .ct-bank, .ct-prompt em) { display: none; }
+:where(.game-catan).ct-demo .ct-seat { padding: 4px 5px 4px 12px; }
+:where(.game-catan).ct-demo .ct-seat h3 { font-size: 13px; gap: 3px; }
+:where(.game-catan).ct-demo .ct-seat h3 b { font-size: 18px; }
+:where(.game-catan).ct-demo .ct-hand { flex-wrap: wrap; font-size: 12px; justify-content: flex-start; gap: 0 5px; }
+:where(.game-catan).ct-demo .ct-hand .ct-i { width: 13px; height: 13px; margin: 0; }
