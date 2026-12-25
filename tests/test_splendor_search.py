@@ -141,3 +141,40 @@ def test_a_live_game_is_copied_exactly_and_thought_about(n):
             env.step({p: agent.act(env, p, rng)})
     assert ahead.stats()["moves"] > 40 and ahead.stats()["failed"] == ahead.stats()["too_slow"] == 0
 
+
+
+@pytest.mark.parametrize("n", (2, 3, 4))
+def test_what_the_moves_of_a_game_were_worth(n):
+    import random
+
+    from tabletop_rl.games.splendor import engine as g
+    from tabletop_rl.games.splendor.analysis import Analyst
+    from tabletop_rl.games.splendor.env import SplendorEnv
+    env, rng, notes, steps, pays = SplendorEnv(n_players=n), random.Random(n), {}, [], set()
+    env.reset(n)
+    while not env.done:
+        i, (p,) = len(env.history), env.to_act()
+        legal = np.flatnonzero(env.legal_mask(p)).tolist()
+        if env.state.phase == g.PAY:
+            pays.add(i)
+        if p == 0:
+            notes[i] = {0: {"probs": {a: 1 / len(legal) for a in legal}, "value": 0.0}}
+            steps.append(i)
+        env.step({p: rng.choice(legal)})
+    log = json.loads(json.dumps(env.export_log(annotations=notes, players=list("abcd"[:n]))))
+    log["review"] = {"by": "x", "steps": {"0": steps[-20:]}}
+    few = dict(chances=n, few=2, many=2)
+    *_, (share, block) = Analyst(small_net(n), **few).run(log)
+    last = len(log["actions"])
+    assert share == 1 and set(map(int, block["wins"])) == set(range(last + 1)) - pays
+    assert all(len(w) == n and abs(sum(w) - 1) < 1e-3 for w in block["wins"].values())
+    keys = env.state.rank_keys()
+    assert [w > 0 for w in block["wins"][str(last)]] == [k == max(keys) for k in keys]
+    assert len(block["moves"]) > 5
+    for i, seats in block["moves"].items():
+        assert str(log["actions"][int(i)][1]) in seats["0"] and min(x[1] for x in seats["0"].values()) == 0
+    known = {"wins": {"0": [1.0] + [0.0] * (n - 1)}, "moves": {}}          # going on keeps what is known
+    *_, (_, more) = Analyst(small_net(n), **few).run(log | {"review": None}, known)
+    assert more["wins"]["0"] == known["wins"]["0"]
+    with pytest.raises(ValueError):
+        next(Analyst(small_net(5 - n if n != 4 else 3), **few).run(log))

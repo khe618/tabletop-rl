@@ -132,6 +132,9 @@
 :where(.game-splendor).spl-n2 { --nobles: 3; }
 :where(.game-splendor).spl-n4 { --nobles: 5; }
 /* four seats fit beside the board: the gems of the one shown in full below aren't repeated */
+:where(.game-splendor).spl-n4 .spl-noble { gap: 2px; min-height: 74px; padding: 4px 7px; }
+:where(.game-splendor).spl-n4 .spl-needs { gap: 0 5px; font-size: 14px; }
+:where(.game-splendor).spl-n4 .spl-need .spl-gem { width: 12px; height: 12px; margin-left: 1px; }
 :where(.game-splendor).spl-n4 .spl-seats { gap: 9px; }
 :where(.game-splendor).spl-n4 .spl-seat { gap: 5px 8px; padding: 9px 12px; }
 :where(.game-splendor).spl-n4 .spl-me .spl-chips { display: none; }
@@ -152,8 +155,6 @@
   :where(.game-splendor) .spl-noble { width: 84px; height: 78px; }
   :where(.game-splendor).spl-n4 .spl-nobles { gap: 6px; }
   :where(.game-splendor).spl-n4 .spl-noble { flex: 0 1 84px; min-width: 0; padding: 5px; }
-  :where(.game-splendor).spl-n4 .spl-needs { gap: 1px 5px; font-size: 14px; }
-  :where(.game-splendor).spl-n4 .spl-need .spl-gem { width: 12px; height: 12px; margin-left: 1px; }
   :where(.game-splendor) .spl-board { gap: 7px; justify-content: center; }
 :where(.game-splendor) .spl-row { gap: 6px; }
   :where(.game-splendor) .spl-back { width: 42px; }
