@@ -53,7 +53,7 @@
            {"kind": "bot", "bot": "greedy"}]}</code></pre>
           <p>Each seat is a person or program (<code>"human"</code>) or a bot. The reply carries the game's <code>id</code>, its static <code>context</code> (card data and so on), and a <code>token</code>. The token is shown only once: send it as the <code>X-Play-Token</code> header on every later call.</p>
         </div>
-        <p class="note"><b>Which bots?</b> <code>GET /api/play/bots?game=seven_wonders</code> lists them: the trained agent, plus scripted ones (<code>random</code>, <code>greedy</code>, <code>science</code>, <code>military</code>, <code>mixed</code>). The deal's seed is random and stays secret until the game ends.</p>
+        <p class="note"><b>Which bots?</b> <code>GET /api/play/bots?game=seven_wonders</code> lists them: the trained agent, plus scripted ones (<code>random</code>, <code>greedy</code>, <code>science</code>, <code>military</code>, <code>mixed</code>). The number of seats you send sets the number of players; <code>GET /api/play/games</code> has each game's <code>player_counts</code>, and <code>&amp;players=4</code> lists the bots for a table of four. The deal's seed is random and stays secret until the game ends.</p>
       </div>
 
       <div class="step grid">
@@ -169,7 +169,7 @@ python -m tabletop_rl.rl.curves runs/mine          <span class="c"># writes runs
       <div class="grid"><h2>Limits</h2><div></div></div>
       <div class="step grid">
         <div>
-          <p>The site runs on one small free server. Games in progress and rooms live in memory, so a restart ends them; finished games are saved. The server keeps the 64 most recent games against the bot (starting a new one drops the oldest), and each address can hold three open rooms. Request bodies are capped. After about 15 idle minutes the server sleeps, and the next request takes several seconds to wake it.</p>
+          <p>The site runs on one small free server. Games in progress and rooms are saved after each move and go on after a restart, unless an update changed that game; then you get a 410. If the database can't be reached you get a 503: try again. An unfinished game against the bot is kept for a week after its last move, or less if very many are going on, and each address can hold three open rooms. Request bodies are capped. After about 15 idle minutes the server sleeps, and the next request takes several seconds to wake it.</p>
           <p>Please keep automated play to a game at a time. For heavy use, such as training against the bot, run the server locally: <code>python -m tabletop_rl.ui --port 8077</code>.</p>
         </div>
         <div></div>

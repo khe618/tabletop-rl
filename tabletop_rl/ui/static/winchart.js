@@ -5,7 +5,7 @@
 
 import { esc } from "./common.js";
 
-const color = (i) => `var(--seat-${(i % 6) + 1})`;
+const color = (i) => `var(--seat-${(i % 7) + 1})`;
 export const percent = (p) => (p > 0 && p < 0.01 ? "<1%" : p < 1 && p > 0.99 ? ">99%" : `${Math.round(p * 100)}%`);
 const L = 34, R = 8, T = 8, B = 20;
 
@@ -68,10 +68,11 @@ export class WinChart {
     const { W, H } = this;
     let html = [0, 0.5, 1].map((p) => `<line class="wc-grid" x1="${L}" x2="${W - R}" y1="${this.y(p)}" y2="${this.y(p)}"/>
       <text x="${L - 6}" y="${this.y(p) + 4}" text-anchor="end">${p * 100}%</text>`).join("");
-    this.views.forEach((v, i) => {
-      if (!v.marker || i >= this.last) return;
+    const parts = this.views.map((v, i) => i).filter((i) => this.views[i].marker && i < this.last);
+    parts.forEach((i, k) => {
+      const v = this.views[i], room = this.x(parts[k + 1] ?? this.last) - this.x(i);
       if (i) html += `<line class="wc-grid" x1="${this.x(i)}" x2="${this.x(i)}" y1="${T}" y2="${H - B}"/>`;
-      html += `<text x="${this.x(i) + (i ? 3 : 0)}" y="${H - 5}">${esc(v.marker)}</text>`;
+      if (room > 6 * v.marker.length) html += `<text x="${this.x(i) + (i ? 3 : 0)}" y="${H - 5}">${esc(v.marker)}</text>`;
     });
     html += `<line class="wc-now" x1="${this.x(this.at)}" x2="${this.x(this.at)}" y1="${T}" y2="${H - B}"/>`;
     // the reviewed player's line last, on top

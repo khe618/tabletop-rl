@@ -18,11 +18,11 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from tabletop_rl.games.seven_wonders import analysis  # noqa: E402
 from tabletop_rl.games.seven_wonders.env import OBS_DIM, SevenWondersEnv  # noqa: E402
-from tabletop_rl.ui.analysis import Analyses  # noqa: E402
+from tabletop_rl.ui.analysis import Analyses, still_true  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL = next((ROOT / "models").glob("*/latest.npz"))
+MODEL = ROOT / "models/v2/latest.npz"
 SAMPLES = ROOT / "samples" / "seven_wonders"
 
 
@@ -125,6 +125,15 @@ def test_a_game_is_gone_over_while_it_is_played(tmp_path, monkeypatch):
     assert str(s.step) in got["wins"] and not a._parts and not a._live
 
 
+def test_nothing_is_kept_about_moves_taken_back():
+    known = {"by": "x", "wins": {"0": [1, 0], "1": [1, 0], "2": [1, 0], "3": [1, 0]}, "moves": {"0": {}, "1": {}, "2": {}},
+             "actions": [[[0, 4]], [[0, 5]], [[0, 6]]]}
+    kept = still_true(known, {"actions": [[(0, 4)], [(0, 9)], [(1, 6)], [(1, 7)]]})
+    assert list(kept["wins"]) == ["0", "1"] and list(kept["moves"]) == ["0"]
+    kept = still_true(known, {"actions": [[(0, 4)], [(0, 5)]]})
+    assert list(kept["wins"]) == ["0", "1", "2"] and list(kept["moves"]) == ["0", "1"]
+
+
 def test_samples_carry_theirs():
     for path in SAMPLES.glob("*.json"):
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -169,7 +178,7 @@ def ask(client, rel, state):
 def test_worked_out_once_and_kept(tmp_path, monkeypatch):
     Slow.runs = 0
     Slow.go.clear()
-    monkeypatch.setattr(Analyses, "_factory", lambda self, game: Slow)
+    monkeypatch.setattr(Analyses, "_factory", lambda self, game, raw: Slow)
     logs = tmp_path / "logs"
     (logs / "play").mkdir(parents=True)
     raw = json.loads((SAMPLES / "review-example_seed33.json").read_text(encoding="utf-8"))
@@ -207,7 +216,7 @@ def test_off_without_a_trained_bot_or_when_it_fails(tmp_path, monkeypatch):
     runs.mkdir(parents=True)
     shutil.copy(MODEL, runs / "latest.npz")
     monkeypatch.setattr(Slow, "run", lambda self, raw, known=None: 1 / 0)
-    monkeypatch.setattr(Analyses, "_factory", lambda self, game: Slow)
+    monkeypatch.setattr(Analyses, "_factory", lambda self, game, raw: Slow)
     ask(TestClient(create_app(logs, runs_dir=tmp_path / "runs")), "g.json", "off")
 
 

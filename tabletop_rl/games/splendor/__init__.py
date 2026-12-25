@@ -5,7 +5,7 @@ cheaper, and be the first to 15 points.
 training environment (``ENV_FACTORY``), ``bots.py`` the scripted bots and ``plugin.py``
 what the site shows (``PLUGIN``). ``VEC_ENV_FACTORY`` names the batched environment for
 training (``vec_env.py``) and ``LOOKAHEAD_FACTORY`` what lets the site's bots think ahead
-(``lookahead.py``): both need the ``splendor_core`` module (``rust/splendor_core``).
+(``lookahead.py``), ``ANALYSIS_FACTORY`` what a move cost in a review (``analysis.py``): all need the ``splendor_core`` module (``rust/splendor_core``).
 Everything else is Python and numpy.
 """
 
@@ -14,5 +14,6 @@ from .plugin import PLUGIN, SplendorPlugin
 
 VEC_ENV_FACTORY = "tabletop_rl.games.splendor.vec_env:SplendorVecEnv"
 LOOKAHEAD_FACTORY = "tabletop_rl.games.splendor.lookahead:Lookahead"
+ANALYSIS_FACTORY = "tabletop_rl.games.splendor.analysis:Analyst"
 
-__all__ = ["ENV_FACTORY", "LOOKAHEAD_FACTORY", "VEC_ENV_FACTORY", "SplendorEnv", "SplendorPlugin", "PLUGIN"]
+__all__ = ["ANALYSIS_FACTORY", "ENV_FACTORY", "LOOKAHEAD_FACTORY", "VEC_ENV_FACTORY", "SplendorEnv", "SplendorPlugin", "PLUGIN"]

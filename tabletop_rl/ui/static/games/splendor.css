@@ -7,7 +7,7 @@
 :where(.game-splendor).spl {
   --table: #2f2436; --rail: #251b2b; --ink: #271d2d; --soft: #655a6b; --paper: #fbf8f3; --line: #ddd3df; --on: #f4edf6; --on-soft: #c9b9cf; --amber: #f2b134;
   --h: clamp(96px, calc((100cqh - 288px) / 3), 184px); --w: calc(var(--h) * .8);
-  position: absolute; inset: 0; overflow: auto; container-type: size; background: var(--table); color: var(--ink);
+  --nobles: 4; position: absolute; inset: 0; overflow: auto; container-type: size; background: var(--table); color: var(--ink);
   font: 500 15px/1.3 "Alegreya Sans", "Segoe UI", system-ui, sans-serif; font-variant-numeric: lining-nums tabular-nums;
 }
 :where(.game-splendor) * { box-sizing: border-box; }
@@ -28,7 +28,7 @@
 
 /* nobles */
 :where(.game-splendor) .spl-nobles { grid-area: nobles; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
-:where(.game-splendor) .spl-noble { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; width: 86px; height: calc((3 * var(--h) - 4px) / 4); min-height: 70px; padding: 6px 8px; border: 2px solid transparent; border-radius: 8px; background: #efe3cf; text-align: left; }
+:where(.game-splendor) .spl-noble { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; width: 86px; height: calc((3 * var(--h) + 28px) / var(--nobles) - 8px); min-height: 70px; padding: 6px 8px; border: 2px solid transparent; border-radius: 8px; background: #efe3cf; text-align: left; }
 :where(.game-splendor) .spl-crown { display: flex; justify-content: space-between; align-items: center; }
 :where(.game-splendor) .spl-crown svg { width: 26px; fill: #8b5e14; }
 :where(.game-splendor) .spl-crown b { font-size: 24px; font-weight: 800; line-height: 1; }
@@ -128,6 +128,17 @@
 :where(.game-splendor) .spl-extra .spl-dots { gap: 3px; }
 :where(.game-splendor) .spl-extra .spl-dots i { width: 5px; height: 5px; }
 
+/* one more noble than there are players */
+:where(.game-splendor).spl-n2 { --nobles: 3; }
+:where(.game-splendor).spl-n4 { --nobles: 5; }
+/* four seats fit beside the board: the gems of the one shown in full below aren't repeated */
+:where(.game-splendor).spl-n4 .spl-noble { gap: 2px; min-height: 74px; padding: 4px 7px; }
+:where(.game-splendor).spl-n4 .spl-needs { gap: 0 5px; font-size: 14px; }
+:where(.game-splendor).spl-n4 .spl-need .spl-gem { width: 12px; height: 12px; margin-left: 1px; }
+:where(.game-splendor).spl-n4 .spl-seats { gap: 9px; }
+:where(.game-splendor).spl-n4 .spl-seat { gap: 5px 8px; padding: 9px 12px; }
+:where(.game-splendor).spl-n4 .spl-me .spl-chips { display: none; }
+
 /* a spectator has no cards */
 :where(.game-splendor).spl-watching .spl-grid { grid-template: "nobles board bank seats" auto "prompt prompt prompt seats" auto / auto auto auto minmax(250px, 340px); }
 
@@ -142,6 +153,8 @@
   :where(.game-splendor) .spl-prompt { order: -1; position: sticky; top: 0; z-index: 2; }
   :where(.game-splendor) .spl-nobles { flex-direction: row; justify-content: center; }
   :where(.game-splendor) .spl-noble { width: 84px; height: 78px; }
+  :where(.game-splendor).spl-n4 .spl-nobles { gap: 6px; }
+  :where(.game-splendor).spl-n4 .spl-noble { flex: 0 1 84px; min-width: 0; padding: 5px; }
   :where(.game-splendor) .spl-board { gap: 7px; justify-content: center; }
 :where(.game-splendor) .spl-row { gap: 6px; }
   :where(.game-splendor) .spl-back { width: 42px; }
@@ -180,7 +193,7 @@
     grid-template: "nobles board bank" auto "mine mine mine" auto / auto auto auto; }
   :where(.game-splendor).spl-demo .spl-seats, :where(.game-splendor).spl-demo .spl-prompt, :where(.game-splendor).spl-demo .spl-hand, :where(.game-splendor).spl-demo .spl-count, :where(.game-splendor).spl-demo h3 { display: none; }
   :where(.game-splendor).spl-demo .spl-nobles { flex-direction: column; justify-content: space-between; }
-:where(.game-splendor).spl-demo .spl-noble { width: 78px; height: calc((3 * var(--h) - 4px) / 4); padding: 4px 6px; }
+:where(.game-splendor).spl-demo .spl-noble { width: 78px; height: calc((3 * var(--h) + 28px) / var(--nobles) - 8px); padding: 4px 6px; }
   :where(.game-splendor).spl-demo .spl-bank { flex-direction: column; justify-content: space-between; }
 :where(.game-splendor).spl-demo .spl-token { flex: none; flex-direction: row; gap: 8px; min-height: 40px; padding: 2px 10px 2px 7px; }
   :where(.game-splendor).spl-demo .spl-mine { justify-content: center; }
