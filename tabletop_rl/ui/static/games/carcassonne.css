@@ -1,0 +1,80 @@
+@import url("https://fonts.googleapis.com/css2?family=Bitter:wght@500;700&family=Nunito+Sans:wght@400;600;800&display=swap");
+
+/* Carcassonne: a map in cut paper on a dark teal table, drawn by carcassonne.js. Yellow marks
+   what you can do now. Every selector starts with :where(.game-carcassonne), the class of
+   the renderer's root element. */
+
+:where(.game-carcassonne).cc {
+  --table: #1f3b40; --rail: #17303a; --ink: #22313a; --soft: #5b6b70; --paper: #f8f3e6; --on: #eef4ec; --on-soft: #a9c1bd; --mark: #ffd23f;
+  position: absolute; inset: 0; display: grid; grid-template: "land side" minmax(0, 1fr) / minmax(0, 1fr) minmax(250px, 310px);
+  background: var(--table); color: var(--on); font: 400 15px/1.35 "Nunito Sans", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+:where(.game-carcassonne) * { box-sizing: border-box; }
+:where(.game-carcassonne) p, :where(.game-carcassonne) h3 { margin: 0; }
+:where(.game-carcassonne) button { font: inherit; font-weight: 800; color: inherit; cursor: pointer; }
+:where(.game-carcassonne) button:focus-visible, :where(.game-carcassonne) summary:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+/* the map */
+:where(.game-carcassonne) .cc-land { grid-area: land; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+:where(.game-carcassonne) .cc-map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+:where(.game-carcassonne).cc-demo .cc-map { touch-action: auto; cursor: default; }
+:where(.game-carcassonne) .cc-last { fill: none; stroke: #fff; stroke-width: 3; }
+:where(.game-carcassonne) .cc-place, :where(.game-carcassonne) .cc-spot[data-act], :where(.game-carcassonne) .cc-ghost[data-place] { cursor: pointer; outline: none; }
+:where(.game-carcassonne) .cc-place rect { fill: rgba(255, 210, 63, .12); stroke: var(--mark); stroke-width: 3; stroke-dasharray: 9 7; }
+:where(.game-carcassonne) .cc-place path { stroke: var(--mark); stroke-width: 5; stroke-linecap: round; }
+:where(.game-carcassonne) .cc-place:hover rect, :where(.game-carcassonne) .cc-place:focus-visible rect { fill: rgba(255, 210, 63, .38); stroke-dasharray: none; }
+:where(.game-carcassonne) .cc-ghost rect { fill: none; stroke: var(--mark); stroke-width: 6; }
+:where(.game-carcassonne) .cc-ghost:focus-visible rect { stroke: #fff; }
+:where(.game-carcassonne) .cc-spot circle { fill: rgba(255, 255, 255, .82); stroke: var(--mark); stroke-width: 4; }
+:where(.game-carcassonne) .cc-spot[data-act]:hover circle, :where(.game-carcassonne) .cc-spot:focus-visible circle { fill: var(--mark); stroke: #fff; }
+:where(.game-carcassonne) .cc-lit { fill: rgba(255, 255, 255, .4); stroke: #fff; stroke-width: 5; pointer-events: none; }
+:where(.game-carcassonne) .cc-line { fill: none; stroke-width: 9; stroke-opacity: .85; }
+:where(.game-carcassonne) .cc-odds { pointer-events: none; }
+:where(.game-carcassonne) .cc-odds rect { fill: #14262b; stroke: var(--mark); stroke-width: 2; }
+:where(.game-carcassonne) .cc-odds text { fill: #fff; font: 800 19px "Nunito Sans", system-ui, sans-serif; text-anchor: middle; }
+:where(.game-carcassonne) .cc-zoom { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 6px; }
+:where(.game-carcassonne) .cc-zoom button { min-width: 40px; height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--rail); color: var(--on); }
+:where(.game-carcassonne) .cc-zoom button:disabled { opacity: .5; cursor: default; }
+
+/* the panel */
+:where(.game-carcassonne) .cc-side { grid-area: side; display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: auto; background: var(--rail); }
+:where(.game-carcassonne) .cc-prompt { flex: none; display: flex; gap: 12px; align-items: center; min-height: 112px; padding: 10px; border-radius: 10px; background: #24464c; }
+:where(.game-carcassonne) .cc-yours { background: var(--paper); color: var(--ink); box-shadow: 0 0 0 3px var(--mark); }
+:where(.game-carcassonne) .cc-tile { flex: none; width: 92px; height: 92px; border-radius: 5px; }
+:where(.game-carcassonne) .cc-tile.cc-big { width: 132px; height: 132px; }
+:where(.game-carcassonne) .cc-go { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+:where(.game-carcassonne) .cc-go button { min-height: 38px; padding: 4px 11px; border: 2px solid #8d9a94; border-radius: 8px; background: none; }
+:where(.game-carcassonne) .cc-go .cc-main { border-color: var(--mark); background: var(--mark); color: #2b2300; }
+:where(.game-carcassonne) .cc-seat { flex: none; padding: 8px 12px 9px; border-left: 7px solid var(--p); border-radius: 6px; background: #21414a; }
+:where(.game-carcassonne) .cc-on { background: #315c62; }
+:where(.game-carcassonne) .cc-seat h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font: 700 17px/1.2 Bitter, Georgia, serif; }
+:where(.game-carcassonne) .cc-seat h3 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.game-carcassonne) .cc-seat h3 b { font-size: 26px; }
+:where(.game-carcassonne) .cc-hand { display: flex; gap: 2px; margin: 2px 0 4px; }
+:where(.game-carcassonne) .cc-icon { width: 17px; height: 23px; }
+:where(.game-carcassonne) .cc-icon.cc-out { opacity: .18; }
+:where(.game-carcassonne) .cc-by { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; color: var(--on-soft); }
+:where(.game-carcassonne) .cc-by b { color: var(--on); }
+:where(.game-carcassonne) .cc-recent { min-height: 18px; margin-top: 2px; font-size: 13px; color: var(--on-soft); }
+:where(.game-carcassonne) .cc-left summary { cursor: pointer; font-weight: 600; }
+:where(.game-carcassonne) .cc-left div { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 8px; margin-top: 8px; }
+:where(.game-carcassonne) .cc-left span { display: flex; align-items: center; gap: 5px; }
+:where(.game-carcassonne) .cc-left .cc-tile { width: 36px; height: 36px; }
+
+/* the home page's board: the map and the scores only */
+:where(.game-carcassonne).cc-demo .cc-recent, :where(.game-carcassonne).cc-demo .cc-left { display: none; }
+
+@media (max-width: 760px) {
+  :where(.game-carcassonne).cc { grid-template: "land" minmax(0, 1fr) "side" auto / minmax(0, 1fr); }
+  :where(.game-carcassonne) .cc-side { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; max-height: 46vh; padding: 8px; }
+  :where(.game-carcassonne) .cc-prompt, :where(.game-carcassonne) .cc-left { grid-column: 1 / -1; }
+  :where(.game-carcassonne) .cc-prompt { min-height: 78px; padding: 8px; }
+  :where(.game-carcassonne) .cc-prompt .cc-tile { width: 62px; height: 62px; }
+  :where(.game-carcassonne) .cc-prompt .cc-big { width: 128px; height: 128px; }
+  :where(.game-carcassonne) .cc-seat { padding: 5px 7px; border-left-width: 4px; }
+  :where(.game-carcassonne) .cc-seat h3 { font-size: 14px; }
+  :where(.game-carcassonne) .cc-seat h3 b { font-size: 20px; }
+  :where(.game-carcassonne) .cc-hand { gap: 0; }
+  :where(.game-carcassonne) .cc-icon { width: 13px; height: 18px; }
+  :where(.game-carcassonne) .cc-by, :where(.game-carcassonne) .cc-recent { display: none; }
+}

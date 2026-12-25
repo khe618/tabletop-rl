@@ -1,4 +1,4 @@
-"""Write the bundled sample replay: the bot in all three seats, played
+"""Write the bundled sample replay: the bot in every seat, played
 through play mode (``PlayManager``) so it carries the agent's annotations.
 
     python scripts/make_play_sample.py [--game seven_wonders] [--seed 2044] [--runs models] [--agent v2/latest.npz]

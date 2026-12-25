@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to play Azul · tabletop-rl</title>
+  <meta name="description" content="The rules of Azul: take tiles, fill pattern lines, move them to your wall and score.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&display=swap">
+  <style>
+    body { margin: 0; background: #faf6ee; color: #26231f; font: 400 18px/1.55 "Nunito Sans", "Segoe UI", system-ui, sans-serif; }
+    header { background: #0a6a70; color: #fff; padding: 20px max(24px, calc(50% - 360px)) 36px; }
+    main { max-width: 720px; margin: 0 auto; padding: 4px 24px 64px; }
+    header a { color: inherit; }
+    h1 { font-size: clamp(34px, 5vw, 50px); font-weight: 800; line-height: 1.1; margin: 28px 0 0; }
+    h2 { font-size: 26px; line-height: 1.25; margin: 36px 0 8px; }
+    p { margin: 0 0 12px; }
+    header p { margin: 12px 0 0; }
+    li { margin-bottom: 8px; }
+    :focus-visible { outline: 3px solid #26231f; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/games/azul">Back to Azul</a>
+    <h1>How to play Azul</h1>
+    <p>Take tiles, fill your lines, and move one tile from each full line to your wall. Tiles score more next to other tiles. These are the rules of the base game, with the colored wall.</p>
+  </header>
+  <main>
+    <h2>Setup</h2>
+    <p>The bag holds 100 tiles, 20 in each of five colors. With two players there are five factories. Each gets four tiles drawn at random. The 1 marker lies in the center.</p>
+
+    <h2>Your turn</h2>
+    <p>Take tiles of one color from one place:</p>
+    <ul>
+      <li><b>From a factory:</b> all its tiles of that color. The rest of the factory moves to the center.</li>
+      <li><b>From the center:</b> all its tiles of that color. The first player to do this in a round also takes the 1 marker. It goes on their floor line, and they start the next round.</li>
+    </ul>
+    <p>Put all of them in one of your five lines, which hold 1 to 5 tiles:</p>
+    <ul>
+      <li>A line holds one color at a time.</li>
+      <li>A line can't take a color that the same row of your wall already has.</li>
+      <li>Tiles that don't fit fall to your floor line. You may also put all of them there on purpose.</li>
+      <li>The floor line has seven places. Any tile beyond that is set aside and costs nothing.</li>
+    </ul>
+
+    <h2>The end of a round</h2>
+    <p>The round ends when all tiles are taken. Then each of your full lines, from the top down, moves one tile to the place of its color in the same row of the wall. The rest of that line is set aside. Lines that aren't full keep their tiles.</p>
+    <p>A tile scores as soon as it's on the wall:</p>
+    <ul>
+      <li>With no tile next to it, 1 point.</li>
+      <li>Otherwise, 1 point for each tile in the unbroken row it's now part of, plus 1 for each tile in the unbroken column, counting itself in both. A row or column of only itself doesn't count.</li>
+    </ul>
+    <p>Then you lose points for your floor line: 1, 1, 2, 2, 2, 3 and 3 for its places from the left. Your score never goes below 0.</p>
+    <p>The factories are filled again from the bag. When the bag is empty, the tiles set aside go back into it.</p>
+
+    <h2>The end of the game</h2>
+    <p>The game ends after the round in which someone fills a row of their wall. Everyone then adds:</p>
+    <ul>
+      <li>2 points for each full row,</li>
+      <li>7 points for each full column,</li>
+      <li>10 points for each color with all five tiles on the wall.</li>
+    </ul>
+    <p>The most points win. On a tie, the player with more full rows wins; if that is equal too, they share the win.</p>
+
+    <h2>On this site</h2>
+    <p>Click tiles on a factory or in the center, then the line they should go to, or the floor line. A red number beside a line says how many pieces would fall to the floor.</p>
+    <p>Each color has its own pattern. The pale tiles on a wall show which color goes where, and tiles placed at the end of the last round are outlined until that player moves again.</p>
+    <p>If your floor line is full when you take the 1 marker, it costs you nothing more. A game also ends after 30 rounds; real ones usually take five or six.</p>
+    <p>Azul is a game by Michael Kiesling, published by Next Move Games. This is an unofficial fan version with its own artwork.</p>
+  </main>
+</body>
+</html>
