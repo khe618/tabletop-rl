@@ -1,5 +1,8 @@
 """7 Wonders at a table of four or more: networks moved to it, and whole games on the site."""
 
+import importlib
+import sys
+import types
 from pathlib import Path
 
 import numpy as np
@@ -55,3 +58,13 @@ def test_a_game_with_a_person_and_bots(tmp_path, monkeypatch, n):
         pm.act(s, 0, int(np.flatnonzero(s.env.legal_mask(0))[0]))
     final = pm.status(s)["final"]
     assert s.log_path and sorted(final["placing"]) == list(range(n)) and len(final["players"]) == n
+
+
+def test_an_older_engine_build_counts_as_missing(monkeypatch):
+    """So that training falls back to the Python engine (``vec_factory`` catches ImportError)."""
+    name = "tabletop_rl.games.seven_wonders.vec_env"
+    old = types.SimpleNamespace(OBS_DIM=OBS_DIM, obs_layout=lambda: [("all", 0, OBS_DIM)])
+    monkeypatch.setitem(sys.modules, "wonders_core", old)
+    monkeypatch.delitem(sys.modules, name, raising=False)
+    with pytest.raises(ImportError, match="rebuild"):
+        importlib.import_module(name)

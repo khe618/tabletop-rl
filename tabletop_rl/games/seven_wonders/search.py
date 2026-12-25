@@ -9,16 +9,12 @@ import numpy as np
 from tabletop_rl.rl import search
 from tabletop_rl.rl.npolicy import forward, log_softmax, sample  # noqa: F401
 
-from .env import N_PLAYERS, OBS_DIM, OBS_LAYOUT, PLAYER_COUNTS, SevenWondersEnv, obs_dim  # noqa: F401
+from .convert import players_of
+from .env import N_PLAYERS, OBS_DIM, OBS_LAYOUT, SevenWondersEnv, obs_dim  # noqa: F401
 from .vec_env import SevenWondersVecEnv, _wc
 
 N_ACT = _wc.ACTION_SIZE
 _PICK = OBS_LAYOUT["decision"].start
-
-
-def players_of(params: dict) -> int:
-    """How many players a network is for, from the length of the observations it reads."""
-    return next(n for n in PLAYER_COUNTS if obs_dim(n) == params["trunk"][0][0].shape[0])
 
 
 class Searcher(search.Searcher):

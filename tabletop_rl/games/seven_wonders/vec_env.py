@@ -29,7 +29,11 @@ from tabletop_rl.rl.env import EnvSpec
 
 from .env import N_NAMES, N_PLAYERS, OBS_DIM, OBS_LAYOUT, SevenWondersEnv, log_annotations, obs_dim
 
-if _wc.OBS_DIM != OBS_DIM or _wc.obs_layout(7)[-1][2] != obs_dim(7):   # stale build: the Rust encoder must match
+try:
+    _same = _wc.OBS_DIM == OBS_DIM and _wc.obs_layout(7)[-1][2] == obs_dim(7)
+except TypeError:       # a build from when three was the only number of players
+    _same = False
+if not _same:           # stale build: the Rust encoder must match
     raise ImportError("wonders_core's observations differ from env.py's; rebuild wonders_core")
 
 
