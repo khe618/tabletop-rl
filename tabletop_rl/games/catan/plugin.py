@@ -103,7 +103,7 @@ class CatanPlugin:
     rules_page = "games/catan_rules.html"
     about: dict[str, Any] = {
         "tagline": "Settle an island of hexes, trade what you have for what you need, and be the first to ten points.",
-        "players": "3–4 players",
+        "players": "4 players",
         "length": "about 18 rounds",
         "tile": "/static/games/catan_tile.jpg",
         "sample": "@samples/catan/catan-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py
