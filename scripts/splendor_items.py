@@ -11,7 +11,6 @@ into the ordinary design instead, for comparison.
 from __future__ import annotations
 
 import argparse
-import multiprocessing as mp
 import time
 from pathlib import Path
 
@@ -21,6 +20,7 @@ from tabletop_rl.games.splendor import engine as g
 from tabletop_rl.games.splendor.env import ITEMS, OBS_DIM
 from tabletop_rl.rl.agents import ckpt_meta, save_npz, state_dict_to_params
 from tabletop_rl.rl.npolicy import forward, log_softmax
+from tabletop_rl.rl.search import one_thread_pool
 
 BOARD, _, WIDTH, ACTS = ITEMS[0]
 ROW = g.N_BOARD // g.N_LEVELS
@@ -86,7 +86,7 @@ def main() -> int:
     else:
         params, n = state_dict_to_params(src["model"]), 150
         jobs = [(params, n, 7_000_000 + i * n, a.layouts) for i in range(max(1, a.rows // (88 * n)))]
-        with mp.get_context("spawn").Pool(a.workers) as pool:
+        with one_thread_pool(a.workers) as pool:
             data = [np.concatenate(x) for x in zip(*pool.map(play, jobs, chunksize=1))]
         if a.data:
             np.savez(a.data, **dict(zip("omlv", data)))

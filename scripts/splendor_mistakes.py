@@ -12,7 +12,6 @@ place up for certain (2 = last to first).
 from __future__ import annotations
 
 import argparse
-import multiprocessing as mp
 from collections import defaultdict
 
 import numpy as np
@@ -21,6 +20,7 @@ from tabletop_rl.games.splendor import engine as g
 from tabletop_rl.games.splendor.search import Searcher
 from tabletop_rl.rl.agents import load_params
 from tabletop_rl.rl.npolicy import forward, log_softmax
+from tabletop_rl.rl.search import one_thread_pool
 
 KINDS = ((g.PAIR, "take different"), (g.RESERVE, "take two alike"), (g.RESERVE_DECK, "reserve from board"),
          (g.BUY, "reserve blind"), (g.GIVE, "buy"), (g.N_ACTIONS, "other"))
@@ -73,7 +73,7 @@ def main() -> int:
     a = ap.parse_args()
     params, n = load_params(a.agent)[0], 25
     jobs = [(params, n, a.seed * 1_000_000 + i * n, a.sims, a.frac) for i in range(a.games // n)]
-    with mp.get_context("spawn").Pool(a.workers) as pool:
+    with one_thread_pool(a.workers) as pool:
         res = pool.map(work, jobs, chunksize=1)
     rows = [r for x in res for r in x[0]]
     seats = 3 * n * len(jobs)

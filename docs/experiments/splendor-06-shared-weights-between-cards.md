@@ -33,5 +33,9 @@ The new network wins 80.6% against two planner bots, the PR 22 bot 77.7%.
 
 ## Interpretation
 The new design did it in 68 rounds against 187: it takes about twice as long per position. The copy beats its teacher
-because it can't copy the part that depends on layout. One run per design. Both used learning rate 2e-4, while the old
-network had last been trained at 3e-5, so its 34.4% may be a little low.
+because it can't copy the part that depends on layout. One run per design. Both used learning rate 2e-4. The old
+network had last been trained at 3e-5, so it was run again at that rate: 34.5% +/- 0.5, the same.
+
+The five colors are nearly interchangeable too: turning them one place (white, blue, green, red, black) maps all ten
+nobles and 64 to 66 of the 90 cards onto themselves. Averaging over the five turns helps the PR 22 bot (36.0% +/- 1.2 against
+two copies of itself) but not the bot of experiment 8 (32.2% +/- 1.2), so nothing was built on it.
