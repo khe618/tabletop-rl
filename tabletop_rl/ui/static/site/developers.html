@@ -169,7 +169,7 @@ python -m tabletop_rl.rl.curves runs/mine          <span class="c"># writes runs
       <div class="grid"><h2>Limits</h2><div></div></div>
       <div class="step grid">
         <div>
-          <p>The site runs on one small free server. Games in progress and rooms live in memory, so a restart ends them; finished games are saved. The server keeps the 64 most recent games against the bot (starting a new one drops the oldest), and each address can hold three open rooms. Request bodies are capped. After about 15 idle minutes the server sleeps, and the next request takes several seconds to wake it.</p>
+          <p>The site runs on one small free server. Games in progress and rooms are saved after each move and go on after a restart, unless an update changed that game; then you get a 410. If the database can't be reached you get a 503: try again. An unfinished game against the bot is kept for a week after its last move, or less if very many are going on, and each address can hold three open rooms. Request bodies are capped. After about 15 idle minutes the server sleeps, and the next request takes several seconds to wake it.</p>
           <p>Please keep automated play to a game at a time. For heavy use, such as training against the bot, run the server locally: <code>python -m tabletop_rl.ui --port 8077</code>.</p>
         </div>
         <div></div>

@@ -39,6 +39,12 @@ a finished game ``OVER_SECONDS`` after it ended, a running game after
 ``IDLE_SECONDS`` without a change or activity by a seat / the host (requests
 without a valid token and spectator sockets never keep a room alive). The
 clock (``RoomManager.clock``) is injectable.
+
+Restarts. With a database every change to a lobby or a running game is kept
+there (``SavedGames.keep``; never the creator's address), and ``get`` brings a
+room back that this server doesn't know. During a deploy the new server gets
+the requests while old sockets still hang on the old one: ``leave_taken`` finds the
+rooms the new one has, and closes their sockets so that the browsers connect again.
 """
 
 from __future__ import annotations
@@ -47,6 +53,8 @@ import asyncio
 import hashlib
 import hmac
 import itertools
+import logging
+import re
 import secrets
 import threading
 import time
@@ -57,7 +65,10 @@ from typing import Any, Callable
 
 from tabletop_rl.rl.env import make_env, player_counts
 
-from .play import PlayError, PlayManager, Session, random_seed
+from .play import CANT_REACH, GONE_NAME, PlayError, PlayManager, Session, random_seed
+from .saved import Unavailable
+
+log = logging.getLogger(__name__)
 
 MAX_ROOMS = 50
 MAX_ROOMS_PER_IP = 3        # live rooms created from one address
@@ -73,14 +84,19 @@ PRESENCE_EVERY = 3          # seconds between checks for presence that lapsed on
 CLEANUP_EVERY = 60          # seconds between the app's room sweeps
 MAX_SOCKETS_PER_ROOM = 24
 MAX_SOCKETS_PER_IP = 12
+KEEP_SECONDS = 24 * 3600    # a running game's copy in the database, after its last change
+RID = re.compile(r"[A-Za-z0-9_-]{10}")
+WATCH_SECONDS = 10 * 60     # rooms changed this recently are looked up in ``leave_taken``
 QUEUE_MAX = 16              # messages waiting per socket
 
 CLOSE_GONE = 4410           # socket close code: the room was dropped
 CLOSE_SEAT_LOST = 4403      # socket close code: the token's seat was freed / replaced
 CLOSE_LIMIT = 4429          # socket close code: too many sockets (room or address)
+CLOSE_CHANGED = 4411        # socket close code: an update broke the game (play.CHANGED)
+CLOSE_RETRY = 4503          # socket close code: connect again
 CLOSE_AUTH = 4401           # socket close code: no auth message in time
 
-_CLOSE_FOR = {403: CLOSE_SEAT_LOST, 404: CLOSE_GONE, 410: CLOSE_GONE, 429: CLOSE_LIMIT}
+_CLOSE_FOR = {403: CLOSE_SEAT_LOST, 404: CLOSE_GONE, 410: CLOSE_GONE, 429: CLOSE_LIMIT, 503: CLOSE_RETRY}
 
 
 def close_code(e: PlayError) -> int:
@@ -180,6 +196,7 @@ class Room:
     seed: int | None = None         # drawn by ``start``; server-side only until the game is over
     over_at: float | None = None
     state: str = "lobby"            # "lobby" | "playing" | "over"
+    moved: bool = False             # another server has it now
     session: Session | None = None
     version: int = 1
     conns: dict[int, Conn] = field(default_factory=dict)
@@ -193,6 +210,7 @@ class RoomManager:
         self.clock = clock
         self.rooms: dict[str, Room] = {}
         self._lock = threading.Lock()
+        self._restoring = threading.Lock()
         self._creates: dict[str, deque] = {}
         self._ip_sockets: dict[str, int] = {}
         self._conn_ids = itertools.count(1)
@@ -281,14 +299,107 @@ class RoomManager:
                         options=options, host_hash=_digest(host_token),
                         seats=seats, created=now, touched=now, changed=now, ip=ip)
             self.rooms[rid] = room
+        with room.lock:
+            self._keep(room)
         return room, host_token, seat_token
 
     def get(self, rid: str) -> Room:
         self.cleanup()
         room = self.rooms.get(rid)
+        if room is None and self.play.saved is not None and RID.fullmatch(rid):
+            with self._restoring:
+                room = self.rooms.get(rid) or self._restore(rid)
         if room is None:
             raise PlayError(f"no room {rid!r}", 404)
         return room
+
+    # ------------------------------------------------------------- outliving a restart
+    def _keep(self, room: Room) -> None:
+        """Bring the database's copy of a room up to date (``room.lock`` held)."""
+        saved = self.play.saved
+        if saved is None or room.moved:
+            return
+        try:
+            if room.state == "over":
+                saved.forget(f"room:{room.id}")
+                return
+            gone = self.play._gone
+            seats = [{"kind": s.kind, "name": GONE_NAME if s.user in gone else s.name, "bot": s.bot,
+                      "token": s.token_hash.hex() if s.token_hash else None, "replaced_by_bot": s.replaced_by_bot,
+                      "user": None if s.user in gone else s.user} for s in room.seats]
+            state = {"room": {"id": room.id, "game": room.game, "options": room.options, "host": room.host_hash.hex(),
+                              "seats": seats, "created": room.created, "seed": room.seed, "version": room.version},
+                     "session": self.play.dump(room.session) if room.session is not None else None}
+            named = seats + (state["session"]["seats"] if state["session"] else [])
+            saved.keep(f"room:{room.id}", room.game, state, [s["user"] for s in named if s["user"] is not None],
+                       LOBBY_SECONDS if room.state == "lobby" else KEEP_SECONDS)
+        except Exception:  # noqa: BLE001 - never cost anyone the game
+            log.exception("could not keep a room of %s", room.game)
+
+    def _restore(self, rid: str) -> Room | None:
+        """The room as the database has it, if it does."""
+        try:
+            kept = self.play.saved.take(f"room:{rid}")
+        except Unavailable:
+            raise PlayError(CANT_REACH, 503) from None
+        if kept is None:
+            return None
+        d, now = kept["room"], self.clock()
+        session = self.play.restore(kept["session"], spectators=True) if kept["session"] else None
+        seats = [RoomSeat(s["kind"], s["name"], s["bot"], bytes.fromhex(s["token"]) if s["token"] else None,
+                          s["replaced_by_bot"], away_since=now if s["kind"] == "human" else None, user=s["user"])
+                 for s in d["seats"]]
+        if session is not None:
+            for rs, ps in zip(seats, session.seats):
+                if rs.kind == "bot":
+                    rs.bot = ps.bot         # another one, if an update replaced it
+        room = Room(id=rid, game=d["game"], title=self.play._plugin(d["game"]).title, n_players=len(seats),
+                    options=d["options"], host_hash=bytes.fromhex(d["host"]), seats=seats, created=d["created"],
+                    touched=now, changed=now, seed=d["seed"], state="playing" if session else "lobby",
+                    session=session, version=d["version"] + 1)
+        with self._lock:
+            if len(self.rooms) >= MAX_ROOMS:
+                raise PlayError("the server is full (too many open rooms); try again later", 503)
+            self.rooms[rid] = room
+        return room
+
+    def let_go(self, key: str) -> None:
+        """Another server has the room kept under ``key`` now: send its sockets there."""
+        kind, _, rid = key.partition(":")
+        if kind != "room":
+            return
+        with self._lock:
+            room = self.rooms.pop(rid, None)
+        if room is None:
+            return
+        room.moved = True
+        with room.lock:
+            for cid in list(room.conns):
+                self._push(self._remove_conn(room, cid), ("close", CLOSE_RETRY))
+
+    def leave_taken(self) -> None:
+        """Let go of rooms with sockets here that another server has by now."""
+        saved, now = self.play.saved, self.clock()
+        if saved is None:
+            return
+        with self._lock:
+            keys = [f"room:{r.id}" for r in self.rooms.values()
+                    if r.conns and r.state != "over" and now - r.changed < WATCH_SECONDS]
+        if keys:
+            try:
+                for key in saved.taken(keys):
+                    self.let_go(key)
+            except Unavailable:
+                pass
+
+    def gone(self, user: int) -> None:
+        """Account ``user`` is being deleted: no copy still to be written has its name."""
+        with self._lock:
+            rooms = list(self.rooms.values())
+        for room in rooms:
+            with room.lock:
+                if any(s.user == user for s in [*room.seats, *(room.session.seats if room.session else ())]):
+                    self._keep(room)
 
     def _expired(self, r: Room, now: float) -> bool:
         if r.state == "over":
@@ -305,6 +416,8 @@ class RoomManager:
             for r in idle:
                 del self.rooms[r.id]
         for r in idle:
+            if self.play.saved is not None and r.state != "over":
+                self.play.saved.forget(f"room:{r.id}")
             with r.lock:
                 for cid in list(r.conns):
                     conn = self._remove_conn(r, cid)
@@ -459,14 +572,14 @@ class RoomManager:
             room.seats[seat] = RoomSeat("bot", name, bot=bot, replaced_by_bot=True)
             self._after_step(room)
 
-    def act(self, room: Room, token: str | None, index: int) -> int:
+    def act(self, room: Room, token: str | None, index: int, step: int | None = None) -> int:
         """The move ``index`` by the seat whose token is ``token``; returns that seat."""
         with room.lock:
             seat = self.require_seat(room, token)
             if room.state != "playing":
                 raise PlayError("there is no game in progress", 409)
             self._seen(room, seat)
-            self.play.act(room.session, seat, index)
+            self.play.act(room.session, seat, index, step)
             self._after_step(room)
             return seat
 
@@ -604,6 +717,7 @@ class RoomManager:
     def _changed(self, room: Room) -> None:
         room.version += 1
         room.touched = room.changed = self.clock()
+        self._keep(room)
         self._broadcast(room)
 
     def _remove_conn(self, room: Room, cid: int) -> Conn | None:
@@ -632,6 +746,8 @@ class RoomManager:
         gets the new presence; the newcomer gets the current state.
         Returns ``(connection id, seat)``."""
         with room.lock:
+            if room.moved:
+                raise PlayError("connect again", 503)
             if self.rooms.get(room.id) is not room:
                 raise PlayError("this room is gone", 410)
             seat = None
