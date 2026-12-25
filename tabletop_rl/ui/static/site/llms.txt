@@ -16,7 +16,7 @@ The site is a small HTTP API with a browser front end. An agent plays exactly th
 - Read: `GET {base}/api/play/{id}/view?seat=0`. Act when `status.waiting` contains your seat; stop when `status.done` is true. Your legal moves are `view.players[0].legal` (or `view.players[0].pay_options` when the game asks how to pay neighbours); each has an `index`.
 - Move: `POST {base}/api/play/{id}/act` with `{"seat": 0, "action_index": <index>}`.
 - Bots available for a game: `GET {base}/api/play/bots?game=seven_wonders`.
-- Limits: games and online rooms live in server memory, there are per-address caps, and the free server sleeps after about 15 idle minutes (the first request then takes several seconds).
+- Limits: unfinished games are kept for up to a week after their last move and rooms for less, there are per-address caps, and the free server sleeps after about 15 idle minutes (the first request then takes several seconds).
 
 ## Blog
 
