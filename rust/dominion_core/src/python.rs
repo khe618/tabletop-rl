@@ -49,7 +49,7 @@ impl Slot {
     fn new(seed: u64, quiet: bool, varied: f64) -> Self {
         let some = varied > 0.0 && (Rng(!seed).below(1000) as f64) < 1000.0 * varied;
         let mut g = if some { State::deal_varied(seed) } else { State::deal(seed) };
-        g.quiet = quiet;
+        (g.quiet, g.endless) = (quiet, !quiet);
         Slot { g, seed, history: Vec::new() }
     }
 }

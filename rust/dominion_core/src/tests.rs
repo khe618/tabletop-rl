@@ -283,6 +283,20 @@ fn random_games_keep_every_card() {
 }
 
 #[test]
+fn only_training_stops_a_long_game() {
+    for endless in [false, true] {
+        let mut s = State::deal(5);
+        s.endless = endless;
+        for _ in 0..4 * TURNS {
+            if !s.over {
+                s.step(DONE);        // nobody buys anything
+            }
+        }
+        assert_eq!((s.over, s.seats[0].turns), if endless { (false, 2 * TURNS) } else { (true, TURNS) });
+    }
+}
+
+#[test]
 fn varied_deals() {
     let mut same = 0;
     for seed in 0..300 {

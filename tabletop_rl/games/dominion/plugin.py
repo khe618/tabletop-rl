@@ -114,6 +114,7 @@ class DominionPlugin:
         "players": "2 players",
         "length": "about 20 turns each",
         "image": "/static/games/dominion.jpg",
+        "tile": "/static/games/dominion_tile.jpg",
         "sample": "@samples/dominion/dominion-v1-agent-selfplay_seed14.json",      # scripts/make_play_sample.py
         "learned": ("It began knowing only the rules and learned by playing against itself, with ten different kingdom "
                     "cards in every game. Before each move it plays out a turn or two in 64 ways, without seeing your "

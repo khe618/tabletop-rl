@@ -13,7 +13,8 @@
 //!
 //! Three things are done for the player, as they are never worth deciding: all treasures are
 //! played, the action phase ends when nothing can be played, and a choice with one answer is made.
-//! A game that goes on for `TURNS` turns each is stopped and counted, so that every game ends.
+//! In training, a game that goes on for `TURNS` turns each is stopped and counted, so that every
+//! game ends. A game on the site (`endless`) has no such limit, as the real one has none.
 //!
 //! What anyone gains, plays, trashes or shows is open. Hands and decks aren't, and neither are
 //! the cards someone still held at clean-up (`Seat::unseen`). As nobody knows the order of a
@@ -28,7 +29,7 @@ use crate::rng::Rng;
 
 pub const N: usize = 2;
 pub const HAND: usize = 5;
-pub const TURNS: u8 = 80;
+pub const TURNS: u16 = 80;
 
 pub const PLAY: usize = 0;
 pub const BUY: usize = KINDS;
@@ -149,7 +150,7 @@ pub struct Seat {
     pub played: Pile,
     /// Set aside while drawing with a Library.
     pub aside: Pile,
-    pub turns: u8,
+    pub turns: u16,
 }
 
 impl Seat {
@@ -193,6 +194,8 @@ pub struct State {
     /// What the last action did, unless `quiet`.
     pub events: Vec<Event>,
     pub quiet: bool,
+    /// Not stopped after `TURNS` turns.
+    pub endless: bool,
     rng: Rng,
 }
 
@@ -257,7 +260,7 @@ impl State {
         State {
             seats: [seat.clone(), seat], supply, kinds, trash: [0; KINDS], turn: 0, asked: 0, phase: Phase::Action, actions: 1, buys: 1,
             coins: 0, merchants: 0, left: 0, limit: 0, look: [0; KINDS], shielded: false, todo: Vec::new(), over: false,
-            events: Vec::new(), quiet: true, rng,
+            events: Vec::new(), quiet: true, endless: false, rng,
         }.begin()
     }
 
@@ -723,7 +726,7 @@ impl State {
         self.say(What::Cleanup, p, None, 1, false);
         self.draw(p, HAND);
         (self.actions, self.buys, self.coins, self.merchants) = (1, 1, 0, 0);
-        if self.supply[PROVINCE] == 0 || self.empty_piles() >= 3 || self.seats.iter().all(|q| q.turns >= TURNS) {
+        if self.supply[PROVINCE] == 0 || self.empty_piles() >= 3 || (!self.endless && self.seats.iter().all(|q| q.turns >= TURNS)) {
             self.over = true;
             return;
         }
