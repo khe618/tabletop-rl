@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS user_games (
     played    boolean NOT NULL,                    -- false: added from a browser's list (no longer possible)
     PRIMARY KEY (user_id, path)
 );
+ALTER TABLE user_games ADD COLUMN IF NOT EXISTS facts jsonb;    -- for the profile page (profile.py); NULL: not worked out yet
 -- every seat that shows an account's name, so that deleting it finds them all:
 -- also a second seat, and one a bot took over
 CREATE TABLE IF NOT EXISTS named_seats (

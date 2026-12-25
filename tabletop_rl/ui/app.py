@@ -57,7 +57,8 @@ Online rooms (see ``rooms.py``; seat token in ``X-Seat-Token``, host token in
 Accounts (see ``accounts.py``; only when the server has them)
 ``GET  /auth/google?next=/me``      to Google; ``/auth/google/callback`` back from it
 ``GET  /api/me``                    ``{available, user: {name} | null}``
-``GET  /api/me/games``              the account's games and numbers
+``GET  /api/me/games``              the account's games, a page at a time, and totals
+``GET  /api/me/profile``            how it is doing, game by game (``profile.py``)
 ``POST /api/me/name|add|signout|delete``  same-origin only
 
 Request bodies are capped at ``MAX_BODY`` bytes (413).
@@ -105,6 +106,7 @@ from .accounts import (SESSION_COOKIE, SESSION_SECONDS, SIGNIN_COOKIE, SIGNIN_SE
 from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
 from .analysis import Analyses
+from .profile import facts_of, summary
 from .review import add_worth, review_of
 from .rooms import CLEANUP_EVERY, CLOSE_AUTH, PRESENCE_EVERY, Outbox, RoomManager, clean_name, close_code
 from .saved import PATH as SAVED_PATH
@@ -214,6 +216,7 @@ class RevalidatedStatic(StaticFiles):
 SAMPLES_PREFIX = "@samples/"   # URL prefix of the samples directory's logs
 UNKNOWN_FOR = 600.0            # seconds to remember that the database lacks a path
 MAX_UNKNOWN = 5000
+FACTS_SECONDS, FACTS_BATCH = 4.0, 10       # per visit to a profile; games fetched at a time
 ACCOUNTS_DOWN = "accounts can't be reached right now; try again in a minute"
 LATEST = 12                    # newest finished games marked ``latest``
 
@@ -464,6 +467,26 @@ class LogStore:
             self._detail.popitem(last=False)
         return data
 
+    def facts(self, rels: dict[str, int], analyses: Analyses, seconds: float) -> dict[str, dict]:
+        """``profile.facts_of`` the games ``{path: seat}``, by path: as many as
+        fit in ``seconds``, at least one. A game that can't be read is left out."""
+        out, end, todo = {}, time.monotonic() + seconds, list(rels)
+        for i, rel in enumerate(todo):
+            if i and time.monotonic() >= end:
+                break
+            if i % FACTS_BATCH == 0:
+                self._restore(todo[i:i + FACTS_BATCH])
+            path = self._inside(self.root, rel)
+            if path is None:
+                continue
+            try:
+                plugin, raw = self._read(path)
+                if plugin is not None:
+                    out[rel] = facts_of(plugin, raw, plugin.load_log(path), rels[rel], analyses.peek(rel, raw))
+            except Exception:  # noqa: BLE001 - the rest of the profile still works
+                log.exception("no profile numbers for %s", rel)
+        return out
+
     def analysed(self, rel: str, analyses: Analyses) -> dict:
         """What the moves of a game were worth, as far as that is known by now:
         the parts of ``detail`` it changes, and how far along it is."""
@@ -650,6 +673,23 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         data["last"] = data["games"][-1]["path"] if data["games"] else None
         data["games"] = [{**entries[g["path"]], "seat": g["seat"]} for g in data["games"] if g["path"] in entries]
         return _private(data)
+
+    @app.get("/api/me/profile", include_in_schema=False)
+    def my_profile(request: Request) -> JSONResponse:
+        """The account's numbers (``profile.py``). ``pending``: games not in them
+        yet; asking again works out more of those."""
+        user = _me(request, change=False)
+        data = _db(accounts.counted, user)
+        rows = data["games"]
+        todo = [r for r in rows if r["facts"] is None] + [r for r in rows if r["stale"]]
+        if todo:
+            new = _db(store.facts, {r["path"]: r["seat"] for r in todo}, analyses, FACTS_SECONDS)
+            _db(accounts.keep_facts, user, new)
+            for r in todo:
+                r["facts"] = new.get(r["path"], r["facts"])
+        known = [r for r in rows if r["facts"] is not None]
+        titles = {p.name: p.title for p in registry.plugins}
+        return _private({"since": data["since"], "pending": len(rows) - len(known), "games": summary(known, titles)})
 
     @app.post("/api/me/name", include_in_schema=False)
     def my_name(request: Request, body: dict = Body(...)) -> JSONResponse:

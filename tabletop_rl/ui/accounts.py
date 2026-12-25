@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from .play import GONE_NAME, PlayError
+from .profile import VERSION as FACTS
 from .rooms import clean_name
 from .saved import SavedGames
 
@@ -259,6 +260,36 @@ class Accounts:
             return {"games": [{"path": p, "seat": s} for p, s in rows[:PAGE]], "more": len(rows) > PAGE,
                     "numbers": {"played": played, "won": won, "agreed": int(agreed), "decisions": int(decisions)}}
         return self.db.run(read)
+
+    def counted(self, user: User) -> dict:
+        """Every game in the account's numbers, oldest first, for its profile:
+        ``facts`` as last worked out (or None), ``stale`` if they lack a move
+        analysis that is there by now."""
+
+        def read(con) -> dict:
+            since = con.execute("SELECT to_char(created_at, 'YYYY-MM-DD') FROM users WHERE id = %s", (user.id,)).fetchone()
+            rows = con.execute(
+                "SELECT u.path, u.seat, u.place, u.agreed, u.decisions, u.facts, a.path IS NOT NULL "
+                "FROM user_games u LEFT JOIN game_analysis a ON a.path = u.path "
+                "WHERE u.user_id = %s AND u.played AND u.place IS NOT NULL ORDER BY u.path", (user.id,)).fetchall()
+            keys = ("path", "seat", "place", "agreed", "decisions", "facts")
+            out = []
+            for *row, analysed in rows:
+                r = dict(zip(keys, row))
+                if r["facts"] and r["facts"].get("v") != FACTS:
+                    r["facts"] = None
+                out.append({**r, "stale": bool(r["facts"] and analysed and not r["facts"]["analysed"])})
+            return {"since": since[0] if since else None, "games": out}
+        return self.db.run(read)
+
+    def keep_facts(self, user: User, facts: dict[str, dict]) -> None:
+        """``facts``: by path (nothing happens for an account deleted since)."""
+        def write(con) -> None:
+            for path, f in facts.items():
+                con.execute("UPDATE user_games SET facts = %s::jsonb WHERE user_id = %s AND path = %s",
+                            (json.dumps(f), user.id, path))
+        if facts:
+            self.db.run(write)
 
     # ------------------------------------------------------------- deleting
     def delete(self, user: User, rename: Callable[[dict, list[str]], None]) -> dict[str, str]:

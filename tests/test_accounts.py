@@ -17,6 +17,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 from test_saved import GAME, first_move, pg, until  # noqa: E402, F401
 
 from tabletop_rl.ui.accounts import SESSION_COOKIE, SIGNIN_COOKIE, Accounts, safe_next  # noqa: E402
+from tabletop_rl.ui import app as app_module  # noqa: E402
+from tabletop_rl.ui.analysis import VERSION as ANALYSIS, fingerprint  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 from tabletop_rl.ui.saved import SavedGames  # noqa: E402
 
@@ -212,6 +214,54 @@ def test_games_follow_the_account(app, google, pg):  # noqa: F811
                           "numbers": {"played": 0, "won": 0, "agreed": 0, "decisions": 0}}
 
 
+def profile(c):
+    r = c.get("/api/me/profile")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    return r.json()
+
+
+def test_a_profile_is_the_accounts_own(app, google, pg, tmp_path, monkeypatch):  # noqa: F811
+    assert browser(app).get("/api/me/profile").status_code == 401
+    zed, ann = sign_in(app, google, name="Zed"), sign_in(app, google, "g-2", "Ann")
+    assert profile(zed) == {"since": time.strftime("%Y-%m-%d", time.gmtime()), "pending": 0, "games": []}
+    paths = [play_solo(zed), play_solo(zed)]
+    play_solo(browser(app), "Zed")                                # a guest's
+    assert until(lambda: app.state.db.waiting == 0)
+    assert profile(ann)["games"] == []
+    for p in paths:                                               # only the database has them now
+        (tmp_path / p).unlink()
+    monkeypatch.setattr(app_module, "FACTS_SECONDS", 0)           # one game a visit
+    assert [profile(zed)["pending"], profile(zed)["pending"]] == [1, 0]
+    monkeypatch.setattr(app_module, "facts_of", lambda *a: pytest.fail("worked out again"))
+    (g,) = profile(zed)["games"]
+    assert (g["name"], g["played"], sum(g["places"]), g["even"]) == (GAME, 2, 2, .667)
+    assert g["against"] == [{"who": "scripted", "played": 2, "won": g["won"], "even": .667}]
+    assert g["score"]["path"] in paths and sum(p["mine"] for p in g["parts"]) == pytest.approx(g["score"]["average"], abs=.5)
+    assert zed.post("/api/me/delete", json={"confirm": True}, headers=ORIGIN).status_code == 200
+    assert zed.get("/api/me/profile").status_code == 401
+
+
+def test_a_profile_catches_up(app, google, pg, tmp_path):  # noqa: F811
+    """With an analysis finished later, facts of an older version and a game that can't be read."""
+    zed = sign_in(app, google, name="Zed")
+    a, b = play_solo(zed), play_solo(zed)
+    assert until(lambda: app.state.db.waiting == 0)
+    assert profile(zed)["pending"] == 0
+    with psycopg.connect(pg) as con:
+        assert [f["analysed"] for f, in con.execute("SELECT facts FROM user_games")] == [False, False]
+        con.execute("UPDATE user_games SET facts = '{\"v\": 0}' WHERE path = %s", (b,))
+    raw = json.loads((tmp_path / a).read_text())
+    app.state.db.put_analysis(a, json.dumps({"v": ANALYSIS, "of": fingerprint(raw), "wins": {}, "moves": {}}))
+    assert profile(zed)["games"][0]["played"] == 2
+    with psycopg.connect(pg) as con:
+        assert dict(con.execute("SELECT path, facts->>'analysed' FROM user_games").fetchall()) == {a: "true", b: "false"}
+        assert "Zed" not in str(con.execute("SELECT facts FROM user_games").fetchall())
+        con.execute("UPDATE user_games SET facts = NULL WHERE path = %s", (b,))
+    (tmp_path / b).write_text(json.dumps({"game": GAME}))
+    d = profile(zed)
+    assert d["pending"] == 1 and d["games"][0]["played"] == 1
+
+
 def test_rooms_link_each_seat_to_its_account(app, google, pg):  # noqa: F811
     zed, ann, late = sign_in(app, google, "z", "Zed"), sign_in(app, google, "a", "Ann"), sign_in(app, google, "l", "Lee")
     d = zed.post("/api/rooms", json={"game": GAME, "name": "Zed"}).json()
@@ -363,5 +413,5 @@ def test_with_the_database_down_people_play_as_guests(app, google, monkeypatch):
 def test_no_accounts_unless_configured(tmp_path):
     c = TestClient(create_app(tmp_path, runs_dir=tmp_path / "none", public=True))
     assert c.get("/api/me").json() == {"available": False, "user": None}
-    for path in ("/auth/google", "/auth/google/callback", "/api/me/games"):
+    for path in ("/auth/google", "/auth/google/callback", "/api/me/games", "/api/me/profile"):
         assert c.get(path).status_code == 404
