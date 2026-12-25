@@ -42,6 +42,7 @@ class Swapped:
     def __init__(self, env, game):
         self.game, self.done, self.to_act = game, env.done, game.to_act
         self.observe = game.observe
+        self.last = env.last
 
 
 @pytest.mark.parametrize("seed", range(GAMES))
@@ -74,6 +75,24 @@ def test_events_name_no_hidden_card(seed):
                 # a card may have a longer name that holds a shorter one
                 public = " | ".join(BIRDS[b]["name"] for b in BIRDS if b not in hidden)
                 assert not [b for b in hidden if BIRDS[b]["name"] in text and BIRDS[b]["name"] not in public]
+
+
+def test_what_led_to_a_position_names_no_hidden_card():
+    """The cause of a step: the same for everyone, and a bird only if it is on a mat."""
+    kinds = set()
+    for env, prev, step in play(2):
+        causes = [PLUGIN.play_view(env, seat, prev, step)["cause"] for seat in (0, 1, None)]
+        assert causes[0] == causes[1] == causes[2]
+        c = causes[0]
+        if prev is None or prev["setup"]:
+            assert c is None
+            continue
+        assert c["seat"] in prev["asked"] and not c.get("answer", "").startswith(("bird", "food", "bonus"))
+        kinds.add(c["kind"])
+        if "bird" in c:
+            h, _, col = c["place"].partition(":")
+            assert prev["players"][c["owner"]]["board"][h][int(col)]["bird"] == c["bird"]
+    assert {"turn", "take_die"} <= kinds
 
 
 @pytest.mark.parametrize("seed", range(GAMES))
@@ -258,6 +277,43 @@ def test_two_people_set_up_without_waiting_for_each_question(client):
     st = set_up(client, d, h, 1, keep=4)
     assert len(st["waiting"]) == 1
     assert not client.get(f"/api/play/{d['id']}/view?seat=0", headers=h).json()["view"]["setup"]
+
+
+def test_the_moves_a_seat_missed_come_as_it_would_have_seen_them(tmp_path):
+    from tabletop_rl.ui.play import TRAIL, PlayManager
+    from tabletop_rl.ui.plugins import Registry, discover
+
+    play_ = PlayManager(Registry(discover()), tmp_path / "logs", MODELS)
+    s = play_.new("wingspan", [ME, {"kind": "human", "name": "You"}], seed=3)
+    rng, seen = random.Random(1), {0: {}, 1: {}, None: {}}
+    while not s.env.done:
+        for p in seen:
+            seen[p][s.step] = {**play_.view(s, p)["view"], "ask": None}
+        since = max(0, s.step - rng.randint(0, 12))
+        for p, views in seen.items():
+            assert play_.view(s, p, since)["steps"] == [views[i] for i in range(since, s.step)]
+        for seat in s.env.to_act():
+            if seat not in s.chosen:
+                play_.act(s, seat, rng.choice([o[0] for o in play_.view(s, seat)["view"]["ask"]["options"]]))
+                if s.undos and rng.random() < 0.3:
+                    play_.undo(s, seat)
+                    break
+    assert "steps" not in play_.view(s, 0) and play_.view(s, 0, s.step)["steps"] == []
+    assert len(play_.view(s, 0, 0)["steps"]) == TRAIL
+
+
+def test_a_bots_turn_is_sent_move_by_move(client):
+    d, h = new(client, ME, BOT)
+    url, st, rng, most = f"/api/play/{d['id']}", set_up(client, d, h), random.Random(3), 0
+    while not st["done"]:
+        since = st["step"]
+        act = rng.choice(ask_of(client, d, h)["options"])[0]
+        st = client.post(f"{url}/act", json={"seat": 0, "action_index": act}, headers=h).json()
+        got = client.get(f"{url}/view?seat=0&since={since}", headers=h).json()
+        assert [v["step"] for v in got["steps"]] == list(range(since, st["step"]))
+        assert all(v["players"][1]["hand"] is None and v["ask"] is None for v in got["steps"])
+        most = max(most, len(got["steps"]))
+    assert most > 4
 
 
 def test_answers_in_advance_stop_at_one_that_is_not_legal(client):

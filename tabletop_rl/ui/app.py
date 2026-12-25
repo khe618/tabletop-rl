@@ -33,6 +33,7 @@ Play mode (see ``play.py``)
                                     once the game is over
 ``GET  /api/play/{id}``             status + static render context (public)
 ``GET  /api/play/{id}/view?seat=s`` seat ``s``'s view (hidden information removed);
+                                    ``&since=n`` adds ``steps``, its views from step n on;
                                     header ``X-Play-Token`` required
 ``POST /api/play/{id}/act``         ``{seat, action_index, then?, step?}``; ``X-Play-Token`` required. ``step``
                                     (``status.step``): refuse (409) if the game isn't there
@@ -818,11 +819,11 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return {**_status(s), **_render_info(s.plugin), "context": play.context(s)}
 
     @app.get("/api/play/{sid}/view")
-    def play_view(sid: str, seat: int,
+    def play_view(sid: str, seat: int, since: int | None = None,
                   x_play_token: str | None = Header(None)) -> dict:
         s = _play(play.get, sid)
         _play(play.check_token, s, x_play_token)
-        out = _play(play.view, s, seat)
+        out = _play(play.view, s, seat, since)
         out["status"] = _status(s)
         return out
 
@@ -923,9 +924,9 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return rooms.public(room, host=True)
 
     @app.get("/api/rooms/{rid}/view")
-    def room_view(rid: str, x_seat_token: str | None = Header(None)) -> dict:
+    def room_view(rid: str, since: int | None = None, x_seat_token: str | None = Header(None)) -> dict:
         room = _play(rooms.get, rid)
-        return _play(rooms.view, room, x_seat_token)
+        return _play(rooms.view, room, x_seat_token, since)
 
     @app.post("/api/rooms/{rid}/act")
     def room_act(rid: str, body: dict = Body(...),
