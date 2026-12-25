@@ -295,8 +295,8 @@ function click(e) {
   if (!el) return;
   const d = el.dataset;
   if (el.matches(".ll-placing")) {
-    const again = ui.pick.set && !moveTo(e);
-    if (again && fits(pickCells())) return place();
+    const was = ui.pick.set, moved = moveTo(e);
+    if (was && !moved && fits(pickCells())) return place();
     ui.pick.set = fits(pickCells());
     draw();
   } else if ("wait" in d) act(0);
