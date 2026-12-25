@@ -44,11 +44,20 @@ class DominionEnv:
     eval_opponents = ("steward", "bigmoney")
     obs_layout = OBS_LAYOUT
 
-    def __init__(self, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP, varied: float = 0.0):
+    def __init__(self, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP, varied: float = 0.0,
+                 endless: bool = True):
         self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, N_PLAYERS)
-        self.game = _sc.VecEnv(1, 0, float(margin_coef), float(margin_clip), events=True, varied=float(varied))
+        self.game = _sc.VecEnv(1, 0, float(margin_coef), float(margin_clip), events=True, varied=float(varied),
+                               endless=bool(endless))
         self.margin_coef, self.margin_clip = float(margin_coef), float(margin_clip)
         self.seed: int | None = None
+
+    @classmethod
+    def of_log(cls, log: Mapping) -> "DominionEnv":
+        """The game of a log, before its first move."""
+        env = cls(varied=float(bool(log.get("varied"))), endless="turn_limit" not in log)
+        env.reset(log["seed"])
+        return env
 
     def reset(self, seed: int) -> None:
         self.seed = int(seed)
@@ -99,17 +108,23 @@ class DominionEnv:
         return policy
 
     def export_log(self, annotations: Mapping | None = None, players: Sequence[str] | None = None) -> dict:
-        return game_log(self.seed, self.history, annotations, players, self.score_breakdown() if self.done else None)
+        return game_log(self.game, 0, annotations, players, self.score_breakdown() if self.done else None)
 
 
-def game_log(seed: int, history: Sequence[tuple[int, int]], annotations: Mapping | None,
+def game_log(game: "_sc.VecEnv", env_id: int, annotations: Mapping | None,
              players: Sequence[str] | None, final: list[dict[str, int]] | None) -> dict:
-    """The game as JSON: the seed and the actions are all it takes to play it again."""
+    """The game as JSON: how it was dealt and the actions are all it takes to play it again."""
+    varied, endless = game.dealt(env_id)
     d = {
-        "game": DominionEnv.name, "version": LOG_VERSION, "seed": seed,
+        "game": DominionEnv.name, "version": LOG_VERSION, "seed": game.seed(env_id),
         "players": list(players) if players else ["?"] * N_PLAYERS,
-        "actions": [[int(p), int(a)] for p, a in history],
+        "actions": [[int(p), int(a)] for p, a in game.history(env_id)],
     }
+    # practice games only
+    if varied:
+        d["varied"] = True
+    if not endless:
+        d["turn_limit"] = _sc.TURNS
     if annotations:
         d["annotations"] = {
             str(i): {str(p): {**a, "probs": {str(k): float(v) for k, v in a.get("probs", {}).items()}}
