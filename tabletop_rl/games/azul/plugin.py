@@ -72,6 +72,7 @@ class AzulPlugin:
         "players": "2 players",
         "length": "5 rounds, about 25 turns each",
         "image": "/static/games/azul.jpg",
+        "tile": "/static/games/azul_tile.jpg",
         "sample": "@samples/azul/azul-v1-agent-selfplay_seed5.json",     # scripts/make_play_sample.py
         "learned": ("It began knowing only the rules and played about 780,000 games against itself, thinking ahead in "
                     "each and learning from what it found. Before each move it looks at up to 800 ways the rest of the "
