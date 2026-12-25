@@ -18,7 +18,7 @@
 // socket is down the page polls every 3 s and reconnects with backoff
 // (1 s doubling to 15 s), showing a "Reconnecting…" pill.
 
-import { $, afterMoment, BOT, botOptionsHtml, esc, finalTableHtml, gameFactsHtml, gameInfos, loadGame, PERSON, reviewLink, SAVED_NOTE, showOverDialog, toast } from "./common.js";
+import { $, afterMoment, BOT, botOptionsHtml, countPickerHtml, esc, finalTableHtml, gameFactsHtml, gameInfos, loadGame, PERSON, reviewLink, SAVED_NOTE, showOverDialog, toast } from "./common.js";
 import { accountName } from "./account.js";
 let signedInAs = "";
 accountName().then((name) => { signedInAs = name; });
@@ -77,8 +77,8 @@ async function api(path, { body, seat, host } = {}) {
 }
 
 // A new room with this browser as host in seat 0; returns its id.
-export async function createRoom(game, name) {
-  const d = await api("/api/rooms", { body: { game, name } });
+export async function createRoom(game, name, options) {
+  const d = await api("/api/rooms", { body: { game, name, options } });
   saveName(name);
   saveCreds(d.room.id, { seat: d.seat, seat_token: d.seat_token, host_token: d.host_token });
   return d.room.id;
@@ -88,7 +88,7 @@ export async function createRoom(game, name) {
 let shell = null;   // hooks into the shell: enterRoom(), setRulesGame(game)
 let gen = 0;        // bumped on every open/leave: late async results of an old room are dropped
 const fresh = () => ({
-  active: false, id: null, creds: {}, room: null, at: 0, bots: null,
+  active: false, id: null, creds: {}, room: null, at: 0, bots: null, botsFor: 0,
   ws: null, wsDelay: WS_MIN, wsTimer: null, pollTimer: null, pingTimer: null, tickTimer: null,
   down: false, syncing: false, again: false, gone: false,
   mode: null,          // what the board shows: "lobby" | "game" | "gone"
@@ -356,11 +356,12 @@ function setDown(down) {
 
 // ------------------------------------------------------------------ lobby
 async function loadBots() {
-  if (R.bots) return R.bots;
+  const n = R.room.n_players;     // the host can change it in the lobby
+  if (R.bots && R.botsFor === n) return R.bots;
   const g = gen;
   try {
-    const bots = await api(`/api/play/bots?game=${encodeURIComponent(R.room.game)}`);
-    if (g === gen) R.bots = bots;
+    const bots = await api(`/api/play/bots?game=${encodeURIComponent(R.room.game)}&players=${n}`);
+    if (g === gen) { R.bots = bots; R.botsFor = n; }
     return bots;
   } catch {
     // not cached: a blip must not leave the host without bots for good
@@ -387,7 +388,7 @@ async function renderLobby(g) {
       <section class="lob-about">
         <h1>${esc(title)}</h1>
         ${about.tagline ? `<p class="lob-tag">${esc(about.tagline)}</p>` : ""}
-        <p class="lob-facts">${gameFactsHtml(info, R.room.seats.length)}<span><a href="#play">Choose another game</a></span></p>
+        <p class="lob-facts">${gameFactsHtml(info, R.room)}<span><a href="#play">Choose another game</a></span></p>
         ${about.image ? `<img src="${esc(about.image)}" alt="">` : ""}
       </section>
       <section class="lob-table" aria-labelledby="lobby-title">
@@ -401,6 +402,7 @@ async function renderLobby(g) {
             <input id="join-name" type="text" maxlength="24" autocomplete="off" value="${esc(mine)}"></label>
           <p class="lob-hint">${SAVED_NOTE}</p>
         </div>
+        <div id="lobby-count"></div>
         <ul id="lobby-seats" class="lobby-seats"></ul>
         <div id="lobby-actions" class="lobby-actions"></div>
       </section></div>`;
@@ -428,6 +430,13 @@ function updateLobby() {
   $("lobby-title").textContent = you == null ? "Join the game" : "Invite your friends";
   $("lobby").querySelector(".room-link").hidden = you == null && !host;
   $("lobby-join").hidden = !(you == null && hasOpen);
+  const count = host ? countPickerHtml(room.player_counts, room.n_players) : "";
+  if ($("lobby-count").dataset.for !== String(host && room.n_players)) {      // keeps the focus on it otherwise
+    const focus = $("lobby-count").contains(document.activeElement);
+    $("lobby-count").innerHTML = count;
+    $("lobby-count").dataset.for = String(host && room.n_players);
+    if (focus) $("lobby-count").querySelector(":checked")?.focus();
+  }
   $("lobby-seats").innerHTML = room.seats.map((s, i) => seatRow(s, i, you, host)).join("");
   const filled = !hasOpen;
   let actions;
@@ -517,6 +526,12 @@ function onLobbyClick(e) {
 
 function onLobbyChange(e) {
   const t = e.target;
+  if (t.name === "count") {
+    $("lobby-count").dataset.for = "";      // drawn again from the room, also when the server refuses
+    R.confirm = null;
+    hostCall(`/api/rooms/${rid()}/options`, { options: { ...R.room.options, n_players: Number(t.value) } });
+    return;
+  }
   if (t.dataset.seatKind !== undefined) {
     const seat = Number(t.dataset.seatKind);
     const body = t.value ? { kind: "bot", bot: t.value } : { kind: "open" };
