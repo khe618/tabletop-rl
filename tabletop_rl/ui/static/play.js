@@ -64,7 +64,7 @@ async function api(path, body, token = null) {
   });
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }
-  if (!res.ok) throw new Error((data && data.detail) || res.statusText);
+  if (!res.ok) throw Object.assign(new Error((data && data.detail) || res.statusText), { status: res.status });
   return data;
 }
 
@@ -344,7 +344,12 @@ export async function resumeGame(id) {
     const data = await api(`/api/play/${encodeURIComponent(id)}`);
     await startWith(data, true);
   } catch (e) {
-    showSetup(`That game is gone (${e.message}). The server keeps games in memory only.`);
+    if (e.status === 404) showSetup("That game is gone. An unfinished game is kept for about a week after its last move.");
+    else if (e.status === 410) showSetup(`That game is gone: ${e.message}.`);
+    else {
+      $("board").innerHTML = `<div class="error-box">Could not load the game: ${esc(e.message)} <button class="btn" id="load-again">Try again</button></div>`;
+      $("load-again").addEventListener("click", () => resumeGame(id));
+    }
   }
 }
 
@@ -435,7 +440,7 @@ async function act(seat, index) {
   st.busy = true;
   document.body.classList.add("play-busy");
   try {
-    st.status = await api(`/api/play/${encodeURIComponent(st.id)}/act`, { seat, action_index: index }, st.token);
+    st.status = await api(`/api/play/${encodeURIComponent(st.id)}/act`, { seat, action_index: index, step: st.status.step }, st.token);
   } catch (e) {
     toast(`Move refused: ${e.message}`);
     st.busy = false;

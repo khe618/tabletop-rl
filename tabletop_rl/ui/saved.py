@@ -1,4 +1,4 @@
-"""Finished games kept in Postgres, so they outlive the server's disk.
+"""Games kept in Postgres, so they outlive the server's disk and memory.
 
 ``play.py`` writes a finished game to ``<logs>/play/`` as always; with a
 ``SavedGames`` it is also queued for the database. The disk is then a cache:
@@ -12,6 +12,15 @@ Finished games are public: the newest are listed on the Watch page (``latest``).
 The log says so (``"public": true``); games saved before that was the rule lack
 it and still open only from their link. To take a game off the list, set its
 ``shared`` to false in the database, then restart the server.
+
+Games being played and open rooms are kept too (``live_games``), one small row
+each, so that they survive a restart: ``keep`` replaces a row after each move,
+``forget`` removes it when the game is over, and a row nobody has touched for a
+while runs out. What is in one is up to ``play.py`` and ``rooms.py``.
+
+During a deploy the old server still runs for a minute beside the new one. A row
+belongs to the server that last asked for it (``take``): the other one can no
+longer write it, and hears of it through ``on_lost``.
 """
 
 from __future__ import annotations
@@ -20,6 +29,7 @@ import gzip
 import json
 import logging
 import re
+import secrets
 import threading
 import time
 from collections import OrderedDict
@@ -33,6 +43,10 @@ CONNECT_TIMEOUT = 8            # seconds
 RETRY = (2.0, 300.0)           # first and longest wait between attempts
 DOWN_FOR = 15.0                # after a failed read, fail at once for this long
 MAX_WAITING = 2000             # games queued while the database is down (they stay on disk)
+LIVE_PAUSE = 1.0               # seconds between writes of games being played
+MAX_LIVE = 1000                # of them kept, the latest; each is at most some 20 KB
+TIDY_EVERY = 3600.0            # seconds between removals of rows that ran out
+SETTLE = 5.0                   # longest wait for a write to go through
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS saved_games (
@@ -82,6 +96,16 @@ CREATE TABLE IF NOT EXISTS named_seats (
     path    text NOT NULL,
     seat    int NOT NULL,
     PRIMARY KEY (user_id, path, seat)
+);
+-- games being played and open rooms; a row goes when the game is over
+CREATE TABLE IF NOT EXISTS live_games (
+    key        text PRIMARY KEY,                   -- "game:<id>" or "room:<id>"
+    game       text NOT NULL,
+    owner      text NOT NULL,                      -- the server process that has it
+    saved_at   timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    users      bigint[] NOT NULL,                  -- accounts whose names are in it
+    state      bytea NOT NULL                      -- JSON, gzipped
 )
 """
 # (nothing for an account deleted since)
@@ -99,6 +123,22 @@ UPSERT = """
 INSERT INTO saved_games (path, game, shared, log) VALUES (%s, %s, %s, %s)
 ON CONFLICT (path) DO UPDATE SET shared = EXCLUDED.shared, log = EXCLUDED.log
 """
+# no row comes back if another server has it by now
+KEEP = """
+INSERT INTO live_games (key, game, owner, expires_at, users, state)
+VALUES (%s, %s, %s, now() + make_interval(secs => %s), %s::bigint[], %s)
+ON CONFLICT (key) DO UPDATE SET saved_at = now(), expires_at = EXCLUDED.expires_at,
+    users = EXCLUDED.users, state = EXCLUDED.state WHERE live_games.owner = EXCLUDED.owner
+RETURNING key
+"""
+
+
+def rename_live(state: dict, user: int, name: str) -> None:
+    """Take account ``user`` out of a kept game: its seats are called ``name``."""
+    for part in ("session", "room"):
+        for seat in (state.get(part) or {}).get("seats", ()):
+            if seat.get("user") == user:
+                seat["name"], seat["user"] = name, None
 
 
 class Unavailable(Exception):
@@ -109,6 +149,11 @@ class SavedGames:
     def __init__(self, url: str):
         self._url = url
         self._waiting: OrderedDict[str, tuple[str, bool, bytes, list[dict]]] = OrderedDict()
+        # by key: (game, users, seconds to keep it, JSON), or None to remove the row
+        self._live: OrderedDict[str, tuple[str, list[int], float, bytes] | None] = OrderedDict()
+        self._tidied: float | None = None
+        self.owner = secrets.token_hex(8)
+        self.on_lost: Callable[[str], None] | None = None      # called with the key of a game another server took over
         self._cv = threading.Condition()
         self._closing = False
         self._down_until = 0.0
@@ -136,18 +181,44 @@ class SavedGames:
 
     @property
     def waiting(self) -> int:
+        """Finished games still to be written (``live_waiting``: ones being played)."""
         with self._cv:
             return len(self._waiting)
+
+    @property
+    def live_waiting(self) -> int:
+        with self._cv:
+            return len(self._live)
+
+    def keep(self, key: str, game: str, state: dict, users: Iterable[int], seconds: float) -> None:
+        """Save (or replace) a game being played soon; returns at once. It runs out
+        ``seconds`` from then."""
+        text = json.dumps(state, separators=(",", ":"), default=float).encode("utf-8")
+        with self._cv:
+            self._live.pop(key, None)
+            self._live[key] = (game, sorted(set(users)), seconds, text)
+            while len(self._live) > MAX_WAITING:
+                self._live.popitem(last=False)
+            self._cv.notify_all()
+
+    def forget(self, key: str) -> None:
+        """The game is over or abandoned: remove its row soon."""
+        with self._cv:
+            self._live.pop(key, None)
+            self._live[key] = None
+            self._cv.notify_all()
 
     def _work(self) -> None:
         wait, made = RETRY[0], False
         while True:
             with self._cv:
-                while made and not self._waiting and not self._closing:
+                while made and not self._waiting and not self._live and not self._closing:
                     self._cv.wait()
-                if self._closing and not self._waiting:
+                if self._closing and not self._waiting and not self._live:
                     return
                 batch = dict(list(self._waiting.items())[:50])
+                # a finished game is saved before (or together with) the removal of its live row
+                live = dict(self._live) if len(batch) == len(self._waiting) else {}
             try:
                 with self._connect() as con:
                     if not made:
@@ -159,9 +230,10 @@ class SavedGames:
                                 con.execute(LINK, (path, k["seat"], k["place"], k["agreed"], k["decisions"], k["user"]))
                             for seat in k["named"]:
                                 con.execute(NAMED, (path, seat, k["user"]))
+                    lost = self._write_live(con, live)
             except Exception as e:  # noqa: BLE001 - keep the games and try again
                 # the type only: a bad URL's error text can contain the password
-                log.warning("saved games: database unavailable (%s), %d waiting", type(e).__name__, len(batch))
+                log.warning("saved games: database unavailable (%s), %d waiting", type(e).__name__, len(batch) + len(live))
                 self.ready = False
                 with self._cv:
                     if self._closing:
@@ -174,10 +246,42 @@ class SavedGames:
                 for path, item in batch.items():
                     if self._waiting.get(path) is item:     # not replaced meanwhile
                         del self._waiting[path]
+                for key, item in live.items():
+                    if key in self._live and self._live[key] is item:
+                        del self._live[key]
+                self._cv.notify_all()                       # ``settle`` may be waiting
+            for key in lost:
+                try:
+                    if self.on_lost is not None:
+                        self.on_lost(key)
+                except Exception:  # noqa: BLE001 - this thread must go on
+                    log.exception("could not let go of a game")
+            if live:            # a quick succession of moves becomes one write
+                with self._cv:
+                    self._cv.wait_for(lambda: self._closing, LIVE_PAUSE)
+
+    def _write_live(self, con, live: dict) -> list[str]:
+        """Returns the keys that another server has taken."""
+        lost = []
+        for key, item in live.items():
+            if item is None:
+                con.execute("DELETE FROM live_games WHERE key = %s AND owner = %s", (key, self.owner))
+                continue
+            game, users, seconds, text = item
+            if con.execute(KEEP, (key, game, self.owner, seconds, users, gzip.compress(text))).fetchone() is None:
+                lost.append(key)
+        now = time.monotonic()
+        if live and (self._tidied is None or now - self._tidied >= TIDY_EVERY):
+            con.execute("DELETE FROM live_games WHERE expires_at < now() OR key IN "
+                        "(SELECT key FROM live_games WHERE expires_at >= now() ORDER BY saved_at DESC OFFSET %s)", (MAX_LIVE,))
+            self._tidied = now
+        return lost
 
     def settle(self, user: int) -> None:
         """Refuse (``Unavailable``) while a game of ``user`` waits to be saved."""
         with self._cv:
+            if not self._cv.wait_for(lambda: not any(x and user in x[1] for x in self._live.values()), SETTLE):
+                raise Unavailable
             if any(k["user"] == user for *_, links in self._waiting.values() for k in links):
                 raise Unavailable
 
@@ -211,6 +315,22 @@ class SavedGames:
             self.run(lambda con: con.execute(
                 "INSERT INTO game_analysis (path, analysis) VALUES (%s, %s) "
                 "ON CONFLICT (path) DO UPDATE SET analysis = EXCLUDED.analysis", (path, blob)))
+
+    # ------------------------------------------------------------- games being played
+    def take(self, key: str) -> dict | None:
+        """The game kept under ``key``, which from now on belongs to this server."""
+        with self._cv:
+            if key in self._live:              # not written yet
+                item = self._live[key]
+                return json.loads(item[3]) if item else None
+        rows = self._read("UPDATE live_games SET owner = %s WHERE key = %s AND expires_at > now() RETURNING state",
+                          (self.owner, key))
+        return json.loads(gzip.decompress(bytes(rows[0][0]))) if rows else None
+
+    def taken(self, keys: list[str]) -> list[str]:
+        """Those of ``keys`` that belong to another server by now."""
+        return [k for (k,) in self._read("SELECT key FROM live_games WHERE key = ANY(%s) AND owner <> %s",
+                                         (keys, self.owner))]
 
     # ------------------------------------------------------------- reading
     def analysis(self, path: str) -> str | None:

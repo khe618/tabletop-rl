@@ -163,6 +163,8 @@ export async function openRoom(id) {
   R.tickTimer = setInterval(() => { if (g === gen && R.room) renderChrome(); }, 10000);
 }
 
+const CHANGED = "An update to the site changed this game, so it can't be continued.";
+
 function gone(message) {
   stopLive();
   R.gone = true;
@@ -206,8 +208,8 @@ async function sync() {
         room = await api(`/api/rooms/${rid()}`, { seat: R.creds.seat_token, host: R.creds.host_token });
       } catch (e) {
         if (g !== gen) return false;
-        if (e.status === 404) {
-          gone("Rooms live in the server's memory: a room ends a while after its last activity (sooner once its game is over), or when the server restarts or goes to sleep.");
+        if (e.status === 404 || e.status === 410) {
+          gone(e.status === 410 ? CHANGED : "A room ends a while after its last activity, and sooner once its game is over.");
           return false;
         }
         if (!R.room) $("board").innerHTML = `<div class="error-box">Could not load the room: ${esc(e.message)}</div>`;
@@ -307,8 +309,9 @@ function connect() {
       if ($("room-float")) $("room-float").hidden = true;
       return;
     }
-    if (ev.code === 4404) { gone("The server does not know this room (it may have restarted)."); return; }
+    if (ev.code === 4404) { gone("A room ends a while after its last activity, and sooner once its game is over."); return; }
     if (ev.code === 4410) { gone("It was closed after a while without activity."); return; }
+    if (ev.code === 4411) { gone(CHANGED); return; }
     if (ev.code === 4403) {
       // our seat token stopped working: carry on as a spectator
       dropSeat("Your seat in this room was freed by the host. You can sit down again in an open seat.");
@@ -680,7 +683,7 @@ async function act(index) {
   r.busy = true;
   document.body.classList.add("play-busy");
   try {
-    await api(`/api/rooms/${rid()}/act`, { body: { action_index: index }, seat: R.creds.seat_token });
+    await api(`/api/rooms/${rid()}/act`, { body: { action_index: index, step: R.view?.status?.step }, seat: R.creds.seat_token });
   } catch (e) {
     if (g === gen) {
       toast(`Move refused: ${e.message}`);
