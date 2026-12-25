@@ -63,6 +63,7 @@ class TrainConfig:
     blocks: int = 0               # residual blocks after them (policy.py)
     items: list | None = None     # sets of like things that share weights (policy.py), as in the game's env.ITEMS
     item_width: int = 64
+    item_ids: bool = False       # every thing also has weights of its own (policy.py)
     lr: float = 3e-4
     device: str = "auto"
     # PPO
@@ -245,7 +246,8 @@ class Trainer:
     def _net_info(self) -> dict:
         return {"obs_dim": self.spec.obs_dim, "action_dim": self.spec.action_dim,
                 "hidden": list(self.cfg.hidden), "blocks": self.cfg.blocks,
-                **({"items": self.cfg.items, "item_width": self.cfg.item_width} if self.cfg.items else {})}
+                **({"items": self.cfg.items, "item_width": self.cfg.item_width,
+                    "item_ids": self.cfg.item_ids} if self.cfg.items else {})}
 
     def save(self) -> None:
         torch = self.torch

@@ -10,13 +10,14 @@ use pyo3::types::PyDict;
 
 use crate::bots::{self, BOT_NAMES};
 use crate::cards::*;
-use crate::obs::{observe, ITEM, OBS_DIM, REST};
+use crate::map::{map, CELLS};
+use crate::obs::{observe, CELL, ITEM, OBS_DIM, REST};
 use crate::rng::Rng;
 use crate::state::*;
 
 /// As a list of numbers: Python would get a `Vec<u8>` as bytes.
-fn list(x: &[u8]) -> Vec<usize> {
-    x.iter().map(|&n| n as usize).collect()
+fn list<T: Copy + Into<i32>>(x: &[T]) -> Vec<i32> {
+    x.iter().map(|&n| n.into()).collect()
 }
 
 fn verr(s: impl Into<String>) -> PyErr {
@@ -42,7 +43,7 @@ fn fits(shape: &[usize], rows: usize, cols: usize) -> PyResult<()> {
 struct Slot {
     g: State,
     seed: u64,
-    history: Vec<(u8, u8)>,
+    history: Vec<(u8, u16)>,
 }
 
 impl Slot {
@@ -103,7 +104,7 @@ impl VecEnv {
     }
 
     /// Copy game `src_env` of `src` into slots `env_ids`, each with everything `seat` can't
-    /// know dealt anew from its own seed: the other hand and plans, and all draws to come. The
+    /// know dealt anew from its own seed: the other hand, and all draws to come. The
     /// copies have no history or seed of their own, so they can't be exported as logs.
     fn fork(&mut self, src: PyRef<'_, VecEnv>, src_env: i64, seat: usize, env_ids: &Bound<'_, PyAny>,
             seeds: &Bound<'_, PyAny>) -> PyResult<()> {
@@ -179,7 +180,7 @@ impl VecEnv {
                     return Err(format!("env {e}: seat {p} is not to act"));
                 }
                 s.g.step(usize::try_from(a).unwrap_or(N_ACTIONS)).map_err(|m| format!("env {e}: {m}"))?;
-                s.history.push((p as u8, a as u8));
+                s.history.push((p as u8, a as u16));
                 if s.g.over {
                     finished.push(e as i64);
                 }
@@ -210,7 +211,7 @@ impl VecEnv {
         let g = &self.slot(env_id)?.g;
         let one = |p: usize| {
             let (x, d) = (g.points(p), PyDict::new(py));
-            for (key, n) in [("steps", x.steps), ("tops", x.tops), ("cards", x.cards), ("markers", x.markers), ("sets", x.sets), ("total", x.total())] {
+            for (key, n) in [("standing", x.standing), ("honours", x.honours), ("contests", x.contests), ("groves", x.groves), ("villages", x.villages), ("cards", x.cards), ("total", x.total()), ("coins", g.seats[p].goods[COIN].into())] {
                 d.set_item(key, n)?;
             }
             d.set_item("built", g.count(Place::Built(p as u8)))?;
@@ -220,7 +221,7 @@ impl VecEnv {
     }
 
     /// Every (seat, action) so far.
-    fn history(&self, env_id: i64) -> PyResult<Vec<(u8, u8)>> {
+    fn history(&self, env_id: i64) -> PyResult<Vec<(u8, u16)>> {
         Ok(self.slot(env_id)?.history.clone())
     }
 
@@ -240,24 +241,34 @@ impl VecEnv {
         let cards = |x: Place| g.at(x).collect::<Vec<_>>();
         let d = PyDict::new(py);
         d.set_item("over", g.over)?;
-        d.set_item("season", g.season)?;
+        d.set_item("year", g.year)?;
         d.set_item("turn", g.turn)?;
         d.set_item("first", g.first)?;
-        d.set_item("keep", g.keep)?;
-        d.set_item("tracks", list(&g.tracks))?;
-        d.set_item("board", cards(Place::Board))?;
-        d.set_item("discard", cards(Place::Discard))?;
+        let phase = match g.phase {
+            Phase::Tile(t) => format!("{t:?}"),
+            Phase::Feed(_) => "Feed".into(),
+            x => format!("{x:?}"),
+        };
+        d.set_item("phase", phase.to_lowercase())?;
+        d.set_item("acted", g.acted)?;
+        d.set_item("gauges", list(&[g.warmth, g.cover, g.pools]))?;
+        d.set_item("tiles", g.tiles.iter().map(|x| x.map(|(t, p)| (t as usize, p))).collect::<Vec<_>>())?;
+        d.set_item("honours", g.honours.to_vec())?;
+        d.set_item("contests", g.contests.to_vec())?;
+        d.set_item("contest_price", g.contest_price())?;
         d.set_item("deck", g.count(Place::Deck))?;
         d.set_item("leader", g.leader())?;
         let seats = (0..N).map(|p| {
             let (q, i, d) = (&g.seats[p], p as u8, PyDict::new(py));
             d.set_item("goods", list(&q.goods))?;
             d.set_item("yields", list(&q.yields))?;
-            d.set_item("steps", q.steps)?;
+            d.set_item("standing", q.standing)?;
             d.set_item("passed", q.passed)?;
             d.set_item("points", g.score(p))?;
+            d.set_item("reached", (0..HONOURS).map(|h| g.reached(p, h)).collect::<Vec<_>>())?;
+            d.set_item("contests", (0..CONTESTS).map(|c| g.standing_in(p, c)).collect::<Vec<_>>())?;
             d.set_item("tags", (0..TAGS.len()).map(|t| g.tagged(p, t)).collect::<Vec<_>>())?;
-            for (key, x) in [("hand", Place::Hand(i)), ("look", Place::Look(i)), ("built", Place::Built(i))] {
+            for (key, x) in [("hand", Place::Hand(i)), ("look", Place::Look(i)), ("built", Place::Built(i)), ("done", Place::Done(i))] {
                 d.set_item(key, cards(x))?;
             }
             d.set_item("used", g.at(Place::Built(i)).filter(|&k| g.used[k]).collect::<Vec<_>>())?;
@@ -266,10 +277,11 @@ impl VecEnv {
                 marked.set_item(k, g.markers[k])?;
             }
             d.set_item("markers", marked)?;
-            // what the cards that this player could build would cost now
+            // what the cards in hand or looked at cost now, whether their need is met, and how
+            // they would be paid: coins, stone, iron
             let costs = PyDict::new(py);
-            for k in g.at(Place::Hand(i)).chain(g.at(Place::Look(i))).chain(g.at(Place::Board)) {
-                costs.set_item(k, list(&g.cost(p, k)))?;
+            for k in g.at(Place::Hand(i)).chain(g.at(Place::Look(i))).filter(|&k| k < PROJECTS) {
+                costs.set_item(k, (g.cost(p, k), g.needs_met(p, k), g.payment(p, k)))?;
             }
             d.set_item("costs", costs)?;
             Ok(d)
@@ -278,9 +290,9 @@ impl VecEnv {
         Ok(d)
     }
 
-    /// What the last action did: (what, seat, card or None, which good or track, number, only
+    /// What the last action did: (what, seat, card or None, which good, cell or tile, number, only
     /// that seat knows the card).
-    fn events(&self, env_id: i64) -> PyResult<Vec<(String, u8, Option<u8>, u8, u8, bool)>> {
+    fn events(&self, env_id: i64) -> PyResult<Vec<(String, u8, Option<u8>, u8, i16, bool)>> {
         Ok(self.slot(env_id)?.g.events.iter().map(|e| (format!("{:?}", e.what).to_lowercase(), e.p, e.card, e.x, e.n, e.secret)).collect())
     }
 
@@ -316,42 +328,45 @@ fn cards(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyDict>>> {
         d.set_item("name", c.name)?;
         d.set_item("tags", c.tags.to_vec())?;
         d.set_item("job", c.job)?;
-        d.set_item("cost", list(&c.cost))?;
+        d.set_item("cost", c.cost)?;
+        d.set_item("founder", k >= PROJECTS)?;
         d.set_item("need", need_text(k))?;
         d.set_item("text", text(k))?;
-        let ability = c.ability.as_ref().map(|u| {
-            let d = PyDict::new(py);
-            for (key, x) in [("pay", &u.pay), ("get", &u.get), ("raise", &u.raise)] {
-                d.set_item(key, list(x))?;
-            }
-            d.set_item("draw", u.draw)?;
-            d.set_item("mark", u.mark)?;
-            PyResult::Ok(d)
-        });
-        d.set_item("ability", ability.transpose()?)?;
+        d.set_item("points", c.points)?;
+        d.set_item("ability", c.ability.is_some())?;
         d.set_item("marker", c.marker.to_vec())?;
         Ok(d)
     };
     CARDS.iter().enumerate().map(one).collect()
 }
 
+/// Every cell of the map: its row, its place in the row, whether it is a hollow, and what a
+/// tile there brings: stone, iron, seedlings, cards.
+#[pyfunction]
+fn cells() -> Vec<(u8, u8, bool, Vec<i32>)> {
+    let m = map();
+    (0..CELLS).map(|c| {
+        let b = &m.bonus[c];
+        (m.at[c].0, m.at[c].1, m.hollow[c], list(&[b.stone, b.iron, b.seed, b.card]))
+    }).collect()
+}
+
 #[pymodule]
 fn chalkwater_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<VecEnv>()?;
     m.add_function(wrap_pyfunction!(cards, m)?)?;
-    m.add("OBS_DIM", OBS_DIM)?;
-    m.add("OBS_REST", REST)?;
-    m.add("OBS_ITEM", ITEM)?;
-    m.add("KINDS", KINDS)?;
-    m.add("N_ACTIONS", N_ACTIONS)?;
-    m.add("SEASONS", SEASONS)?;
-    m.add("TOP", TOP)?;
-    m.add("EXTRA", list(&EXTRA))?;
-    m.add("WORK_COST", list(&WORK_COST))?;
+    m.add_function(wrap_pyfunction!(cells, m)?)?;
+    for (key, n) in [("OBS_DIM", OBS_DIM), ("OBS_REST", REST), ("OBS_ITEM", ITEM), ("OBS_CELL", CELL), ("KINDS", KINDS), ("PROJECTS", PROJECTS),
+        ("CELLS", CELLS), ("N_ACTIONS", N_ACTIONS), ("PLAY", PLAY), ("USE", USES), ("TAKE", TAKE), ("SELL", SELL), ("PLACE", PLACE), ("ORDER", ORDER),
+        ("PLANT", PLANT_GROVE), ("WARM", WARM_UP), ("HONOUR", HONOUR), ("CONTEST", CONTEST), ("DONE", DONE)] {
+        m.add(key, n)?;
+    }
+    m.add("TOPS", list(&[WARMTH, COVER, POOLS]))?;
+    m.add("PRICES", list(&PRICES))?;
+    m.add("HONOURS", HONOUR_NAMES.into_iter().zip(HONOUR_NEEDS).collect::<Vec<_>>())?;
+    m.add("CONTESTS", CONTEST_NAMES.to_vec())?;
     m.add("GOODS", GOODS.to_vec())?;
-    m.add("TRACKS", TRACKS.to_vec())?;
     m.add("TAGS", TAGS.to_vec())?;
-    m.add("SWAPS", SWAPS.to_vec())?;
     m.add("BOT_NAMES", BOT_NAMES.to_vec())?;
     Ok(())
 }

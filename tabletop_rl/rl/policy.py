@@ -6,7 +6,9 @@ With ``blocks`` > 0 the last trunk layer is followed by that many residual
 blocks (``x + B relu(A norm(x))``) and a final norm + ReLU, instead of a ReLU.
 With ``items`` (a game's ``ITEMS``: ``(start, things, width, action starts)`` for each set
 of like things in the observation) every thing in a set goes through the same weights and
-the same head for its actions, wherever it lies.
+the same head for its actions, wherever it lies. With ``item_ids`` every thing also has
+numbers of its own, added where its facts come in: for sets whose things are always the same
+ones, such as all cards of a game, which then needn't say in the observation what each is.
 ``numpy_params()`` exports the weights for the torch-free numpy forward in
 ``npolicy`` that rollout workers run.
 """
@@ -38,7 +40,7 @@ class Block(nn.Module):
 class ItemLayers(nn.Module):
     """See ``npolicy._items_in`` and ``_items_out``, which compute the same in numpy."""
 
-    def __init__(self, obs_dim: int, groups: Sequence, d: int, d_trunk: int):
+    def __init__(self, obs_dim: int, groups: Sequence, d: int, d_trunk: int, ids: bool = False):
         super().__init__()
         self.groups = [(int(s), int(k), int(w), [int(a) for a in acts]) for s, k, w, acts in groups]
         inside = {c for s, k, w, _ in self.groups for c in range(s, s + k * w)}
@@ -53,6 +55,7 @@ class ItemLayers(nn.Module):
         self.z = nn.Linear(d_trunk, d, bias=False)
         self.read = nn.ModuleList(nn.Linear(w, d) for _, _, w, _ in self.groups)
         self.act = nn.ModuleList(nn.Linear(d, max(1, len(acts))) for *_, acts in self.groups)
+        self.own = nn.Parameter(torch.randn(sum(k for _, k, _, _ in self.groups), d) * 0.5) if ids else None
         self.width = len(self.rest) + 2 * d * len(self.groups)      # what the trunk reads
         for lin in (self.ctx, self.mix, self.out, self.z, *self.read):
             nn.init.orthogonal_(lin.weight, gain=2 ** 0.5)
@@ -63,9 +66,13 @@ class ItemLayers(nn.Module):
 
     def enter(self, obs):
         rest = obs[:, self.rest]
-        about, parts, things = self.ctx(rest)[:, None], [rest], []
+        about, parts, things, at = self.ctx(rest)[:, None], [rest], [], 0
         for (s, k, w, _), read in zip(self.groups, self.read):
-            x = torch.relu(self.mix(torch.relu(read(obs[:, s:s + k * w].reshape(-1, k, w)) + about)))
+            x = read(obs[:, s:s + k * w].reshape(-1, k, w)) + about
+            if self.own is not None:
+                x = x + self.own[at:at + k]
+                at += k
+            x = torch.relu(self.mix(torch.relu(x)))
             things.append(x)
             parts += [x.sum(1) / k, x.amax(1)]
         return torch.cat(parts, 1), things
@@ -83,15 +90,15 @@ class ItemLayers(nn.Module):
 def make_net(net: dict) -> "PolicyNet":
     """The network that a checkpoint's ``net`` describes."""
     return PolicyNet(net["obs_dim"], net["action_dim"], net["hidden"], net.get("blocks", 0), net.get("items"),
-                     net.get("item_width", 64))
+                     net.get("item_width", 64), net.get("item_ids", False))
 
 
 class PolicyNet(nn.Module):
     def __init__(self, obs_dim: int, action_dim: int, hidden: Sequence[int] = (512, 512), blocks: int = 0,
-                 items: Sequence | None = None, item_width: int = 64):
+                 items: Sequence | None = None, item_width: int = 64, item_ids: bool = False):
         super().__init__()
         self.obs_dim, self.action_dim, self.hidden = obs_dim, action_dim, tuple(hidden)
-        self.items = ItemLayers(obs_dim, items, item_width, hidden[-1]) if items else None
+        self.items = ItemLayers(obs_dim, items, item_width, hidden[-1], item_ids) if items else None
         layers, d = [], self.items.width if items else obs_dim
         for h in hidden:
             layers.append(nn.Linear(d, h))

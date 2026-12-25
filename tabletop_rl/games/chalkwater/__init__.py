@@ -1,6 +1,7 @@
-"""Chalkwater: bring an abandoned chalk quarry back to life, card by card.
+"""Chalkwater: bring an abandoned chalk valley back to life, card by card.
 
-An original engine-building card game for two, with its own cards, rules, name and drawings. The
+It plays by the rules of Terraforming Mars, for two, with cards, a map, a name and drawings of its
+own. The
 rules, observations and scripted bots are in Rust (``rust/chalkwater_core``);
 ``rust/chalkwater_core/src/state.rs`` explains the rules and ``cards.rs`` has the cards. Here
 are the environment (``env.py``), the batched one for training (``vec_env.py``), thinking ahead

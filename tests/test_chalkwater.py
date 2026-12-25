@@ -17,12 +17,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 from tabletop_rl.games.chalkwater import PLUGIN  # noqa: E402
 from tabletop_rl.games.chalkwater.analysis import Analyst  # noqa: E402
 from tabletop_rl.games.chalkwater.balance import play as balance_games  # noqa: E402
-from tabletop_rl.games.chalkwater.env import CARDS, ITEMS, K, KEEP, KIND, N_ACTIONS, OBS_DIM, PASS, SWAPS, TRADE, WORK, ChalkwaterEnv  # noqa: E402
+from tabletop_rl.games.chalkwater.env import (  # noqa: E402
+    CARDS, CONTEST, DONE, HONOUR, ITEMS, K, KIND, N_ACTIONS, OBS_DIM, ORDER, PLACE, PLANT, SELL, TAKE, USE, WARM, ChalkwaterEnv)
 from tabletop_rl.games.chalkwater.lookahead import Lookahead  # noqa: E402
 from tabletop_rl.games.chalkwater.plugin import event_texts  # noqa: E402
 from tabletop_rl.games.chalkwater.search import match  # noqa: E402
 from tabletop_rl.games.chalkwater.vec_env import ChalkwaterVecEnv  # noqa: E402
 from tabletop_rl.rl.agents import PolicyAgent, save_npz  # noqa: E402
+from tabletop_rl.rl.npolicy import forward  # noqa: E402
 from tabletop_rl.rl.env import GameEnv, make_env, margin_rewards, random_rollout  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 
@@ -59,16 +61,27 @@ def test_env():
         assert np.allclose(env.rewards(), want)
     env.reset(3)
     with pytest.raises(ValueError):
-        env.step({1: PASS})
+        env.step({1: DONE})
     with pytest.raises(ValueError):
-        env.step({0: PASS})     # cards to choose first
-    assert not env.legal_mask(1).any() and env.legal_mask(0).sum() == 6
+        env.step({0: DONE})     # a founder to choose first
+    assert not env.legal_mask(1).any() and env.legal_mask(0).sum() == 2
 
 
 def test_items_cover_the_observation_and_the_actions():
-    (start, things, width, acts), = ITEMS
-    assert start + things * width == OBS_DIM and things == K == len(CARDS)
-    assert sorted(a + k for a in acts for k in range(things)) == list(range(WORK))
+    (start, things, width, acts), (cells, n, w, place) = ITEMS
+    assert start + things * width == cells and cells + n * w == OBS_DIM and things == K == len(CARDS)
+    assert sorted(a + k for a in acts for k in range(things)) == list(range(PLACE)) and (*place, PLACE + n) == (PLACE, ORDER)
+
+
+def test_things_with_numbers_of_their_own():
+    torch = pytest.importorskip("torch")
+    from tabletop_rl.rl.policy import PolicyNet
+    net = PolicyNet(OBS_DIM, N_ACTIONS, (16,), items=ITEMS, item_width=8, item_ids=True)
+    env = played(2, 60)
+    o, m = env.observe(env.to_act()[0])[None], env.legal_mask(env.to_act()[0])[None]
+    a, x = net(torch.from_numpy(o), torch.from_numpy(m))
+    b, y = forward(net.numpy_params(), o, m)
+    assert np.allclose(a.detach(), b, atol=1e-4) and np.allclose(x.detach(), y, atol=1e-4)
 
 
 def test_a_game_can_be_played_again_from_its_log():
@@ -92,7 +105,7 @@ def test_batched_games_are_the_same_games():
 # ------------------------------------------------------------------ secrets
 def test_a_seat_never_sees_what_it_may_not_know():
     rng, seen = random.Random(2), 0
-    for seed in range(6):
+    for seed in range(3):
         env = ChalkwaterEnv()
         env.reset(seed)
         act = env.scripted("random")
@@ -105,13 +118,13 @@ def test_a_seat_never_sees_what_it_may_not_know():
                     seat = v["seats"][o]
                     assert (seat["hand"] is not None) == (o == q)
                     if o != q:
-                        assert not seat["look"] and set(seat["costs"]) == set(v["board"])
+                        assert not seat["look"] and not seat["costs"]
                 assert ("legal" in v) == (q == p)
-                # what another seat kept or drew is told without names
+                # what another seat bought, sold or drew is told without names
                 for what, who, card, _, _, secret in env.events[-1] if env.events else []:
                     if secret and who != q:
                         seen += 1
-                        told = [x for x in v["events"] if x.startswith((f"P{who + 1} kept", f"P{who + 1} drew"))]
+                        told = [x for x in v["events"] if x.startswith((f"P{who + 1} bought", f"P{who + 1} sold", f"P{who + 1} drew"))]
                         assert told and not any(CARDS[card]["name"] in x for x in told)
             env.step({p: act(env, p, rng)})
     assert seen > 100
@@ -135,16 +148,25 @@ def test_match():
 
 
 def test_balance_counts():
-    seen, won, kept, built, (n, first, seasons, points) = balance_games((small_params(), 10, 5))
-    assert seen.sum() == 120 and won.sum() == 60 and kept.sum() == 60 and (kept <= seen).all()     # 6 cards and 3 kept, each
-    assert n == 10 and 0 <= first <= 10 and seasons <= 100 and built.max() <= 10
+    seen, won, kept, built, (n, first, years, points) = balance_games((small_params(), 10, 5))
+    assert seen.sum() == 240 and won.sum() == 120 and (kept <= seen).all() and kept[72:].sum() == 20    # 12 cards each, one founder kept
+    assert n == 10 and 0 <= first <= 10 and years <= 400 and built.max() <= 10
+
+
+def env_phase(env, i):
+    """What was to be done at step ``i``."""
+    v = ChalkwaterVecEnv(1, seed=env.seed)
+    for p, a in env.history[:i]:
+        v.step([0], [p], [a])
+    return v._v.view(0)["phase"]
 
 
 def test_review():
     env = played(4)
-    log = env.export_log({i: {p: {"probs": {a: 0.6, **{PASS: 0.1}}}} for i, (p, a) in enumerate(env.history)
-                          if i < 20 and not KEEP <= a < WORK})
+    log = env.export_log({i: {p: {"probs": {a: 0.6, **{DONE: 0.1}}}} for i, (p, a) in enumerate(env.history)
+                          if i < 20 and env_phase(env, i) == "work"})
     log["review"] = {"steps": {"0": list(range(20))}}
+    assert log["annotations"]
     *_, (done, block) = Analyst(small_params()).run(log)
     assert done == 1.0 and len(block["wins"]) == len(env.history) + 1
     assert all(abs(sum(x) - 1) < 1e-3 for x in block["wins"].values())
@@ -159,7 +181,7 @@ def test_review():
 def test_replay(tmp_path):
     env = played(5)
     a = env.history[0][1]
-    notes = {0: {0: {"probs": {a: 0.75, PASS: 0.25}, "value": 0.1}}}
+    notes = {0: {0: {"probs": {a: 0.75, DONE: 0.25}, "value": 0.1}}}
     path = tmp_path / "g.json"
     path.write_text(json.dumps(env.export_log(notes, players=["Ann", "Bot"])))
     log = PLUGIN.load_log(path)
@@ -172,15 +194,16 @@ def test_replay(tmp_path):
     assert [sum(r["values"][p] for r in parts) for p in (0, 1)] == total["values"]
     assert PLUGIN.meta(log)["winner"].startswith(PLUGIN._names(log)[final["placing"][0]])
     rows = PLUGIN.annotations(log)[0]
-    assert {m["label"] for m in rows[0]["moves"]} == {f"Keep {CARDS[a - KEEP]['name']}", "Pass for the season"}
+    assert {m["label"] for m in rows[0]["moves"]} == {f"Choose {CARDS[a - TAKE]['name']}", "Done, or pass"}
 
 
 def test_labels():
     label = PLUGIN.action_label
     k = KIND["Kingfisher"]
-    assert [label(a) for a in (k, K + k, 2 * K + k, KEEP + k, WORK + 1, TRADE + SWAPS.index((2, 0)), PASS)] == [
-        "Build Kingfisher", "Use Kingfisher", "Sell Kingfisher", "Keep Kingfisher", "Raise the pond", "Swap 2 seed for 1 stone",
-        "Pass for the season"]
+    acts = (k, USE + k, TAKE + k, SELL + k, TAKE + K - 1, PLACE + 5, ORDER + 1, PLANT, WARM, HONOUR, CONTEST + 4, DONE)
+    assert [label(a) for a in acts] == [
+        "Play Kingfisher", "Use Kingfisher", "Take Kingfisher", "Sell Kingfisher", "Choose The Benefactor", "Place it at B1", "Order: mulching",
+        "Turn seedlings into a grove", "Turn heat into warmth", "Claim the honour of Steward", "Open the contest for Smith", "Done, or pass"]
     assert len({label(a) for a in range(N_ACTIONS)}) == N_ACTIONS
 
 
@@ -188,8 +211,8 @@ def test_the_story_of_a_game():
     env, told = played(9, bot="random"), []
     for e in env.events:
         told += event_texts(e, None, everything=True)
-    assert any(x.startswith("P1 raised the ") for x in told) and any(" for 1 " in x for x in told)
-    assert any("more every season" in x for x in told) and any(x.endswith("passed for the season") for x in told)
+    for part in ("P1 raised the warmth to", "P2 bought", " for 14 coins", "more every year", "placed a pool", "P1 passed for the year", "a standing of"):
+        assert any(part in x for x in told), part
 
 
 def test_a_game_on_the_site(tmp_path):

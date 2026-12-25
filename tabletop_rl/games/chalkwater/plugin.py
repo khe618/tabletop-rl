@@ -3,7 +3,7 @@
 
 A log is the seed and the actions, so everything shown is worked out by playing it again.
 While a game is on, a seat isn't shown the other's hand, what the other looks at, or which
-cards the other kept or drew. A finished game shows both hands.
+cards the other bought, sold or drew. A finished game shows both hands.
 """
 
 from __future__ import annotations
@@ -15,11 +15,20 @@ from typing import Any, Iterable
 
 import chalkwater_core as _sc
 
-from .env import CARDS, KEEP, LOG_VERSION, N_PLAYERS, PASS, SELL, SWAPS, TRADE, USE, WORK, ChalkwaterEnv
+from .env import CARDS, CONTEST, DONE, HONOUR, LOG_VERSION, N_PLAYERS, ORDER, PLACE, PLANT, PLAY, SELL, TAKE, USE, WARM, ChalkwaterEnv
 
 NAMES = [c["name"] for c in CARDS]
-GOODS, TRACKS, SEASONS = _sc.GOODS, _sc.TRACKS, _sc.SEASONS
-MARKED = (3, 5, 7, 9)     # seasons a replay can jump to
+GOODS, PRICES = _sc.GOODS, _sc.PRICES
+GAUGES = ("warmth", "cover", "pools")
+TILES = ("pool", "grove", "village")
+ORDERS = ("Wind turbine", "Mulching", "Dig a pool", "Plant a grove", "Build a village")
+ORDER_DOES = ("1 power more every year", "a step of warmth", "place a pool", "place a grove", "place a village, 1 coin more every year")
+HONOURS = [n for n, _ in _sc.HONOURS]
+HONOUR_NEEDS = [f"{n} {what}" for (_, n), what in zip(_sc.HONOURS, ("standing", "villages", "groves", "Works tags", "cards in hand"))]
+CONTESTS = _sc.CONTESTS
+CONTEST_FOR = ("groves and villages", "coins every year, standing aside", "Study tags", "heat", "stone and iron")
+MARKED = (3, 5, 7, 9, 11, 13)     # years a replay can jump to
+KINDS = {PLAY: "play", USE: "use", TAKE: "take", SELL: "sell"}
 
 
 def seat_label(p: int) -> str:
@@ -34,29 +43,36 @@ def listed(parts: Iterable[str]) -> str:
 def event_texts(events: list[tuple], seat: int | None, everything: bool = False) -> list[str]:
     """What the events of a step look like to a seat (None: to a spectator)."""
     out = []
-    for (what, p), same in groupby(events, key=lambda e: e[:2]):
+    for (what, p, *_), same in groupby(events, key=lambda e: (e[0], e[1], e[2] if e[0] == "mark" else None)):
         same = list(same)
         x, n = same[0][3], sum(e[4] for e in same)
         names = [NAMES[e[2]] for e in same if e[2] is not None]
         shown = everything or p == seat or not any(e[5] for e in same)
         goods = lambda: listed(f"{sum(e[4] for e in same if e[3] == g)} {GOODS[g]}" for g in sorted({e[3] for e in same}))   # noqa: E731
+        cards = lambda: listed(names) if shown else "a card" if len(names) == 1 else f"{len(names)} cards"   # noqa: E731
         text = {
-            "season": lambda: f"starts season {n}",
-            "keep": lambda: f"kept {listed(names) if shown else 'a card'}",
-            "reject": lambda: f"discarded {listed(names)}",
-            "build": lambda: f"built {names[0]}",
-            "hire": lambda: f"built {names[0]} from the board",
+            "year": lambda: f"starts year {n}",
+            "founder": lambda: f"starts as {names[0]}",
+            "buy": lambda: f"bought {cards()}",
+            "play": lambda: f"played {names[0]}" + (f" for {n} coins" if n else ""),
             "use": lambda: f"used {names[0]}",
-            "sell": lambda: f"sold {names[0]} for {n} stone",
-            "work": lambda: f"paid {n} {GOODS[x]}",
-            "raise": lambda: "raised " + listed(f"the {TRACKS[e[3]]} to {e[4]}" for e in same),
+            "sell": lambda: f"sold {cards()}",
+            "order": lambda: f"paid {n} coins: {ORDERS[x].lower()}",
+            "plant": lambda: f"planted {n} seedlings",
+            "warmup": lambda: f"spent {n} heat",
+            "honour": lambda: f"claimed the honour of {HONOURS[x]}",
+            "contest": lambda: f"opened the contest for {CONTESTS[x]} for {n} coins",
             "get": lambda: f"got {goods()}",
-            "yield": lambda: f"gets {goods()} more every season",
-            "points": lambda: f"finished the {TRACKS[x]}: {n} points",
-            "draw": lambda: f"drew {listed(names) if shown else ('a card' if len(names) == 1 else f'{len(names)} cards')}",
-            "mark": lambda: f"added a {CARDS[same[0][2]]['marker'][0]}",
-            "swap": lambda: f"swapped 2 {GOODS[SWAPS[x][0]]} for 1 {GOODS[SWAPS[x][1]]}",
-            "pass": lambda: "passed for the season",
+            "lose": lambda: f"lost {goods()}",
+            "yield": lambda: f"gets {goods()} more every year",
+            "less": lambda: f"gets {goods()} less every year",
+            "draw": lambda: f"drew {cards()}",
+            "mark": lambda: f"added {n} to {names[0]}",
+            "warmth": lambda: f"raised the warmth to {same[-1][4]}°".replace("-", "−"),
+            "cover": lambda: f"raised the cover to {same[-1][4]}%",
+            "tile": lambda: f"placed a {TILES[n]}",
+            "standing": lambda: f"now has a standing of {same[-1][4]}",
+            "pass": lambda: "passed for the year",
         }.get(what)
         if what == "shuffle":
             out.append("The discards are shuffled into a new deck")
@@ -72,10 +88,11 @@ class ChalkwaterPlugin:
     stylesheet = "games/chalkwater.css"
     rules_page = "games/chalkwater_rules.html"
     about: dict[str, Any] = {
-        "tagline": "Bring an abandoned chalk quarry back to life: build the machinery, fill the pond, and get the otters to move in.",
+        "tagline": "Bring an abandoned chalk valley back to life: warm it, plant it, fill its pools, and build an engine that pays for it all.",
         "players": "2 players",
-        "length": "about 9 seasons",
-        "credit": "Chalkwater is an original engine-building card game, with its own cards, rules, name and artwork, made for this site.",
+        "length": "about 12 years",
+        "credit": "Chalkwater plays by the rules of Terraforming Mars, for two. The cards, the map, the name and the "
+                  "artwork are its own, made for this site. It isn't made or endorsed by the publisher of Terraforming Mars.",
     }
 
     # ------------------------------------------------------------- logs
@@ -107,7 +124,7 @@ class ChalkwaterPlugin:
 
     @staticmethod
     def _placing(scores: list[dict]) -> list[int]:
-        return sorted(range(N_PLAYERS), key=lambda p: (-scores[p]["total"], -scores[p]["built"], -p))
+        return sorted(range(N_PLAYERS), key=lambda p: (-scores[p]["total"], -scores[p]["coins"], -p))
 
     def meta(self, log: dict) -> dict[str, Any]:
         names, winner = self._names(log), None
@@ -125,9 +142,9 @@ class ChalkwaterPlugin:
         x = env.score_breakdown()
         row = lambda label, k: {"label": label, "values": [int(s[k]) for s in x]}   # noqa: E731
         return {"players": self._names(log), "placing": self._placing(x), "rows": [
-            row("Steps raised", "steps"), row("Tracks finished", "tops"), row("Points on cards", "cards"),
-            row("Markers on cards", "markers"), row("Sets of cards", "sets"), {**row("Total", "total"), "total": True},
-            row("Cards built (more wins a tie)", "built"),
+            row("Standing", "standing"), row("Honours", "honours"), row("Contests", "contests"), row("Groves", "groves"),
+            row("Villages", "villages"), row("Cards", "cards"), {**row("Total", "total"), "total": True},
+            row("Coins (more wins a tie)", "coins"),
         ]}
 
     def context(self, log: dict) -> dict[str, Any]:
@@ -135,8 +152,11 @@ class ChalkwaterPlugin:
 
     @staticmethod
     def _context(names: list[str]) -> dict[str, Any]:
-        return {"cards": CARDS, "seasons": SEASONS, "top": _sc.TOP, "extra": _sc.EXTRA, "work": _sc.WORK_COST,
-                "goods": GOODS, "tracks": TRACKS, "tags": _sc.TAGS,
+        return {"cards": CARDS, "goods": GOODS, "tags": _sc.TAGS, "tops": _sc.TOPS, "projects": _sc.PROJECTS,
+                "cells": [{"row": r, "at": q, "hollow": h, "bonus": b} for r, q, h, b in _sc.cells()],
+                "orders": [{"name": n, "price": c, "text": t} for n, c, t in zip(ORDERS, PRICES, ORDER_DOES)],
+                "honours": [{"name": n, "text": t, "needs": k} for n, t, (_, k) in zip(HONOURS, HONOUR_NEEDS, _sc.HONOURS)],
+                "contests": [{"name": n, "text": t} for n, t in zip(CONTESTS, CONTEST_FOR)],
                 "seats": [{"label": seat_label(p), "name": n} for p, n in enumerate(names)]}
 
     def reference(self) -> dict[str, Any]:
@@ -151,8 +171,8 @@ class ChalkwaterPlugin:
                 v["marker"] = "Start"
             elif env.done:
                 v["marker"] = "End"
-            elif marks and v["season"] >= marks[0]:
-                v["marker"] = f"Season {marks.pop(0)}"
+            elif marks and v["year"] >= marks[0]:
+                v["marker"] = f"Year {marks.pop(0)}"
             if i < len(log["actions"]):
                 p, a = log["actions"][i]
                 v["next"] = {str(p): self._move(int(a))}
@@ -162,14 +182,14 @@ class ChalkwaterPlugin:
     @staticmethod
     def _move(a: int) -> dict[str, Any]:
         """An action in the renderer's terms."""
-        if a == PASS:
-            return {"index": a, "kind": "pass"}
-        if a >= TRADE:
-            return {"index": a, "kind": "swap", "goods": list(SWAPS[a - TRADE])}
-        if a >= WORK:
-            return {"index": a, "kind": "work", "track": a - WORK}
-        kind = "build" if a < USE else "use" if a < SELL else "sell" if a < KEEP else "keep"
-        return {"index": a, "kind": kind, "card": a % len(CARDS)}
+        if a < PLACE:
+            card = a % len(CARDS)
+            return {"index": a, "kind": KINDS[a - card], "card": card}
+        for start, kind in ((DONE, "done"), (CONTEST, "contest"), (HONOUR, "honour"), (WARM, "warm"), (PLANT, "plant"),
+                            (ORDER, "order"), (PLACE, "place")):
+            if a >= start:
+                return {"index": a, "kind": kind, "n": a - start}
+        raise ValueError(a)
 
     @staticmethod
     def _view(env: ChalkwaterEnv, step: int, seat: int | None, everything: bool = False) -> dict[str, Any]:
@@ -177,19 +197,20 @@ class ChalkwaterPlugin:
         who, seats = env.to_act(), []
         for p, q in enumerate(g["seats"]):
             known = everything or p == seat
-            board = set(g["board"])
             seats.append({
-                **{k: q[k] for k in ("goods", "yields", "steps", "passed", "points", "tags", "built", "used", "markers")},
+                **{k: q[k] for k in ("goods", "yields", "standing", "passed", "points", "tags", "built", "done", "used", "markers", "contests")},
+                # how many cards are in hand is known, so all of this is
+                "reached": q["reached"],
                 "hand": q["hand"] if known else None, "hand_size": len(q["hand"]),
                 "look": q["look"] if known else [], "look_size": len(q["look"]),
-                # another seat's prices are known only for the board
-                "costs": {k: c for k, c in q["costs"].items() if known or k in board},
+                "costs": q["costs"] if known else {},
             })
-        title = "Game over" if env.done else (f"Season {g['season']} · {seat_label(who[0])} "
-                                              + ("makes plans" if g["keep"] else "to move"))
+        doing = {"founder": "chooses a founder", "research": "does research", "work": "to move", "sale": "sells cards",
+                 "last": "plants the last groves", "feed": "adds markers"}
+        title = "Game over" if env.done else f"Year {g['year']} · {seat_label(who[0])} " + doing.get(g["phase"], f"places a {g['phase']}")
         return {
             "step": step, "over": env.done, "to_act": who, "title": title,
-            **{k: g[k] for k in ("season", "first", "keep", "tracks", "board", "deck", "discard", "leader")},
+            **{k: g[k] for k in ("year", "first", "phase", "acted", "gauges", "tiles", "honours", "contests", "contest_price", "deck", "leader")},
             "seats": seats,
             "events": ChalkwaterPlugin._events(env, seat, everything),
         }
@@ -197,7 +218,7 @@ class ChalkwaterPlugin:
     @staticmethod
     def _events(env: ChalkwaterEnv, seat: int | None, everything: bool = False) -> list[str]:
         if not env.events:
-            return ["The quarry gates open"]
+            return ["Two founders come to the valley"]
         return event_texts(env.events[-1], seat, everything) + (["Game over"] if env.done else [])
 
     # ------------------------------------------------------------- the bot's odds
@@ -205,13 +226,17 @@ class ChalkwaterPlugin:
     def action_label(a: int) -> str:
         m = ChalkwaterPlugin._move(a)
         kind = m["kind"]
-        if kind == "pass":
-            return "Pass for the season"
-        if kind == "swap":
-            return f"Swap 2 {GOODS[m['goods'][0]]} for 1 {GOODS[m['goods'][1]]}"
-        if kind == "work":
-            return f"Raise the {TRACKS[m['track']]}"
-        return f"{kind.capitalize()} {NAMES[m['card']]}"
+        if kind == "done":
+            return "Done, or pass"
+        if kind == "place":
+            c = _sc.cells()[m["n"]]
+            return f"Place it at {'ABCDEFGHI'[c[0]]}{c[1] + 1}"
+        if "n" in m:
+            i = m["n"]
+            return {"order": lambda: f"Order: {ORDERS[i].lower()}", "plant": lambda: "Turn seedlings into a grove",
+                    "warm": lambda: "Turn heat into warmth", "honour": lambda: f"Claim the honour of {HONOURS[i]}",
+                    "contest": lambda: f"Open the contest for {CONTESTS[i]}"}[kind]()
+        return f"{'Choose' if kind == 'take' and m['card'] >= _sc.PROJECTS else kind.capitalize()} {NAMES[m['card']]}"
 
     def annotations(self, log: dict) -> dict[int, list[dict[str, Any]]]:
         notes, out = log.get("annotations") or {}, {}

@@ -1,18 +1,26 @@
 {
   "game": "chalkwater",
   "workers": 4,
-  "envs_per_worker": 128,
-  "games_per_iter": 512,
+  "envs_per_worker": 64,
+  "games_per_iter": 256,
   "items": [
     [
-      72,
-      48,
-      69,
+      117,
+      80,
+      20,
       [
         0,
-        48,
-        96,
-        144
+        80,
+        160,
+        240
+      ]
+    ],
+    [
+      1717,
+      61,
+      21,
+      [
+        320
       ]
     ]
   ],
@@ -26,6 +34,7 @@
   "epochs": 2,
   "ent_coef": 0.03,
   "ent_coef_final": 0.006,
-  "ent_anneal_iters": 500,
-  "ckpt_every": 100
+  "ckpt_every": 100,
+  "item_ids": true,
+  "ent_anneal_iters": 600
 }

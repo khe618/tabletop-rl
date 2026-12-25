@@ -1,11 +1,12 @@
 """``GameEnv`` for Chalkwater, over one game of ``chalkwater_core.VecEnv``.
 
-**Actions**: four for every card (``BUILD`` it, ``USE`` it, ``SELL`` it, ``KEEP`` it), then
-``WORK`` (raise a track), ``TRADE`` (one of ``SWAPS``) and ``PASS``.
+**Actions**: four for every card (``PLAY`` it, ``USE`` it, ``TAKE`` it, ``SELL`` it), one for
+every cell of the map (``PLACE``), then the five standing orders (``ORDER``), ``PLANT`` a grove,
+``WARM`` the valley, the five honours, the five contests, and ``DONE`` (also: pass).
 
 **Observation** (float32, about 0 to 1): facts about the table, then the same facts about every
-card, which a network can read with shared weights (``ITEMS``). What the other player holds isn't
-in it. ``rust/chalkwater_core/src/obs.rs`` writes it.
+card and about every cell of the map, which a network can read with shared weights (``ITEMS``).
+What the other player holds isn't in it. ``rust/chalkwater_core/src/obs.rs`` writes it.
 
 **Reward**, at the end: +1 to the winner and -1 to the loser, plus ``margin_coef * clip(own -
 other)``, at most 0.2, so that the margin never outweighs winning.
@@ -24,19 +25,18 @@ from tabletop_rl.rl.env import EnvSpec
 N_PLAYERS = 2
 CARDS: list[dict] = _sc.cards()
 K = _sc.KINDS
-BUILD, USE, SELL, KEEP, WORK = 0, K, 2 * K, 3 * K, 4 * K
-TRADE = WORK + 3
-SWAPS: list[tuple[int, int]] = _sc.SWAPS
-PASS = TRADE + len(SWAPS)
+PLAY, USE, TAKE, SELL, PLACE = _sc.PLAY, _sc.USE, _sc.TAKE, _sc.SELL, _sc.PLACE
+ORDER, PLANT, WARM, HONOUR, CONTEST, DONE = _sc.ORDER, _sc.PLANT, _sc.WARM, _sc.HONOUR, _sc.CONTEST, _sc.DONE
 KIND = {c["name"]: i for i, c in enumerate(CARDS)}
 BOTS: tuple[str, ...] = tuple(_sc.BOT_NAMES)
 OBS_DIM, N_ACTIONS = _sc.OBS_DIM, _sc.N_ACTIONS
-OBS_LAYOUT = {"table": slice(0, _sc.OBS_REST), "cards": slice(_sc.OBS_REST, OBS_DIM)}
-# for ``policy.PolicyNet(items=...)``: where the set starts, how many things, numbers for each,
-# and where the actions on them start
-ITEMS = ((_sc.OBS_REST, K, _sc.OBS_ITEM, (BUILD, USE, SELL, KEEP)),)
+_CELLS = _sc.OBS_REST + K * _sc.OBS_ITEM
+OBS_LAYOUT = {"table": slice(0, _sc.OBS_REST), "cards": slice(_sc.OBS_REST, _CELLS), "cells": slice(_CELLS, OBS_DIM)}
+# for ``policy.PolicyNet(items=...)``: where each set starts, how many things, numbers for
+# each, and where the actions on them start
+ITEMS = ((_sc.OBS_REST, K, _sc.OBS_ITEM, (PLAY, USE, TAKE, SELL)), (_CELLS, _sc.CELLS, _sc.OBS_CELL, (PLACE,)))
 MARGIN_COEF, MARGIN_CLIP = 0.01, 20.0
-LOG_VERSION = 1
+LOG_VERSION = 2
 
 
 class ChalkwaterEnv:

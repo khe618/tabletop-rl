@@ -40,7 +40,7 @@ def _items_in(it: dict, obs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     largest values), and all things: ``(things, n, width)``, group after group.
 
     ``it``: ``rest`` (columns outside the groups), ``ctx`` and ``mix`` and ``out`` (W, b),
-    ``z`` (W), and ``groups``: ``(start, things, width, action starts), (W, b), (W, b)`` each."""
+    ``z`` (W), maybe ``own`` (each thing's own numbers), and ``groups``: ``(start, things, width, action starts), (W, b), (W, b)`` each."""
     n, rest = len(obs), obs[:, it["rest"]]
     about = rest @ it["ctx"][0]
     about += it["ctx"][1]
@@ -52,6 +52,8 @@ def _items_in(it: dict, obs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         x[at:at + k] += b
         at += k
     x += about
+    if "own" in it:
+        x += it["own"][:, None]
     np.maximum(x, 0.0, out=x)
     x = x.reshape(k_all * n, d) @ it["mix"][0]
     x += it["mix"][1]

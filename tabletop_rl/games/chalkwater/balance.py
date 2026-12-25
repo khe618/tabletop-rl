@@ -3,8 +3,8 @@
     python -m tabletop_rl.games.chalkwater.balance runs/chalkwater/latest.npz --games 40000
 
 ``first``: how much more often a player wins (in points of a percent) when the card is among the
-six they are first dealt to choose from. The deal is random, so nothing else explains it. ``kept``:
-how often it is then kept, and ``built``: in how many games someone builds it.
+ten (or founders: the two) they are first dealt to choose from. The deal is random, so nothing else explains it. ``kept``:
+how often it is then kept, and ``built``: in how many games someone plays it.
 """
 
 from __future__ import annotations
@@ -18,12 +18,12 @@ import numpy as np
 from tabletop_rl.rl.agents import load_params
 from tabletop_rl.rl.npolicy import forward, sample
 
-from .env import CARDS, K, KEEP, MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, OBS_DIM, _sc
+from .env import CARDS, DONE, K, MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, OBS_DIM, SELL, TAKE, _sc
 
 
 def play(job) -> tuple[np.ndarray, ...]:
-    """For each card: seats dealt it first, their wins, times kept, games in which it was built; and
-    [games, wins of seat 0, seasons, points]."""
+    """For each card: seats dealt it first, their wins, times kept, games in which it was played; and
+    [games, wins of seat 0, years, points]."""
     params, games, seed = job
     v, rng = _sc.VecEnv(games, seed, MARGIN_COEF, MARGIN_CLIP), np.random.default_rng(seed)
     while True:
@@ -41,9 +41,11 @@ def play(job) -> tuple[np.ndarray, ...]:
             plans = v.first_plans(i, p)
             seen[plans] += 1
             won[plans] += r[p] > 0
-            kept[[a - KEEP for q, a in h if q == p and KEEP <= a < KEEP + K][:3]] += 1
+            own = [a for q, a in h if q == p]
+            first = own[:own.index(DONE)] if DONE in own else own
+            kept[[a - TAKE for a in first if TAKE <= a < SELL]] += 1
         built[list({a for _, a in h if a < K})] += 1
-        about += [1, r[0] > 0, v.view(i)["season"], sum(x["total"] for x in v.scores(i)) / 2]
+        about += [1, r[0] > 0, v.view(i)["year"], sum(x["total"] for x in v.scores(i)) / 2]
     return seen, won, kept, built, about
 
 
@@ -57,8 +59,8 @@ def main(argv=None) -> int:
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     with mp.get_context("spawn").Pool(a.workers) as pool:
         res = pool.map(play, [(params, batch, 10 ** 8 + i * batch) for i in range(a.games // batch)], chunksize=1)
-    seen, won, kept, built, (n, first, seasons, points) = (sum(x) for x in zip(*res))
-    print(f"{n:.0f} games: the first player wins {100 * first / n:.1f}%, {seasons / n:.2f} seasons, {points / n:.1f} points each")
+    seen, won, kept, built, (n, first, years, points) = (sum(x) for x in zip(*res))
+    print(f"{n:.0f} games: the first player wins {100 * first / n:.1f}%, {years / n:.2f} years, {points / n:.1f} points each")
     rate = won / seen
     gain = 100 * (rate - (won.sum() - won) / (seen.sum() - seen))
     for k in np.argsort(-gain):

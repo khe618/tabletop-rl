@@ -22,7 +22,7 @@ from tabletop_rl.rl.npolicy import forward
 
 from .env import BOTS, MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, OBS_DIM, _sc
 
-HORIZON = 12       # of the player's own decisions, about three days
+HORIZON = 12       # of the player's own decisions, about two years
 
 
 def make(n: int) -> _sc.VecEnv:

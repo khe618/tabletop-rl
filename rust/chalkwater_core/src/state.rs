@@ -1,92 +1,127 @@
-//! The rules.
+//! The rules, for two players. They follow the well-known game about warming up a planet; the
+//! setting, the map and the cards are this game's own.
 //!
-//! Two wardens bring an abandoned chalk quarry back to life. They share three tracks of eight
-//! steps, the terraces, the pond and the meadow, and each has goods (stone, water, seed),
-//! yields (what comes in every season), a hand, and the cards they have built.
+//! Both players start with a standing of 20, a founder (one of two) and any of ten cards at 3
+//! coins each. A year:
 //!
-//! A season:
+//! 1. **Research** (not in the first year). Look at four cards and buy any at 3 coins each.
+//! 2. **Work.** In turn, one or two actions, until both have passed. Who starts alternates.
+//! 3. **Yields.** Power left over turns into heat. Then everyone gets coins equal to their
+//!    standing, and what their yields say.
 //!
-//! 1. **Yields** come in (not in the first season: there are goods to start with), and four
-//!    cards are laid out on the notice board in place of what is left there.
-//! 2. **Plans.** Each player looks at three cards and keeps one (six and three in the first
-//!    season). The others are discarded, face up.
-//! 3. **Work.** In turn, one action each, until both have passed for the season:
-//!    build a card from the hand, or from the board for 2 more stone; use a card already built,
-//!    once a season each; raise a track for 7 stone, 5 water or 5 seed; swap 2 of a good for 1
-//!    of another; sell a card from the hand for 2 stone; or pass. Whoever passes first starts
-//!    the next season.
+//! Actions: play a card; use a card in play, once a year each; a standing order (`Order`);
+//! turn 8 seedlings into a grove, or 8 heat into a step of warmth; claim an honour for 8 coins;
+//! open a contest for 8, 14, then 20.
 //!
-//! A step is worth 2 points to the player who made it. The third step of a track also adds 1
-//! to that player's yield of the track's good, the fifth draws a card and the eighth is worth 3
-//! points more. The game ends after the season in which the last track is full, or after the
-//! tenth. The most points win, then the most cards built, then the player who went second.
+//! The valley has three gauges: warmth (19 steps), cover (14, one with every grove) and pools
+//! (9). Raising one adds 1 to the player's standing. Once all three are full, the year is
+//! finished, players may plant their last groves, and the points are counted: standing,
+//! honours, contests, groves, villages and cards. Coins break a tie.
 //!
-//! Hands, and cards looked at, are secret. Everything else is open, apart from the order of the
-//! deck: nobody knows it, so cards are drawn at random when they are needed.
+//! Hands and cards looked at are secret. The deck is kept as a set, and a card is drawn at
+//! random when it is needed.
 
 use crate::cards::*;
+use crate::map::{map, near, CELLS};
 use crate::rng::Rng;
 
 pub const N: usize = 2;
-pub const SEASONS: u8 = 10;
-pub const TOP: u8 = 8;
-/// Steps of a track with something extra: a yield, a card, points.
-pub const EXTRA: [u8; 3] = [3, 5, 8];
-pub const STEP_POINTS: i32 = 2;
-pub const TOP_POINTS: i32 = 3;
-pub const BOARD: usize = 4;
-pub const BOARD_COST: u8 = 2;
-pub const SALE: u8 = 2;
-/// Goods for a step, each of the track's own kind.
-pub const WORK_COST: Three = [7, 5, 5];
-pub const SWAP: u8 = 2;
-pub const START: Three = [14, 2, 2];
-/// More stone to start with for the player who goes second.
-pub const SECOND: u8 = 2;
-pub const YIELDS: Three = [5, 1, 1];
+pub const WARMTH: u8 = 19;
+pub const COVER: u8 = 14;
+pub const POOLS: u8 = 9;
+pub const START: i16 = 20;
+pub const CARD: i16 = 3;
+pub const PLANTING: i16 = 8;
+pub const HEATING: i16 = 8;
+pub const WORTH_STONE: i16 = 2;
+pub const WORTH_IRON: i16 = 3;
+/// A game that nobody finishes is stopped after this year.
+pub const YEARS: u8 = 40;
 
-pub const BUILD: usize = 0;
-pub const USES: usize = KINDS;
-pub const SELL: usize = 2 * KINDS;
-pub const KEEP: usize = 3 * KINDS;
-/// Raise a track.
-pub const WORK: usize = 4 * KINDS;
-/// Swap one good for another (`SWAPS`).
-pub const TRADE: usize = WORK + 3;
-pub const PASS: usize = TRADE + 6;
-pub const N_ACTIONS: usize = PASS + 1;
-pub const SWAPS: [(usize, usize); 6] = [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)];
+// Four actions for every card, founders too, so that a network can read them alike.
+pub const PLAY: usize = 0;
+pub const USES: usize = PLAY + KINDS;
+/// Take a founder, buy a card, or choose the card that gets markers.
+pub const TAKE: usize = USES + KINDS;
+pub const SELL: usize = TAKE + KINDS;
+pub const PLACE: usize = SELL + KINDS;
+pub const ORDER: usize = PLACE + CELLS;
+pub const ORDERS: usize = 4;
+/// Prices of the standing orders: a power yield, warmth, a pool, a grove; and a village.
+pub const PRICES: [i16; ORDERS + 1] = [11, 14, 18, 23, 25];
+pub const PLANT_GROVE: usize = ORDER + ORDERS + 1;
+pub const WARM_UP: usize = PLANT_GROVE + 1;
+pub const HONOUR: usize = WARM_UP + 1;
+pub const HONOURS: usize = 5;
+pub const CONTEST: usize = HONOUR + HONOURS;
+pub const CONTESTS: usize = 5;
+/// Buy or sell no more, end the turn after one action, pass for the year, or plant no more.
+pub const DONE: usize = CONTEST + CONTESTS;
+pub const N_ACTIONS: usize = DONE + 1;
+pub const HONOUR_PRICE: i16 = 8;
+pub const CONTEST_PRICES: [i16; 3] = [8, 14, 20];
+pub const PRIZE: i32 = 5;
+pub const HONOUR_NAMES: [&str; HONOURS] = ["Steward", "Reeve", "Planter", "Mason", "Dreamer"];
+pub const HONOUR_NEEDS: [u8; HONOURS] = [35, 3, 3, 8, 16];
+pub const CONTEST_NAMES: [&str; CONTESTS] = ["Landholder", "Treasurer", "Scholar", "Stoker", "Smith"];
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Bonus {
+    pub stone: u8,
+    pub iron: u8,
+    pub seed: u8,
+    pub card: u8,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Place {
     Deck,
     Discard,
-    Board,
     Hand(u8),
     Look(u8),
     Built(u8),
+    /// A job that has been done.
+    Done(u8),
+    Out,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Phase {
+    Founder,
+    Research,
+    Work,
+    /// Selling cards from the hand: any number is one action.
+    Sale,
+    Tile(Tile),
+    Feed(u8),
+    /// After the last year: groves for seedlings.
+    Last,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum What {
-    Season,
-    Keep,
+    Year,
+    Founder,
+    Buy,
     Reject,
-    Build,
-    /// Built from the board, not the hand.
-    Hire,
+    Play,
     Use,
     Sell,
-    /// Paid for a step.
-    Work,
-    Raise,
-    /// Got goods (`x`: which).
+    Order,
+    Plant,
+    WarmUp,
+    Honour,
+    Contest,
     Get,
+    Lose,
     Yield,
-    Points,
+    Less,
     Draw,
     Mark,
-    Swap,
+    Warmth,
+    Cover,
+    Tile,
+    Standing,
     Pass,
     Shuffle,
 }
@@ -96,21 +131,18 @@ pub struct Event {
     pub what: What,
     pub p: u8,
     pub card: Option<u8>,
-    /// Which good or track.
+    /// Which good, cell, tile, honour or contest.
     pub x: u8,
-    pub n: u8,
+    pub n: i16,
     /// The other player knows that it happened, but not which card.
     pub secret: bool,
 }
 
 #[derive(Clone, Default)]
 pub struct Seat {
-    pub goods: Three,
-    pub yields: Three,
-    /// Steps raised.
-    pub steps: u8,
-    /// Tracks finished.
-    pub tops: u8,
+    pub goods: [i16; 6],
+    pub yields: [i16; 6],
+    pub standing: i16,
     pub passed: bool,
 }
 
@@ -118,17 +150,23 @@ pub struct Seat {
 pub struct State {
     pub seats: [Seat; N],
     pub place: [Place; KINDS],
-    /// Abilities used this season.
     pub used: [bool; KINDS],
     pub markers: [u8; KINDS],
-    pub tracks: Three,
-    pub turn: usize,
-    /// Who started the season.
+    pub warmth: u8,
+    pub cover: u8,
+    pub pools: u8,
+    /// What lies on each cell, and whose it is (pools are nobody's).
+    pub tiles: [Option<(Tile, u8)>; CELLS],
+    pub honours: [Option<u8>; HONOURS],
+    pub contests: [Option<u8>; CONTESTS],
+    pub year: u8,
     pub first: usize,
-    /// From 1.
-    pub season: u8,
-    /// Cards the player to act still has to keep; 0 during the work.
-    pub keep: u8,
+    pub turn: usize,
+    pub phase: Phase,
+    /// Actions done this turn.
+    pub acted: u8,
+    /// Tiles still to place and markers to add, the last first.
+    todo: Vec<Phase>,
     pub over: bool,
     /// What the last action did, unless `quiet`.
     pub events: Vec<Event>,
@@ -136,31 +174,40 @@ pub struct State {
     rng: Rng,
 }
 
-/// Points by where they come from.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Score {
-    pub steps: i32,
-    pub tops: i32,
+    pub standing: i32,
+    pub honours: i32,
+    pub contests: i32,
+    pub groves: i32,
+    pub villages: i32,
     pub cards: i32,
-    pub markers: i32,
-    pub sets: i32,
 }
 
 impl Score {
     pub fn total(&self) -> i32 {
-        self.steps + self.tops + self.cards + self.markers + self.sets
+        self.standing + self.honours + self.contests + self.groves + self.villages + self.cards
     }
 }
 
 impl State {
     pub fn deal(seed: u64) -> Self {
-        let seat = Seat { goods: START, yields: YIELDS, ..Seat::default() };
+        let seat = Seat { standing: START, ..Seat::default() };
         let mut s = State {
-            seats: [seat.clone(), seat], place: [Place::Deck; KINDS], used: [false; KINDS], markers: [0; KINDS], tracks: [0; 3], turn: 0,
-            first: 0, season: 1, keep: 0, over: false, events: Vec::new(), quiet: true, rng: Rng(seed),
+            seats: [seat.clone(), seat], place: std::array::from_fn(|k| if k < PROJECTS { Place::Deck } else { Place::Out }), used: [false; KINDS],
+            markers: [0; KINDS], warmth: 0, cover: 0, pools: 0, tiles: [None; CELLS], honours: [None; HONOURS], contests: [None; CONTESTS],
+            year: 1, first: 0, turn: 0, phase: Phase::Founder, acted: 0, todo: Vec::new(), over: false, events: Vec::new(), quiet: true, rng: Rng(seed),
         };
-        s.seats[1].goods[STONE] += SECOND;
-        s.plans();
+        let mut pool: Vec<usize> = (PROJECTS..KINDS).collect();
+        for p in 0..N {
+            for _ in 0..2 {
+                let k = pool.swap_remove(s.rng.below(pool.len()));
+                s.place[k] = Place::Look(p as u8);
+            }
+            for _ in 0..10 {
+                s.deal_to(Place::Look(p as u8));
+            }
+        }
         s.quiet = false;
         s
     }
@@ -172,66 +219,166 @@ impl State {
         self.at(place).count()
     }
     pub fn tagged(&self, p: usize, tag: usize) -> usize {
-        self.at(Place::Built(p as u8)).filter(|&k| CARDS[k].has(tag)).count()
+        self.at(Place::Built(p as u8)).map(|k| CARDS[k].tags.iter().filter(|&&t| t == tag).count()).sum()
+    }
+    pub fn tiles_of(&self, p: usize, tile: Tile) -> usize {
+        self.tiles.iter().filter(|x| **x == Some((tile, p as u8))).count()
     }
 
-    /// What card `k` would cost a seat now.
-    pub fn cost(&self, p: usize, k: usize) -> Three {
-        let mut cost = CARDS[k].cost;
-        let off = self.at(Place::Built(p as u8)).filter_map(|b| CARDS[b].cheaper).filter(|x| CARDS[k].has(x.0)).map(|x| x.1).sum();
-        cost[STONE] = cost[STONE].saturating_sub(off) + if self.place[k] == Place::Board { BOARD_COST } else { 0 };
-        cost
+    pub fn cost(&self, p: usize, k: usize) -> i16 {
+        let off: i16 = self.at(Place::Built(p as u8)).filter_map(|b| CARDS[b].cheaper).filter(|x| x.0.is_none_or(|t| CARDS[k].has(t))).map(|x| i16::from(x.1)).sum();
+        (i16::from(CARDS[k].cost) - off).max(0)
     }
 
-    pub fn can_pay(&self, p: usize, cost: &Three) -> bool {
-        (0..3).all(|i| self.seats[p].goods[i] >= cost[i])
+    /// How a card would be paid: (coins, stone, iron), or None if it can't be. Stone and iron go
+    /// first, as far as none of their worth is wasted; more only if there aren't enough coins.
+    pub fn payment(&self, p: usize, k: usize) -> Option<(i16, i16, i16)> {
+        let (have, mut left) = (&self.seats[p].goods, self.cost(p, k));
+        let mut iron = if CARDS[k].has(RAIL) { have[IRON].min(left / WORTH_IRON) } else { 0 };
+        left -= iron * WORTH_IRON;
+        let mut stone = if CARDS[k].has(WORKS) { have[STONE].min(left / WORTH_STONE) } else { 0 };
+        left -= stone * WORTH_STONE;
+        if left > have[COIN] && CARDS[k].has(WORKS) && have[STONE] > stone {
+            stone += 1;
+            left -= WORTH_STONE;
+        }
+        if left > have[COIN] && CARDS[k].has(RAIL) && have[IRON] > iron {
+            iron += 1;
+            left -= WORTH_IRON;
+        }
+        let coins = left.max(0);
+        (coins <= have[COIN]).then_some((coins, stone, iron))
     }
 
-    pub fn needs_met(&self, k: usize) -> bool {
-        match CARDS[k].need {
-            Need::None => true,
-            Need::AtLeast(t, n) => self.tracks[t] >= n,
-            Need::AtMost(t, n) => self.tracks[t] <= n,
+    pub fn gauge(&self, w: Gauge) -> u8 {
+        match w {
+            Gauge::Warmth => self.warmth,
+            Gauge::Cover => self.cover,
+            Gauge::Pools => self.pools,
         }
     }
 
-    pub fn can_build(&self, p: usize, k: usize) -> bool {
-        (self.place[k] == Place::Hand(p as u8) || self.place[k] == Place::Board) && self.needs_met(k) && self.can_pay(p, &self.cost(p, k))
+    pub fn needs_met(&self, p: usize, k: usize) -> bool {
+        match CARDS[k].need {
+            Need::None => true,
+            Need::AtLeast(w, n) => self.gauge(w) >= n,
+            Need::AtMost(w, n) => self.gauge(w) <= n,
+            Need::Tags(t, n) => self.tagged(p, t) >= n as usize,
+        }
+    }
+
+    /// Whether the seat's yields allow the change: only coins may go below 0, down to -5.
+    fn bears(&self, p: usize, x: &Goods) -> bool {
+        (0..6).all(|i| x[i] >= 0 || self.seats[p].yields[i] + i16::from(x[i]) >= if i == COIN { -5 } else { 0 })
+    }
+    fn has_goods(&self, p: usize, x: &Goods) -> bool {
+        (0..6).all(|i| self.seats[p].goods[i] >= i16::from(x[i]))
+    }
+
+    pub fn can_place(&self, p: usize, t: Tile, cell: usize) -> bool {
+        let m = map();
+        if self.tiles[cell].is_some() || m.hollow[cell] != (t == Tile::Pool) {
+            return false;
+        }
+        match t {
+            Tile::Pool => true,
+            Tile::Village => !near(cell).any(|b| matches!(self.tiles[b], Some((Tile::Village, _)))),
+            Tile::Grove => self.beside_own(p, cell) || !(0..CELLS).any(|c| !m.hollow[c] && self.tiles[c].is_none() && self.beside_own(p, c)),
+        }
+    }
+    fn beside_own(&self, p: usize, cell: usize) -> bool {
+        near(cell).any(|b| matches!(self.tiles[b], Some((t, q)) if t != Tile::Pool && q as usize == p))
+    }
+    fn room(&self, p: usize, t: Tile) -> bool {
+        (0..CELLS).any(|c| self.can_place(p, t, c))
+    }
+
+    pub fn can_play(&self, p: usize, k: usize) -> bool {
+        self.place[k] == Place::Hand(p as u8) && self.needs_met(p, k) && self.payment(p, k).is_some() && self.bears(p, &CARDS[k].now.yields)
+            && CARDS[k].now.tiles.iter().all(|&t| t == Tile::Pool || self.room(p, t))
     }
 
     pub fn can_use(&self, p: usize, k: usize) -> bool {
-        let Some(u) = &CARDS[k].ability else { return false };
-        self.place[k] == Place::Built(p as u8) && !self.used[k] && self.can_pay(p, &u.pay)
-            // nothing but steps on tracks that are full
-            && !((0..3).any(|t| u.raise[t] > 0) && (0..3).all(|t| u.raise[t] == 0 || self.tracks[t] == TOP))
+        let Some((pay, d)) = &CARDS[k].ability else { return false };
+        self.place[k] == Place::Built(p as u8) && !self.used[k] && self.has_goods(p, pay) && !(d.tiles.contains(&Tile::Pool) && self.pools == POOLS)
+    }
+
+    pub fn reached(&self, p: usize, h: usize) -> i16 {
+        match h {
+            0 => self.seats[p].standing,
+            1 => self.tiles_of(p, Tile::Village) as i16,
+            2 => self.tiles_of(p, Tile::Grove) as i16,
+            3 => self.tagged(p, WORKS) as i16,
+            _ => self.count(Place::Hand(p as u8)) as i16,
+        }
+    }
+    pub fn standing_in(&self, p: usize, c: usize) -> i16 {
+        let q = &self.seats[p];
+        match c {
+            0 => (self.tiles_of(p, Tile::Village) + self.tiles_of(p, Tile::Grove)) as i16,
+            1 => q.yields[COIN],
+            2 => self.tagged(p, STUDY) as i16,
+            3 => q.goods[HEAT],
+            _ => q.goods[STONE] + q.goods[IRON],
+        }
+    }
+    pub fn contest_price(&self) -> Option<i16> {
+        CONTEST_PRICES.get(self.contests.iter().flatten().count()).copied()
     }
 
     pub fn is_legal(&self, a: usize) -> bool {
         if self.over || a >= N_ACTIONS {
             return false;
         }
-        let (p, k) = (self.turn, a % KINDS);
-        if self.keep > 0 {
-            return (KEEP..WORK).contains(&a) && self.place[k] == Place::Look(p as u8);
+        let p = self.turn;
+        let (me, i) = (&self.seats[p], p as u8);
+        let taking = (TAKE..SELL).contains(&a).then(|| a - TAKE);
+        match self.phase {
+            Phase::Founder => taking.is_some_and(|k| k >= PROJECTS && self.place[k] == Place::Look(i)),
+            Phase::Research => a == DONE || taking.is_some_and(|k| k < PROJECTS && self.place[k] == Place::Look(i) && me.goods[COIN] >= CARD),
+            Phase::Sale => a == DONE || ((SELL..PLACE).contains(&a) && self.place[a - SELL] == Place::Hand(i)),
+            Phase::Tile(t) => (PLACE..ORDER).contains(&a) && self.can_place(p, t, a - PLACE),
+            Phase::Feed(_) => taking.is_some_and(|k| self.feeds(p, k)),
+            Phase::Last => a == DONE || (a == PLANT_GROVE && me.goods[SEED] >= PLANTING && self.room(p, Tile::Grove)),
+            Phase::Work => match a {
+                _ if a < USES => self.can_play(p, a),
+                _ if a < TAKE => self.can_use(p, a - USES),
+                _ if a < SELL => false,
+                _ if a < PLACE => self.place[a - SELL] == Place::Hand(i),
+                _ if a < ORDER => false,
+                _ if a < PLANT_GROVE => {
+                    let o = a - ORDER;
+                    me.goods[COIN] >= PRICES[o] && match o {
+                        0 => true,
+                        1 => self.warmth < WARMTH,
+                        2 => self.pools < POOLS,
+                        3 => self.room(p, Tile::Grove),
+                        _ => self.room(p, Tile::Village),
+                    }
+                }
+                PLANT_GROVE => me.goods[SEED] >= PLANTING && self.room(p, Tile::Grove),
+                WARM_UP => me.goods[HEAT] >= HEATING && self.warmth < WARMTH,
+                _ if a < CONTEST => {
+                    let h = a - HONOUR;
+                    self.honours[h].is_none() && self.honours.iter().flatten().count() < 3 && me.goods[COIN] >= HONOUR_PRICE && self.reached(p, h) >= i16::from(HONOUR_NEEDS[h])
+                }
+                _ if a < DONE => self.contests[a - CONTEST].is_none() && self.contest_price().is_some_and(|n| me.goods[COIN] >= n),
+                _ => true,
+            },
         }
-        match a {
-            _ if a < USES => self.can_build(p, k),
-            _ if a < SELL => self.can_use(p, k),
-            _ if a < KEEP => self.place[k] == Place::Hand(p as u8),
-            _ if a < WORK => false,
-            _ if a < TRADE => self.tracks[a - WORK] < TOP && self.seats[p].goods[a - WORK] >= WORK_COST[a - WORK],
-            _ if a < PASS => self.seats[p].goods[SWAPS[a - TRADE].0] >= SWAP,
-            _ => true,
-        }
+    }
+
+    fn feeds(&self, p: usize, k: usize) -> bool {
+        self.place[k] == Place::Built(p as u8) && CARDS[k].has(ANIMAL) && CARDS[k].holds()
     }
 
     pub fn legal(&self) -> Vec<usize> {
         (0..N_ACTIONS).filter(|&a| self.is_legal(a)).collect()
     }
 
-    fn say(&mut self, what: What, p: usize, card: Option<usize>, x: usize, n: usize, secret: bool) {
+    fn say(&mut self, what: What, p: usize, card: Option<usize>, x: usize, n: i16, secret: bool) {
         if !self.quiet {
-            self.events.push(Event { what, p: p as u8, card: card.map(|k| k as u8), x: x as u8, n: n as u8, secret });
+            self.events.push(Event { what, p: p as u8, card: card.map(|k| k as u8), x: x as u8, n, secret });
         }
     }
 
@@ -250,7 +397,6 @@ impl State {
         self.place[k] = to;
         Some(k)
     }
-
     fn draw(&mut self, p: usize, n: u8) {
         for _ in 0..n {
             if let Some(k) = self.deal_to(Place::Hand(p as u8)) {
@@ -259,248 +405,402 @@ impl State {
         }
     }
 
-    fn get(&mut self, p: usize, x: &Three) {
-        for i in (0..3).filter(|&i| x[i] > 0) {
-            self.seats[p].goods[i] = self.seats[p].goods[i].saturating_add(x[i]);
-            self.say(What::Get, p, None, i, x[i] as usize, false);
+    fn get(&mut self, p: usize, i: usize, n: i16) {
+        if n > 0 {
+            self.seats[p].goods[i] += n;
+            self.say(What::Get, p, None, i, n, false);
         }
     }
 
-    fn pay(&mut self, p: usize, x: &Three) {
-        (0..3).for_each(|i| self.seats[p].goods[i] -= x[i]);
+    fn standing(&mut self, p: usize, n: i16) {
+        self.seats[p].standing += n;
+        self.say(What::Standing, p, None, 0, self.seats[p].standing, false);
     }
 
-    fn more(&mut self, p: usize, good: usize, n: u8) {
-        self.seats[p].yields[good] += n;
-        self.say(What::Yield, p, None, good, n as usize, false);
-    }
-
-    fn raise(&mut self, p: usize, steps: &Three) {
-        for t in 0..3 {
-            for _ in 0..steps[t] {
-                if self.tracks[t] == TOP {
-                    break;
-                }
-                self.tracks[t] += 1;
-                self.seats[p].steps += 1;
-                let level = self.tracks[t];
-                self.say(What::Raise, p, None, t, level as usize, false);
-                if level == EXTRA[0] {
-                    self.more(p, t, 1);
-                } else if level == EXTRA[1] {
-                    self.draw(p, 1);
-                } else if level == EXTRA[2] {
-                    self.seats[p].tops += 1;
-                    self.say(What::Points, p, None, t, TOP_POINTS as usize, false);
-                }
-                for q in [p, 1 - p] {
-                    self.pay_out(q, |w| w == When::AnyoneRaises(t) || (q == p && w == When::Raise(t)));
-                }
-            }
+    fn change_yield(&mut self, p: usize, i: usize, n: i16) {
+        if n != 0 {
+            self.seats[p].yields[i] += n;
+            self.say(if n > 0 { What::Yield } else { What::Less }, p, None, i, n.abs(), false);
         }
     }
 
-    fn pay_out(&mut self, p: usize, is: impl Fn(When) -> bool) {
+    fn warm(&mut self, p: usize) {
+        if self.warmth == WARMTH {
+            return;
+        }
+        self.warmth += 1;
+        self.say(What::Warmth, p, None, 0, degrees(self.warmth) as i16, false);
+        self.standing(p, 1);
+        match self.warmth {
+            3 | 5 => self.change_yield(p, HEAT, 1),
+            15 if self.pools < POOLS => self.todo.push(Phase::Tile(Tile::Pool)),
+            _ => {}
+        }
+    }
+
+    /// Do what a card says; `k` is the card that markers go on.
+    fn carry_out(&mut self, p: usize, k: usize, d: &Do) {
+        (0..6).for_each(|i| self.change_yield(p, i, i16::from(d.yields[i])));
+        (0..6).for_each(|i| self.get(p, i, i16::from(d.get[i])));
+        d.tiles.iter().for_each(|&t| self.todo.push(Phase::Tile(t)));
+        (0..d.warmth).for_each(|_| self.warm(p));
+        if d.standing > 0 {
+            self.standing(p, i16::from(d.standing));
+        }
+        self.draw(p, d.draw);
+        if d.mark > 0 {
+            self.mark(p, k, d.mark);
+        }
+    }
+    fn mark(&mut self, p: usize, k: usize, n: u8) {
+        self.markers[k] += n;
+        self.say(What::Mark, p, Some(k), 0, i16::from(n), false);
+    }
+
+    fn answer(&mut self, p: usize, is: impl Fn(When) -> bool) {
         for k in 0..KINDS {
             if self.place[k] == Place::Built(p as u8) && is(CARDS[k].when) {
-                self.get(p, &CARDS[k].pays);
+                self.carry_out(p, k, &CARDS[k].answer);
             }
         }
     }
 
     pub fn step(&mut self, a: usize) -> Result<(), String> {
         if !self.is_legal(a) {
-            return Err(format!("illegal action {a}"));
+            return Err(format!("illegal action {a} in phase {:?}", self.phase));
         }
         self.events.clear();
-        let (p, k) = (self.turn, a % KINDS);
-        if self.keep > 0 {
-            self.keep_card(p, k);
-            return Ok(());
-        }
-        match a {
-            _ if a < USES => self.build(p, k),
-            _ if a < SELL => {
-                let u = CARDS[k].ability.as_ref().unwrap();
-                self.used[k] = true;
-                self.pay(p, &u.pay);
-                self.say(What::Use, p, Some(k), 0, 1, false);
-                self.get(p, &u.get);
-                if u.mark > 0 {
-                    self.markers[k] += u.mark;
-                    self.say(What::Mark, p, Some(k), 0, u.mark as usize, false);
+        let p = self.turn;
+        match self.phase {
+            Phase::Founder => {
+                let k = a - TAKE;
+                let other = self.at(Place::Look(p as u8)).find(|&b| b >= PROJECTS && b != k).unwrap();
+                self.place[other] = Place::Out;
+                self.place[k] = Place::Built(p as u8);
+                self.say(What::Founder, p, Some(k), 0, 1, false);
+                self.carry_out(p, k, &CARDS[k].now);
+                self.phase = Phase::Research;
+            }
+            Phase::Research if a == DONE => self.research_done(p),
+            Phase::Research => {
+                self.seats[p].goods[COIN] -= CARD;
+                self.place[a - TAKE] = Place::Hand(p as u8);
+                self.say(What::Buy, p, Some(a - TAKE), 0, 1, true);
+                if !self.at(Place::Look(p as u8)).any(|k| k < PROJECTS) {
+                    self.research_done(p);
                 }
-                self.raise(p, &u.raise);
-                self.draw(p, u.draw);
             }
-            _ if a < KEEP => {
-                self.place[k] = Place::Discard;
-                self.say(What::Sell, p, Some(k), 0, SALE as usize, false);
-                self.seats[p].goods[STONE] = self.seats[p].goods[STONE].saturating_add(SALE);
+            Phase::Sale if a == DONE => self.acted(p),
+            Phase::Sale => self.sell(p, a - SELL),
+            Phase::Tile(t) => {
+                self.lay(p, t, a - PLACE);
+                self.go_on(p);
             }
-            _ if a < TRADE => {
-                let t = a - WORK;
-                self.seats[p].goods[t] -= WORK_COST[t];
-                self.say(What::Work, p, None, t, WORK_COST[t] as usize, false);
-                let mut one = [0; 3];
-                one[t] = 1;
-                self.raise(p, &one);
+            Phase::Feed(n) => {
+                self.mark(p, a - TAKE, n);
+                self.go_on(p);
             }
-            _ if a < PASS => {
-                let (from, to) = SWAPS[a - TRADE];
-                self.seats[p].goods[from] -= SWAP;
-                self.seats[p].goods[to] += 1;
-                self.say(What::Swap, p, None, a - TRADE, 1, false);
-            }
-            _ => {
-                self.say(What::Pass, p, None, 0, 1, false);
-                self.seats[p].passed = true;
-                if !self.seats[1 - p].passed {
-                    self.first = p;
+            Phase::Last if a == DONE => {
+                if p == self.first {
+                    self.turn = 1 - p;
                 } else {
-                    self.end_season();
-                    return Ok(());
+                    self.over = true;
                 }
             }
-        }
-        if !self.seats[1 - p].passed {
-            self.turn = 1 - p;
+            Phase::Last => self.plant(p),
+            Phase::Work => self.work(p, a),
         }
         Ok(())
     }
 
-    fn build(&mut self, p: usize, k: usize) {
-        let c = &CARDS[k];
-        let cost = self.cost(p, k);
-        self.pay(p, &cost);
-        self.say(if self.place[k] == Place::Board { What::Hire } else { What::Build }, p, Some(k), 0, 1, false);
-        // the card itself doesn't count as "another"
-        self.pay_out(p, |w| matches!(w, When::Build(t) if c.has(t)));
-        self.place[k] = if c.job { Place::Discard } else { Place::Built(p as u8) };
-        (self.markers[k], self.used[k]) = (0, false);
-        for i in (0..3).filter(|&i| c.yields[i] > 0) {
-            self.more(p, i, c.yields[i]);
-        }
-        self.raise(p, &c.raise);
-        self.get(p, &c.get);
-        self.draw(p, c.draw);
-    }
-
-    /// Deal both players the cards they choose from.
-    fn plans(&mut self) {
-        for k in 0..KINDS {
-            if self.place[k] == Place::Board {
-                self.place[k] = Place::Discard;
+    fn work(&mut self, p: usize, a: usize) {
+        match a {
+            _ if a < USES => self.play(p, a),
+            _ if a < TAKE => {
+                let k = a - USES;
+                let (pay, d) = CARDS[k].ability.as_ref().unwrap();
+                self.used[k] = true;
+                (0..6).for_each(|i| self.seats[p].goods[i] -= i16::from(pay[i]));
+                self.say(What::Use, p, Some(k), 0, 1, false);
+                self.carry_out(p, k, d);
             }
-        }
-        for _ in 0..BOARD {
-            self.deal_to(Place::Board);
-        }
-        for p in 0..N as u8 {
-            for _ in 0..if self.season == 1 { 6 } else { 3 } {
-                self.deal_to(Place::Look(p));
+            _ if a < PLACE => {
+                self.sell(p, a - SELL);
+                return;
             }
-        }
-        self.turn = self.first;
-        self.start_keeping();
-    }
-
-    fn start_keeping(&mut self) {
-        let all = self.count(Place::Look(self.turn as u8));
-        self.keep = all.min(if self.season == 1 { 3 } else { 1 }) as u8;
-        if self.keep == 0 {
-            self.next_plans();
-        }
-    }
-
-    fn keep_card(&mut self, p: usize, k: usize) {
-        self.place[k] = Place::Hand(p as u8);
-        self.keep -= 1;
-        self.say(What::Keep, p, Some(k), 0, 1, true);
-        if self.keep == 0 {
-            for b in 0..KINDS {
-                if self.place[b] == Place::Look(p as u8) {
-                    self.place[b] = Place::Discard;
-                    self.say(What::Reject, p, Some(b), 0, 1, false);
+            _ if a < PLANT_GROVE => {
+                let o = a - ORDER;
+                self.seats[p].goods[COIN] -= PRICES[o];
+                self.say(What::Order, p, None, o, PRICES[o], false);
+                match o {
+                    0 => self.change_yield(p, POWER, 1),
+                    1 => self.warm(p),
+                    2 => self.todo.push(Phase::Tile(Tile::Pool)),
+                    3 => self.todo.push(Phase::Tile(Tile::Grove)),
+                    _ => {
+                        self.change_yield(p, COIN, 1);
+                        self.todo.push(Phase::Tile(Tile::Village));
+                    }
                 }
             }
-            self.next_plans();
+            PLANT_GROVE => {
+                self.plant(p);
+                return;
+            }
+            WARM_UP => {
+                self.seats[p].goods[HEAT] -= HEATING;
+                self.say(What::WarmUp, p, None, 0, HEATING, false);
+                self.warm(p);
+            }
+            _ if a < CONTEST => {
+                self.seats[p].goods[COIN] -= HONOUR_PRICE;
+                self.honours[a - HONOUR] = Some(p as u8);
+                self.say(What::Honour, p, None, a - HONOUR, HONOUR_PRICE, false);
+            }
+            _ if a < DONE => {
+                let price = self.contest_price().unwrap();
+                self.seats[p].goods[COIN] -= price;
+                self.contests[a - CONTEST] = Some(p as u8);
+                self.say(What::Contest, p, None, a - CONTEST, price, false);
+            }
+            _ => {
+                if self.acted == 0 {
+                    self.seats[p].passed = true;
+                    self.say(What::Pass, p, None, 0, 1, false);
+                }
+                self.end_turn(p);
+                return;
+            }
+        }
+        self.go_on(p);
+    }
+
+    fn plant(&mut self, p: usize) {
+        self.seats[p].goods[SEED] -= PLANTING;
+        self.say(What::Plant, p, None, 0, PLANTING, false);
+        if self.phase == Phase::Last {
+            self.todo.push(Phase::Last);
+        }
+        self.phase = Phase::Tile(Tile::Grove);
+    }
+
+    fn sell(&mut self, p: usize, k: usize) {
+        self.place[k] = Place::Discard;
+        self.seats[p].goods[COIN] += 1;
+        self.say(What::Sell, p, Some(k), 0, 1, true);
+        if self.count(Place::Hand(p as u8)) == 0 {
+            self.acted(p);
+        } else {
+            self.phase = Phase::Sale;
         }
     }
 
-    /// The other player's plans, or the work if both have made theirs.
-    fn next_plans(&mut self) {
-        let was_first = self.turn == self.first;
-        self.turn = 1 - self.turn;
-        if was_first {
-            self.start_keeping();
+    fn play(&mut self, p: usize, k: usize) {
+        let c = &CARDS[k];
+        let (coins, stone, iron) = self.payment(p, k).unwrap();
+        for (i, n) in [(COIN, coins), (STONE, stone), (IRON, iron)] {
+            self.seats[p].goods[i] -= n;
+        }
+        self.say(What::Play, p, Some(k), 0, coins, false);
+        self.place[k] = if c.job { Place::Done(p as u8) } else { Place::Built(p as u8) };
+        (self.used[k], self.markers[k]) = (false, 0);
+        if c.feed > 0 && (0..KINDS).any(|b| self.feeds(p, b)) {
+            self.todo.push(Phase::Feed(c.feed));
+        }
+        self.carry_out(p, k, &c.now);
+        if let Some((i, n)) = c.hit {
+            let q = 1 - p;
+            let n = self.seats[q].goods[i].min(i16::from(n));
+            if n > 0 {
+                self.seats[q].goods[i] -= n;
+                self.say(What::Lose, q, None, i, n, false);
+            }
+        }
+        for b in 0..KINDS {
+            // "another" card: not the one just played
+            if b != k && self.place[b] == Place::Built(p as u8) && matches!(CARDS[b].when, When::Play(t) if c.has(t)) {
+                self.carry_out(p, b, &CARDS[b].answer);
+            }
         }
     }
 
-    fn end_season(&mut self) {
-        if self.season == SEASONS || self.tracks == [TOP; 3] {
-            self.over = true;
+    fn lay(&mut self, p: usize, t: Tile, cell: usize) {
+        self.tiles[cell] = Some((t, p as u8));
+        self.say(What::Tile, p, None, cell, t as i16, false);
+        let b = map().bonus[cell];
+        for (i, n) in [(STONE, b.stone), (IRON, b.iron), (SEED, b.seed)] {
+            self.get(p, i, i16::from(n));
+        }
+        let beside = near(cell).filter(|&c| matches!(self.tiles[c], Some((Tile::Pool, _)))).count() as i16;
+        self.get(p, COIN, 2 * beside);
+        self.draw(p, b.card);
+        match t {
+            Tile::Pool => {
+                self.pools += 1;
+                self.standing(p, 1);
+            }
+            Tile::Grove if self.cover < COVER => {
+                self.cover += 1;
+                self.say(What::Cover, p, None, 0, i16::from(self.cover), false);
+                self.standing(p, 1);
+                if self.cover == 8 {
+                    self.warm(p);
+                }
+            }
+            _ => {}
+        }
+        for q in [p, 1 - p] {
+            self.answer(q, |w| w == When::Any(t) || (q == p && w == When::Mine(t)));
+        }
+    }
+
+    /// The next thing left to do, or the end of the action.
+    fn go_on(&mut self, p: usize) {
+        while let Some(x) = self.todo.pop() {
+            let possible = match x {
+                Phase::Tile(Tile::Pool) => self.pools < POOLS,
+                Phase::Tile(t) => self.room(p, t),
+                _ => true,
+            };
+            if possible {
+                self.phase = x;
+                return;
+            }
+        }
+        self.acted(p);
+    }
+
+    fn acted(&mut self, p: usize) {
+        self.phase = Phase::Work;
+        self.acted += 1;
+        if self.acted == 2 {
+            self.end_turn(p);
+        }
+    }
+
+    fn end_turn(&mut self, p: usize) {
+        self.acted = 0;
+        self.phase = Phase::Work;
+        if !self.seats[1 - p].passed {
+            self.turn = 1 - p;
+        } else if self.seats[p].passed {
+            self.end_year();
+        }
+    }
+
+    fn research_done(&mut self, p: usize) {
+        for b in 0..PROJECTS {
+            if self.place[b] == Place::Look(p as u8) {
+                self.place[b] = Place::Discard;
+            }
+        }
+        self.say(What::Reject, p, None, 0, 1, false);
+        self.turn = 1 - p;
+        self.phase = if p != self.first {
+            Phase::Work
+        } else if self.year == 1 {
+            Phase::Founder
+        } else {
+            Phase::Research
+        };
+    }
+
+    pub fn full(&self) -> bool {
+        self.warmth == WARMTH && self.cover == COVER && self.pools == POOLS
+    }
+
+    fn end_year(&mut self) {
+        let done = self.full() || self.year == YEARS;
+        if !done {
+            self.year += 1;
+            self.first = 1 - self.first;
+        }
+        self.say(What::Year, self.first, None, 0, i16::from(self.year), false);
+        for p in 0..N {
+            let q = &mut self.seats[p];
+            q.passed = false;
+            q.goods[HEAT] += std::mem::take(&mut q.goods[POWER]);
+            let (y, coins) = (q.yields, q.standing + q.yields[COIN]);
+            self.get(p, COIN, coins);
+            (1..6).for_each(|i| self.get(p, i, y[i]));
+        }
+        self.used = [false; KINDS];
+        self.turn = self.first;
+        if done {
+            self.phase = Phase::Last;
             return;
         }
-        self.season += 1;
-        self.used = [false; KINDS];
-        self.say(What::Season, self.first, None, 0, self.season as usize, false);
-        for p in 0..N {
-            self.seats[p].passed = false;
-            let y = self.seats[p].yields;
-            self.get(p, &y);
+        for p in [self.first, 1 - self.first] {
+            for _ in 0..4 {
+                self.deal_to(Place::Look(p as u8));
+            }
         }
-        self.plans();
+        self.phase = Phase::Research;
     }
 
-    /// Points that a card's `end` is worth to a seat now, if the card is or were built.
-    pub fn end_points(&self, p: usize, k: usize) -> i32 {
-        let built = self.place[k] == Place::Built(p as u8);
-        i32::from(match CARDS[k].end {
+    /// Points a card is worth to a seat now, if it is or were in play.
+    pub fn card_points(&self, p: usize, k: usize) -> i32 {
+        let (c, built) = (&CARDS[k], self.place[k] == Place::Built(p as u8));
+        i32::from(c.points) + match c.end {
             End::None => 0,
-            End::Tag(t, n) => (self.tagged(p, t) + usize::from(!built && CARDS[k].has(t))) as u8 / n,
-            End::Markers(n) => if built { self.markers[k] / n } else { 0 },
-        })
+            End::Tag(t, n) => ((self.tagged(p, t) + usize::from(!built && c.has(t))) / n as usize) as i32,
+            End::Markers(n) => if built { i32::from(self.markers[k] / n) } else { 0 },
+        }
     }
 
     pub fn points(&self, p: usize) -> Score {
-        let me = &self.seats[p];
-        let mut out = Score { steps: STEP_POINTS * i32::from(me.steps), tops: TOP_POINTS * i32::from(me.tops), ..Score::default() };
-        for k in self.at(Place::Built(p as u8)) {
-            out.cards += i32::from(CARDS[k].points);
-            let x = self.end_points(p, k);
-            if matches!(CARDS[k].end, End::Markers(_)) { out.markers += x } else { out.sets += x }
+        let i = p as u8;
+        let villages = (0..CELLS).filter(|&c| self.tiles[c] == Some((Tile::Village, i)));
+        Score {
+            standing: i32::from(self.seats[p].standing),
+            honours: PRIZE * self.honours.iter().filter(|x| **x == Some(i)).count() as i32,
+            // with two players there is no second prize; a tie is a win for both
+            contests: PRIZE * (0..CONTESTS).filter(|&c| self.contests[c].is_some() && self.standing_in(p, c) >= self.standing_in(1 - p, c)).count() as i32,
+            groves: self.tiles_of(p, Tile::Grove) as i32,
+            villages: villages.map(|c| near(c).filter(|&b| matches!(self.tiles[b], Some((Tile::Grove, _)))).count() as i32).sum(),
+            cards: self.at(Place::Built(i)).map(|k| self.card_points(p, k)).sum(),
         }
-        out
     }
-
     pub fn score(&self, p: usize) -> i32 {
         self.points(p).total()
     }
 
-    /// The seat that wins, or would if the game were over now.
+    /// The seat that wins, or would if the game were over now. (Still level: the second seat.)
     pub fn leader(&self) -> usize {
-        let key = |p: usize| (self.score(p), self.count(Place::Built(p as u8)), p);
+        let key = |p: usize| (self.score(p), self.seats[p].goods[COIN], p);
         usize::from(key(1) > key(0))
     }
 
     /// +1 and -1 for winning and losing, and `coef` for every point between them, up to `clip`.
     pub fn rewards(&self, coef: f64, clip: f64) -> [f32; N] {
         let w = self.leader();
-        let gap = f64::from(self.score(0) - self.score(1));
-        let x = coef * gap.clamp(-clip, clip);
+        let x = coef * f64::from(self.score(0) - self.score(1)).clamp(-clip, clip);
         [(if w == 0 { 1.0 + x } else { x - 1.0 }) as f32, (if w == 1 { 1.0 - x } else { -1.0 - x }) as f32]
     }
 
-    /// Deal anew what `seat` doesn't know: the other's hand and plans, and all luck to come.
+    /// Deal anew what `seat` doesn't know: the other's hand and looks, what the other left, and
+    /// all luck to come. (Rejected cards lie face down, but which ones is only the other's
+    /// secret; the seat is taken to have forgotten its own.)
     pub fn redeal(&mut self, seat: usize, rng: Rng) {
         self.rng = rng;
         self.quiet = true;
         let q = 1 - seat as u8;
-        let mut hidden: Vec<usize> = (0..KINDS).filter(|&k| [Place::Deck, Place::Hand(q), Place::Look(q)].contains(&self.place[k])).collect();
-        let places: Vec<Place> = hidden.iter().map(|&k| self.place[k]).collect();
+        let hidden = |k: usize, x: Place| match x {
+            Place::Deck | Place::Discard => true,
+            Place::Hand(i) | Place::Look(i) => i == q && k < PROJECTS,
+            _ => false,
+        };
+        let mut pool: Vec<usize> = (0..PROJECTS).filter(|&k| hidden(k, self.place[k])).collect();
+        let places: Vec<Place> = pool.iter().map(|&k| self.place[k]).collect();
         for x in places {
-            let k = hidden.swap_remove(self.rng.below(hidden.len()));
+            let k = pool.swap_remove(self.rng.below(pool.len()));
+            self.place[k] = x;
+        }
+        // founders the other is choosing from: any that are left
+        let mut pool: Vec<usize> = (PROJECTS..KINDS).filter(|&k| self.place[k] == Place::Look(q) || (self.place[k] == Place::Out && self.phase == Phase::Founder)).collect();
+        let places: Vec<Place> = pool.iter().map(|&k| self.place[k]).collect();
+        for x in places {
+            let k = pool.swap_remove(self.rng.below(pool.len()));
             self.place[k] = x;
         }
     }

@@ -1,253 +1,347 @@
-//! The cards: 48, one of each. What a card does is all in its fields, and `text` puts it in
-//! words, which the site shows, so the two can't disagree.
+//! The cards: 72 projects, one of each, and 8 founders, who players start as. They are this
+//! game's own. What a card does is all in its fields, and `text` puts it in words, which the
+//! site shows, so the two can't disagree.
 
-pub const KINDS: usize = 48;
+pub const PROJECTS: usize = 72;
+pub const FOUNDERS: usize = 8;
+/// Founders come after the projects.
+pub const KINDS: usize = PROJECTS + FOUNDERS;
 
-pub const STONE: usize = 0;
-pub const WATER: usize = 1;
-pub const SEED: usize = 2;
-pub const GOODS: [&str; 3] = ["stone", "water", "seed"];
-
-/// Raised with stone, water and seed, in this order.
-pub const TERRACES: usize = 0;
-pub const POND: usize = 1;
-pub const MEADOW: usize = 2;
-pub const TRACKS: [&str; 3] = ["terraces", "pond", "meadow"];
+pub const COIN: usize = 0;
+pub const STONE: usize = 1;
+pub const IRON: usize = 2;
+pub const SEED: usize = 3;
+pub const POWER: usize = 4;
+pub const HEAT: usize = 5;
+pub const GOODS: [&str; 6] = ["coins", "stone", "iron", "seedlings", "power", "heat"];
+const ONE: [&str; 6] = ["coin", "stone", "iron", "seedling", "power", "heat"];
 
 pub const WORKS: usize = 0;
-pub const WETLAND: usize = 1;
-pub const PLANT: usize = 2;
-pub const ANIMAL: usize = 3;
-pub const TAGS: [&str; 4] = ["Works", "Wetland", "Plant", "Animal"];
-const TAGGED: [[&str; 2]; 4] = [["Works card", "Works cards"], ["Wetland card", "Wetland cards"], ["Plant", "Plants"], ["Animal", "Animals"]];
+pub const RAIL: usize = 1;
+pub const ENERGY: usize = 2;
+pub const STUDY: usize = 3;
+pub const PLANT: usize = 4;
+pub const ANIMAL: usize = 5;
+pub const WETLAND: usize = 6;
+pub const VILLAGE: usize = 7;
+pub const TAGS: [&str; 8] = ["Works", "Rail", "Power", "Study", "Plant", "Animal", "Wetland", "Village"];
 
-pub type Three = [u8; 3];
+pub type Goods = [i8; 6];
+const O: Goods = [0; 6];
+const fn g(what: usize, n: i8) -> Goods {
+    let mut x = O;
+    x[what] = n;
+    x
+}
+const fn gg(a: usize, n: i8, b: usize, m: i8) -> Goods {
+    let mut x = g(a, n);
+    x[b] = m;
+    x
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Gauge {
+    Warmth,
+    Cover,
+    Pools,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Need {
     None,
-    AtLeast(usize, u8),
-    AtMost(usize, u8),
+    AtLeast(Gauge, u8),
+    AtMost(Gauge, u8),
+    Tags(usize, u8),
 }
 
-/// What makes a card that has been built pay out.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tile {
+    Pool,
+    Grove,
+    Village,
+}
+
+/// What makes a card in play answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum When {
     Never,
-    /// Its owner builds another card with this tag.
-    Build(usize),
-    /// Its owner raises this track.
-    Raise(usize),
-    /// Either player does.
-    AnyoneRaises(usize),
+    /// Its owner plays another card with this tag (jobs too).
+    Play(usize),
+    /// Its owner places this tile, or anyone does.
+    Mine(Tile),
+    Any(Tile),
 }
 
-/// Points at the end.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum End {
     None,
-    /// One for this many of the owner's cards with the tag, this one included.
     Tag(usize, u8),
-    /// One for this many markers on the card.
     Markers(u8),
 }
 
-/// Once a season, for its owner.
+/// What a card does when it is played, or each time it is used.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Use {
-    pub pay: Three,
-    pub get: Three,
-    pub raise: Three,
+pub struct Do {
+    pub get: Goods,
+    pub yields: Goods,
+    pub warmth: u8,
+    pub tiles: &'static [Tile],
+    pub standing: u8,
     pub draw: u8,
     pub mark: u8,
 }
-const USE: Use = Use { pay: [0; 3], get: [0; 3], raise: [0; 3], draw: 0, mark: 0 };
+pub const D: Do = Do { get: O, yields: O, warmth: 0, tiles: &[], standing: 0, draw: 0, mark: 0 };
 
-#[derive(Debug)]
 pub struct Card {
     pub name: &'static str,
+    pub cost: u8,
     pub tags: &'static [usize],
-    /// Done at once and discarded, not kept.
+    /// Done at once and turned face down: its tags count only while it is played.
     pub job: bool,
-    pub cost: Three,
     pub need: Need,
-    // when it is built
-    pub yields: Three,
-    pub get: Three,
-    pub raise: Three,
-    pub draw: u8,
+    pub now: Do,
+    /// The other player loses up to this much.
+    pub hit: Option<(usize, u8)>,
+    /// Markers for one of the owner's Animal cards that takes them.
+    pub feed: u8,
     pub points: i8,
-    // from then on
-    pub ability: Option<Use>,
-    /// One marker, and several.
+    /// Once a year: pay, then do.
+    pub ability: Option<(Goods, Do)>,
     pub marker: [&'static str; 2],
     pub when: When,
-    pub pays: Three,
-    /// Cards with this tag cost this much less stone.
-    pub cheaper: Option<(usize, u8)>,
+    pub answer: Do,
+    /// Cards with this tag (None: all) cost this much less.
+    pub cheaper: Option<(Option<usize>, u8)>,
     pub end: End,
 }
 const C: Card = Card {
-    name: "", tags: &[], job: false, cost: [0; 3], need: Need::None, yields: [0; 3], get: [0; 3], raise: [0; 3], draw: 0, points: 0,
-    ability: None, marker: ["", ""], when: When::Never, pays: [0; 3], cheaper: None, end: End::None,
+    name: "", cost: 0, tags: &[], job: false, need: Need::None, now: D, hit: None, feed: 0, points: 0, ability: None, marker: ["", ""],
+    when: When::Never, answer: D, cheaper: None, end: End::None,
 };
+const fn get(x: Goods) -> Do {
+    Do { get: x, ..D }
+}
+const fn yields(x: Goods) -> Do {
+    Do { yields: x, ..D }
+}
+const fn tiles(x: &'static [Tile]) -> Do {
+    Do { tiles: x, ..D }
+}
+const MARK: Do = Do { mark: 1, ..D };
+use Gauge::*;
+use Need::{AtLeast, AtMost};
 
+#[rustfmt::skip]
 pub static CARDS: [Card; KINDS] = [
-    // works
-    Card { name: "Site Hut", tags: &[WORKS], cost: [4, 0, 0], yields: [1, 0, 0], ..C },
-    Card { name: "Rope Crane", tags: &[WORKS], cost: [9, 0, 0], yields: [2, 0, 0], ..C },
-    Card { name: "Stonecutters", tags: &[WORKS], cost: [7, 0, 0], ability: Some(Use { pay: [0, 1, 0], get: [3, 0, 0], ..USE }), ..C },
-    Card { name: "Wind Pump", tags: &[WORKS, WETLAND], cost: [8, 0, 0], yields: [0, 1, 0], get: [0, 1, 0], ..C },
-    Card { name: "Rain Barrels", tags: &[WORKS], cost: [5, 0, 0], need: Need::AtMost(POND, 2), yields: [0, 1, 0], ..C },
-    Card { name: "Seed Library", tags: &[WORKS, PLANT], cost: [9, 0, 0], yields: [0, 0, 1], draw: 1, ..C },
-    Card { name: "Glasshouse", tags: &[WORKS], cost: [7, 0, 0], ability: Some(Use { pay: [0, 1, 0], get: [0, 0, 3], ..USE }), ..C },
-    Card { name: "Sluice Gate", tags: &[WORKS, WETLAND], cost: [5, 0, 0], when: When::AnyoneRaises(POND), pays: [0, 1, 0], points: 1, ..C },
-    Card { name: "Footpath", tags: &[WORKS], cost: [8, 0, 0], yields: [1, 0, 0], end: End::Tag(WORKS, 2), ..C },
-    Card { name: "Bird Hide", tags: &[WORKS], cost: [6, 0, 0], end: End::Tag(ANIMAL, 1), ..C },
-    Card { name: "Quarry Railway", tags: &[WORKS], cost: [8, 0, 0], yields: [1, 0, 0], cheaper: Some((WORKS, 2)), ..C },
-    Card { name: "Warden's Lodge", tags: &[WORKS], cost: [7, 0, 0], ability: Some(Use { pay: [1, 0, 0], draw: 1, ..USE }), points: 1, ..C },
-    Card { name: "Drystone Wall", tags: &[WORKS], cost: [8, 0, 0], raise: [1, 0, 0], points: 1, ..C },
-    Card { name: "Lime Kiln", tags: &[WORKS], cost: [10, 0, 0], yields: [3, 0, 0], points: -4, ..C },
-    Card { name: "Footbridge", tags: &[WORKS, WETLAND], cost: [9, 0, 0], need: Need::AtLeast(POND, 3), points: 4, ..C },
-    Card { name: "Field School", tags: &[WORKS], cost: [5, 0, 0], when: When::Build(ANIMAL), pays: [3, 0, 0], points: 1, ..C },
-    // wetland
-    Card { name: "Hillside Spring", tags: &[WETLAND], cost: [8, 0, 0], get: [0, 2, 0], raise: [0, 1, 0], ..C },
-    Card { name: "Duckweed", tags: &[WETLAND, PLANT], cost: [4, 0, 0], need: Need::AtLeast(POND, 1), get: [0, 0, 2], end: End::Tag(WETLAND, 3), ..C },
-    Card { name: "Reed Bed", tags: &[WETLAND, PLANT], cost: [10, 0, 0], need: Need::AtLeast(POND, 2), yields: [0, 1, 1], ..C },
-    Card { name: "Water Lilies", tags: &[WETLAND, PLANT], cost: [6, 1, 0], need: Need::AtLeast(POND, 4), yields: [0, 0, 1], points: 2, ..C },
-    Card { name: "Crested Newts", tags: &[WETLAND, ANIMAL], cost: [5, 0, 0], need: Need::AtLeast(POND, 2), ability: Some(Use { mark: 1, ..USE }), marker: ["newt", "newts"], end: End::Markers(2), ..C },
-    Card { name: "Dragonflies", tags: &[WETLAND, ANIMAL], cost: [6, 0, 0], when: When::Raise(POND), pays: [0, 0, 2], points: 1, ..C },
-    Card { name: "Kingfisher", tags: &[WETLAND, ANIMAL], cost: [9, 1, 0], need: Need::AtLeast(POND, 5), points: 5, ..C },
-    Card { name: "Otter Holt", tags: &[WETLAND, ANIMAL], cost: [8, 0, 0], need: Need::AtLeast(POND, 6), end: End::Tag(WETLAND, 1), ..C },
-    Card { name: "Tufa Cascade", tags: &[WETLAND], cost: [7, 3, 0], raise: [1, 1, 0], ..C },
-    Card { name: "Deep Well", tags: &[WETLAND, WORKS], cost: [12, 0, 0], yields: [0, 2, 0], ..C },
-    Card { name: "Heronry", tags: &[WETLAND, ANIMAL], cost: [8, 0, 0], need: Need::AtLeast(POND, 3), ability: Some(Use { pay: [0, 1, 0], mark: 1, ..USE }), marker: ["nest", "nests"], end: End::Markers(1), ..C },
-    // plants
-    Card { name: "Star Moss", tags: &[PLANT], cost: [5, 0, 0], need: Need::AtMost(TERRACES, 2), yields: [0, 0, 1], ..C },
-    Card { name: "Bee Orchids", tags: &[PLANT], cost: [6, 0, 2], need: Need::AtLeast(MEADOW, 3), points: 4, ..C },
-    Card { name: "Birch Scrub", tags: &[PLANT], cost: [6, 0, 0], need: Need::AtLeast(TERRACES, 1), yields: [0, 0, 1], get: [0, 0, 1], ..C },
-    Card { name: "Wildflower Strip", tags: &[PLANT], cost: [7, 0, 0], get: [0, 0, 2], raise: [0, 0, 1], ..C },
-    Card { name: "Old Oak", tags: &[PLANT], cost: [6, 0, 1], need: Need::AtLeast(TERRACES, 3), ability: Some(Use { pay: [0, 1, 0], mark: 1, ..USE }), marker: ["ring", "rings"], end: End::Markers(1), ..C },
-    Card { name: "Fern Gully", tags: &[PLANT, WETLAND], cost: [6, 0, 0], cheaper: Some((PLANT, 2)), end: End::Tag(PLANT, 3), ..C },
-    Card { name: "Ivy Wall", tags: &[PLANT], cost: [5, 0, 0], when: When::AnyoneRaises(TERRACES), pays: [0, 0, 1], points: 1, ..C },
-    Card { name: "Orchard", tags: &[PLANT], cost: [10, 0, 0], yields: [1, 0, 1], ..C },
-    Card { name: "Hazel Coppice", tags: &[PLANT], cost: [7, 0, 0], ability: Some(Use { pay: [0, 0, 1], get: [3, 0, 0], ..USE }), ..C },
-    Card { name: "Fungus Threads", tags: &[PLANT], cost: [7, 0, 0], need: Need::AtLeast(TERRACES, 2), ability: Some(Use { pay: [0, 0, 3], raise: [0, 0, 1], ..USE }), ..C },
-    Card { name: "Weeping Willow", tags: &[PLANT, WETLAND], cost: [8, 0, 0], need: Need::AtLeast(MEADOW, 2), ability: Some(Use { pay: [0, 3, 0], raise: [0, 1, 0], ..USE }), ..C },
-    // animals
-    Card { name: "Grazing Sheep", tags: &[ANIMAL], cost: [7, 0, 0], need: Need::AtLeast(MEADOW, 2), yields: [2, 0, 0], ..C },
-    Card { name: "Bumblebees", tags: &[ANIMAL], cost: [5, 0, 0], when: When::Build(PLANT), pays: [0, 0, 2], points: 1, ..C },
-    Card { name: "Peregrines", tags: &[ANIMAL], cost: [9, 0, 0], need: Need::AtLeast(TERRACES, 5), points: 5, ..C },
-    Card { name: "Bat Roost", tags: &[ANIMAL], cost: [6, 0, 0], ability: Some(Use { pay: [1, 0, 0], mark: 1, ..USE }), marker: ["bat", "bats"], end: End::Markers(2), points: 1, ..C },
-    Card { name: "Badger Sett", tags: &[ANIMAL], cost: [7, 0, 0], ability: Some(Use { pay: [4, 0, 0], raise: [1, 0, 0], ..USE }), ..C },
-    Card { name: "Chalkhill Blues", tags: &[ANIMAL], cost: [6, 0, 1], need: Need::AtLeast(MEADOW, 4), end: End::Tag(PLANT, 1), ..C },
-    // jobs
-    Card { name: "Volunteer Day", job: true, cost: [1, 0, 0], get: [5, 0, 0], ..C },
-    Card { name: "Cloudburst", job: true, cost: [5, 0, 0], get: [0, 1, 0], raise: [0, 1, 0], ..C },
-    Card { name: "Last Blast", job: true, cost: [3, 0, 0], raise: [1, 0, 0], ..C },
-    Card { name: "Open Day", job: true, cost: [4, 0, 0], get: [0, 1, 1], draw: 2, ..C },
+    Card { name: "Site Hut", cost: 5, tags: &[WORKS], now: yields(g(COIN, 1)), ..C },
+    Card { name: "Rope Crane", cost: 9, tags: &[WORKS], now: Do { get: g(STONE, 2), yields: g(STONE, 1), ..D }, ..C },
+    Card { name: "Stonecutters", cost: 9, tags: &[WORKS], ability: Some((g(POWER, 1), get(g(STONE, 2)))), ..C },
+    Card { name: "Wind Pump", cost: 9, tags: &[WORKS, ENERGY], now: yields(g(POWER, 1)), points: 1, ..C },
+    Card { name: "Rain Barrels", cost: 8, tags: &[WORKS, WETLAND], need: AtMost(Pools, 3), now: yields(g(SEED, 1)), ..C },
+    Card { name: "Seed Library", cost: 9, tags: &[STUDY, PLANT], now: Do { get: g(SEED, 2), draw: 2, ..D }, ..C },
+    Card { name: "Glasshouse", cost: 14, tags: &[WORKS, PLANT], now: yields(gg(SEED, 2, POWER, -1)), ..C },
+    Card { name: "Sluice Gate", cost: 11, tags: &[WORKS, WETLAND], when: When::Any(Tile::Pool), answer: get(g(COIN, 3)), ..C },
+    Card { name: "Footpath", cost: 9, tags: &[WORKS], now: yields(g(COIN, 1)), points: 1, ..C },
+    Card { name: "Bird Hide", cost: 7, tags: &[STUDY], now: Do { draw: 1, ..D }, end: End::Tag(ANIMAL, 2), ..C },
+    Card { name: "Quarry Railway", cost: 13, tags: &[RAIL, WORKS], now: yields(g(COIN, 1)), cheaper: Some((Some(RAIL), 3)), ..C },
+    Card { name: "Warden's Lodge", cost: 12, tags: &[STUDY], ability: Some((g(COIN, 2), Do { draw: 1, ..D })), ..C },
+    Card { name: "Drystone Wall", cost: 8, tags: &[WORKS], points: 2, ..C },
+    Card { name: "Lime Kiln", cost: 12, tags: &[WORKS, ENERGY], now: yields(gg(COIN, 1, HEAT, 2)), ..C },
+    Card { name: "Footbridge", cost: 13, tags: &[WORKS, WETLAND], need: AtLeast(Pools, 3), now: yields(g(COIN, 1)), points: 2, ..C },
+    Card { name: "Field School", cost: 11, tags: &[STUDY], cheaper: Some((None, 1)), points: 1, ..C },
+    Card { name: "Hillside Spring", cost: 15, tags: &[WETLAND], now: tiles(&[Tile::Pool]), ..C },
+    Card { name: "Duckweed", cost: 8, tags: &[WETLAND, PLANT], need: AtLeast(Pools, 2), now: yields(g(SEED, 1)), ..C },
+    Card { name: "Reed Bed", cost: 17, tags: &[WETLAND, PLANT], need: AtLeast(Pools, 4), now: yields(g(SEED, 2)), points: 1, ..C },
+    Card { name: "Water Lilies", cost: 12, tags: &[WETLAND, PLANT], need: AtLeast(Pools, 6), now: get(g(SEED, 3)), points: 2, ..C },
+    Card { name: "Crested Newts", cost: 9, tags: &[WETLAND, ANIMAL], need: AtLeast(Pools, 3), ability: Some((O, MARK)), marker: ["newt", "newts"], end: End::Markers(2), ..C },
+    Card { name: "Dragonflies", cost: 10, tags: &[WETLAND, ANIMAL], when: When::Any(Tile::Pool), answer: MARK, marker: ["dragonfly", "dragonflies"], end: End::Markers(2), ..C },
+    Card { name: "Kingfisher", cost: 11, tags: &[WETLAND, ANIMAL], need: AtLeast(Pools, 6), points: 3, ..C },
+    Card { name: "Otter Holt", cost: 13, tags: &[WETLAND, ANIMAL], need: AtLeast(Pools, 5), now: yields(g(SEED, -1)), ability: Some((O, MARK)), marker: ["otter", "otters"], end: End::Markers(1), ..C },
+    Card { name: "Tufa Cascade", cost: 28, tags: &[WETLAND], now: tiles(&[Tile::Pool, Tile::Pool]), ..C },
+    Card { name: "Deep Well", cost: 19, tags: &[WORKS, WETLAND], now: Do { yields: g(COIN, 1), tiles: &[Tile::Pool], ..D }, ..C },
+    Card { name: "Heronry", cost: 11, tags: &[WETLAND, ANIMAL], need: AtLeast(Cover, 5), when: When::Mine(Tile::Grove), answer: MARK, marker: ["nest", "nests"], points: 1, end: End::Markers(1), ..C },
+    Card { name: "Star Moss", cost: 8, tags: &[PLANT], need: AtLeast(Warmth, 3), now: yields(g(SEED, 1)), ..C },
+    Card { name: "Bee Orchids", cost: 9, tags: &[PLANT], need: AtLeast(Warmth, 10), now: get(g(SEED, 2)), points: 2, ..C },
+    Card { name: "Birch Scrub", cost: 15, tags: &[PLANT], need: AtLeast(Warmth, 6), now: yields(g(SEED, 2)), ..C },
+    Card { name: "Wildflower Strip", cost: 20, tags: &[PLANT], need: AtLeast(Warmth, 8), now: tiles(&[Tile::Grove]), ..C },
+    Card { name: "Old Oak", cost: 10, tags: &[PLANT], need: AtLeast(Cover, 4), ability: Some((O, MARK)), marker: ["ring", "rings"], points: 1, end: End::Markers(3), ..C },
+    Card { name: "Fern Gully", cost: 8, tags: &[PLANT], now: get(g(SEED, 2)), cheaper: Some((Some(PLANT), 2)), ..C },
+    Card { name: "Ivy Wall", cost: 8, tags: &[WORKS, PLANT], when: When::Mine(Tile::Grove), answer: get(g(COIN, 3)), points: 1, ..C },
+    Card { name: "Orchard", cost: 16, tags: &[PLANT], need: AtLeast(Warmth, 9), now: yields(gg(COIN, 2, SEED, 1)), ..C },
+    Card { name: "Hazel Coppice", cost: 8, tags: &[PLANT], ability: Some((g(SEED, 1), get(g(COIN, 4)))), ..C },
+    Card { name: "Fungus Threads", cost: 9, tags: &[PLANT, STUDY], when: When::Play(PLANT), answer: get(g(SEED, 2)), ..C },
+    Card { name: "Weeping Willow", cost: 17, tags: &[WETLAND, PLANT], need: AtLeast(Pools, 5), now: Do { get: g(SEED, 6), ..D }, points: 1, ..C },
+    Card { name: "Grazing Sheep", cost: 14, tags: &[ANIMAL], need: AtLeast(Cover, 3), now: yields(g(COIN, 1)), ability: Some((O, MARK)), marker: ["lamb", "lambs"], end: End::Markers(2), ..C },
+    Card { name: "Bumblebees", cost: 9, tags: &[ANIMAL], when: When::Play(PLANT), answer: MARK, marker: ["nest", "nests"], end: End::Markers(2), ..C },
+    Card { name: "Peregrines", cost: 14, tags: &[ANIMAL], need: AtLeast(Cover, 7), ability: Some((O, MARK)), marker: ["chick", "chicks"], end: End::Markers(1), ..C },
+    Card { name: "Bat Roost", cost: 7, tags: &[ANIMAL], hit: Some((SEED, 2)), points: 1, ..C },
+    Card { name: "Badger Sett", cost: 8, tags: &[ANIMAL], need: AtLeast(Cover, 2), now: yields(g(HEAT, 1)), points: 1, ..C },
+    Card { name: "Chalkhill Blues", cost: 8, tags: &[PLANT, ANIMAL], need: AtLeast(Warmth, 12), end: End::Tag(PLANT, 2), ..C },
+    Card { name: "Volunteer Day", cost: 3, tags: &[WORKS], job: true, now: get(g(STONE, 4)), ..C },
+    Card { name: "Cloudburst", cost: 14, tags: &[WETLAND], job: true, now: tiles(&[Tile::Pool]), ..C },
+    Card { name: "Last Blast", cost: 15, tags: &[], job: true, now: Do { get: g(STONE, 2), warmth: 1, ..D }, hit: Some((SEED, 3)), ..C },
+    Card { name: "Open Day", cost: 8, tags: &[VILLAGE], job: true, now: yields(g(COIN, 2)), ..C },
+    Card { name: "Solar Roofs", cost: 11, tags: &[WORKS, ENERGY], now: yields(gg(COIN, 1, POWER, 1)), ..C },
+    Card { name: "Hilltop Turbines", cost: 14, tags: &[ENERGY], need: AtLeast(Cover, 3), now: yields(g(POWER, 2)), points: 1, ..C },
+    Card { name: "Waterwheel", cost: 10, tags: &[WORKS, ENERGY, WETLAND], need: AtLeast(Pools, 3), now: yields(g(POWER, 2)), ..C },
+    Card { name: "Heat Pumps", cost: 9, tags: &[WORKS, ENERGY], now: yields(gg(POWER, -1, HEAT, 4)), ..C },
+    Card { name: "Iron Siding", cost: 11, tags: &[RAIL], now: yields(g(IRON, 1)), ..C },
+    Card { name: "Night Freight", cost: 7, tags: &[RAIL], job: true, now: get(g(IRON, 4)), ..C },
+    Card { name: "Compost Train", cost: 22, tags: &[RAIL], job: true, now: Do { get: g(SEED, 1), warmth: 2, ..D }, hit: Some((SEED, 2)), ..C },
+    Card { name: "Water Train", cost: 20, tags: &[RAIL, WETLAND], job: true, now: Do { tiles: &[Tile::Pool], draw: 2, ..D }, ..C },
+    Card { name: "Dining Car", cost: 13, tags: &[RAIL], now: yields(g(COIN, 2)), points: 1, ..C },
+    Card { name: "Viaduct", cost: 20, tags: &[RAIL, WORKS], points: 2, end: End::Tag(RAIL, 1), ..C },
+    Card { name: "Weather Station", cost: 8, tags: &[STUDY], now: Do { draw: 1, ..D }, points: 1, ..C },
+    Card { name: "Soil Lab", cost: 11, tags: &[STUDY, WORKS], ability: Some((g(POWER, 1), Do { draw: 1, ..D })), points: 1, ..C },
+    Card { name: "Animal Survey", cost: 7, tags: &[STUDY], job: true, need: Need::Tags(ANIMAL, 1), feed: 2, now: Do { draw: 1, ..D }, ..C },
+    Card { name: "Old Maps", cost: 7, tags: &[STUDY], job: true, now: Do { draw: 3, ..D }, ..C },
+    Card { name: "Winter Lectures", cost: 11, tags: &[STUDY], need: Need::Tags(STUDY, 2), when: When::Play(STUDY), answer: Do { draw: 1, ..D }, points: 2, ..C },
+    Card { name: "Chalk Cottages", cost: 21, tags: &[WORKS, VILLAGE], now: Do { yields: gg(COIN, 3, POWER, -1), tiles: &[Tile::Village], ..D }, ..C },
+    Card { name: "Terrace Houses", cost: 24, tags: &[WORKS, VILLAGE], need: AtLeast(Cover, 4), now: Do { yields: g(COIN, 3), tiles: &[Tile::Village], ..D }, ..C },
+    Card { name: "Market Square", cost: 11, tags: &[WORKS, VILLAGE], now: yields(g(COIN, 1)), when: When::Any(Tile::Village), answer: get(g(COIN, 3)), ..C },
+    Card { name: "Quarry Inn", cost: 14, tags: &[WORKS, VILLAGE], need: Need::Tags(VILLAGE, 1), now: yields(g(COIN, 3)), ..C },
+    Card { name: "Compost Heaps", cost: 9, tags: &[PLANT, ENERGY], now: Do { get: g(SEED, 1), yields: g(HEAT, 2), ..D }, ..C },
+    Card { name: "Hedge Planting", cost: 21, tags: &[PLANT], job: true, now: tiles(&[Tile::Grove]), ..C },
+    Card { name: "Beavers", cost: 10, tags: &[WETLAND, ANIMAL], need: AtLeast(Pools, 4), ability: Some((g(COIN, 11), tiles(&[Tile::Pool]))), points: 1, ..C },
+    Card { name: "Charcoal Burners", cost: 7, tags: &[ENERGY], ability: Some((g(SEED, 1), get(g(HEAT, 4)))), ..C },
+    Card { name: "Bell Foundry", cost: 13, tags: &[WORKS, ENERGY], ability: Some((g(POWER, 3), Do { standing: 1, ..D })), ..C },
+    // founders: `cost` is unused
+    Card { name: "The Stoneyard", tags: &[WORKS], now: Do { get: gg(COIN, 40, STONE, 4), yields: g(STONE, 1), ..D }, ..C },
+    Card { name: "Branch Line Company", tags: &[RAIL], now: Do { get: gg(COIN, 36, IRON, 3), yields: g(IRON, 1), ..D }, ..C },
+    Card { name: "Seed Merchants", tags: &[PLANT], now: Do { get: gg(COIN, 36, SEED, 3), yields: g(SEED, 1), ..D }, cheaper: Some((Some(PLANT), 2)), ..C },
+    Card { name: "Power Cooperative", tags: &[ENERGY], now: Do { get: g(COIN, 42), yields: g(POWER, 1), ..D }, when: When::Play(ENERGY), answer: get(g(COIN, 4)), ..C },
+    Card { name: "Natural History Society", tags: &[STUDY], now: Do { get: g(COIN, 40), draw: 3, ..D }, when: When::Play(ANIMAL), answer: get(g(COIN, 3)), ..C },
+    Card { name: "Parish Council", tags: &[VILLAGE], now: Do { get: g(COIN, 41), yields: g(COIN, 2), ..D }, when: When::Any(Tile::Village), answer: get(g(COIN, 3)), ..C },
+    Card { name: "Bathing Club", tags: &[WETLAND], now: Do { get: gg(COIN, 42, HEAT, 2), ..D }, when: When::Any(Tile::Pool), answer: get(g(COIN, 2)), ..C },
+    Card { name: "The Benefactor", tags: &[], now: get(g(COIN, 57)), ..C },
 ];
 
 impl Card {
     pub fn has(&self, tag: usize) -> bool {
         self.tags.contains(&tag)
     }
+    /// Whether it can hold markers.
+    pub fn holds(&self) -> bool {
+        matches!(self.end, End::Markers(_))
+    }
 }
 
-/// "2 stone and 1 water"
-fn goods(x: &Three) -> String {
-    listed((0..3).filter(|&i| x[i] > 0).map(|i| format!("{} {}", x[i], GOODS[i])).collect())
+/// Before the numbers a player sees: the ground starts frozen.
+pub fn degrees(step: u8) -> i32 {
+    2 * i32::from(step) - 20
 }
 
 fn listed(mut x: Vec<String>) -> String {
     let Some(last) = x.pop() else { return String::new() };
     if x.is_empty() { last } else { format!("{} and {last}", x.join(", ")) }
 }
-
-fn raising(x: &Three) -> String {
-    let one = |i: usize| format!("the {}{}", TRACKS[i], if x[i] > 1 { format!(" {} steps", x[i]) } else { String::new() });
-    format!("raise {}", listed((0..3).filter(|&i| x[i] > 0).map(one).collect()))
+fn count(n: i8, i: usize) -> String {
+    format!("{n} {}", if n == 1 { ONE[i] } else { GOODS[i] })
 }
-
-fn drawing(n: u8) -> String {
-    if n == 1 { "draw a card".into() } else { format!("draw {n} cards") }
+fn goods(x: &Goods) -> String {
+    listed((0..6).filter(|&i| x[i] > 0).map(|i| count(x[i], i)).collect())
 }
-
-fn some(x: &Three) -> bool {
+fn tile_name(t: Tile) -> &'static str {
+    match t {
+        Tile::Pool => "pool",
+        Tile::Grove => "grove",
+        Tile::Village => "village",
+    }
+}
+fn a_tag(t: usize) -> String {
+    match t {
+        ANIMAL => "an Animal card".into(),
+        _ => format!("a {} card", TAGS[t]),
+    }
+}
+fn some(x: &Goods) -> bool {
     x.iter().any(|&n| n > 0)
 }
 
+/// "get 2 stone, draw a card"
+fn doing(d: &Do, marker: &str) -> String {
+    let mut out = Vec::new();
+    if some(&d.get) {
+        out.push(format!("get {}", goods(&d.get)));
+    }
+    if d.warmth > 0 {
+        out.push(format!("raise the warmth {}", if d.warmth == 1 { "a step".into() } else { format!("{} steps", d.warmth) }));
+    }
+    if let Some(&t) = d.tiles.first() {
+        out.push(if d.tiles.len() == 1 { format!("place a {}", tile_name(t)) } else { format!("place {} {}s", d.tiles.len(), tile_name(t)) });
+    }
+    if d.standing > 0 {
+        out.push(format!("raise your standing by {}", d.standing));
+    }
+    if d.draw > 0 {
+        out.push(if d.draw == 1 { "draw a card".into() } else { format!("draw {} cards", d.draw) });
+    }
+    if d.mark > 0 {
+        out.push(format!("add {} {marker}", if marker.starts_with(['o', 'e']) { "an" } else { "a" }));
+    }
+    listed(out)
+}
 fn sentence(s: &str) -> String {
     s[..1].to_uppercase() + &s[1..] + "."
 }
 
 pub fn need_text(k: usize) -> String {
-    let is = |t: usize| if t == TERRACES { "Terraces" } else if t == POND { "Pond" } else { "Meadow" };
+    let show = |w: Gauge, n: u8| match w {
+        Warmth => format!("Warmth {}°", degrees(n)).replace('-', "−"),
+        Cover => format!("Cover {n}%"),
+        Pools => format!("{n} pools"),
+    };
     match CARDS[k].need {
         Need::None => String::new(),
-        Need::AtLeast(t, n) => format!("{} at {n} or higher", is(t)),
-        Need::AtMost(t, n) => format!("{} at {n} or lower", is(t)),
+        AtLeast(w, n) => format!("{} or more", show(w, n)),
+        AtMost(w, n) => format!("{} or fewer", show(w, n)),
+        Need::Tags(t, n) => format!("{n} {} tag{}", TAGS[t], if n == 1 { "" } else { "s" }),
     }
 }
 
 /// What the card does, in words.
 pub fn text(k: usize) -> String {
-    let c = &CARDS[k];
-    let mut out = Vec::new();
-    if some(&c.yields) {
-        let more: Vec<String> = (0..3).filter(|&i| c.yields[i] > 0).map(|i| format!("{} {}", c.yields[i], GOODS[i])).collect();
-        out.push(format!("{} more every season.", listed(more)));
+    let (c, mut out) = (&CARDS[k], Vec::new());
+    let y = &c.now.yields;
+    if some(y) {
+        out.push(format!("{} more every year.", goods(y)));
     }
-    let mut now = Vec::new();
-    if some(&c.raise) {
-        now.push(raising(&c.raise));
+    for i in (0..6).filter(|&i| y[i] < 0) {
+        out.push(format!("{} less every year.", count(-y[i], i)));
     }
-    if some(&c.get) {
-        now.push(format!("get {}", goods(&c.get)));
-    }
-    if c.draw > 0 {
-        now.push(drawing(c.draw));
-    }
+    let now = doing(&c.now, "");
     if !now.is_empty() {
-        out.push(sentence(&listed(now)));
+        out.push(if k < PROJECTS { sentence(&now) } else { sentence(&now.replacen("get", "start with", 1)) });
     }
-    if let Some(u) = &c.ability {
-        let mut does = Vec::new();
-        if some(&u.pay) {
-            does.push(format!("pay {}", goods(&u.pay)));
-        }
-        if some(&u.get) {
-            does.push(format!("get {}", goods(&u.get)));
-        }
-        if some(&u.raise) {
-            does.push(raising(&u.raise));
-        }
-        if u.draw > 0 {
-            does.push(drawing(u.draw));
-        }
-        if u.mark > 0 {
-            does.push(format!("add a {}", c.marker[0]));
-        }
-        out.push(format!("Once a season: {}.", does.join(", ")));
+    if let Some((i, n)) = c.hit {
+        out.push(format!("The other player loses up to {}.", count(n as i8, i)));
     }
-    let gets = goods(&c.pays);
+    if c.feed > 0 {
+        out.push(format!("Add {} markers to one of your cards that collects animals or nests.", c.feed));
+    }
+    if let Some((pay, d)) = &c.ability {
+        let pay = if some(pay) { format!("pay {}, then ", goods(pay)) } else { String::new() };
+        out.push(format!("Once a year: {pay}{}.", doing(d, c.marker[0])));
+    }
+    let answer = doing(&c.answer, c.marker[0]);
     match c.when {
         When::Never => {}
-        When::Build(t) => out.push(format!("When you build {} {}, get {gets}.", if c.has(t) { "another" } else if t == ANIMAL { "an" } else { "a" }, TAGGED[t][0])),
-        When::Raise(t) => out.push(format!("When you raise the {}, get {gets}.", TRACKS[t])),
-        When::AnyoneRaises(t) => out.push(format!("When either player raises the {}, get {gets}.", TRACKS[t])),
+        When::Play(t) => out.push(format!("When you play {}{}, {answer}.", if c.has(t) { "another " } else { "" }, if c.has(t) { a_tag(t).split_once(' ').unwrap().1.to_string() } else { a_tag(t) })),
+        When::Mine(t) => out.push(format!("When you place a {}, {answer}.", tile_name(t))),
+        When::Any(t) => out.push(format!("When either player places a {}, {answer}.", tile_name(t))),
     }
-    if let Some((t, n)) = c.cheaper {
-        out.push(format!("Your other {} cost {n} less stone.", TAGGED[t][1]));
+    match c.cheaper {
+        None => {}
+        Some((None, n)) => out.push(format!("Your cards cost {n} less.")),
+        Some((Some(t), n)) => out.push(format!("Your {} cards cost {n} less.", TAGS[t])),
     }
     if c.points != 0 {
-        out.push(if c.points < 0 { format!("Lose {} points.", -c.points) } else { format!("{} point{}.", c.points, if c.points == 1 { "" } else { "s" }) });
+        out.push(format!("{} point{}.", c.points, if c.points == 1 { "" } else { "s" }));
     }
-    let every = |n: u8, one: &str, more: &str| if n == 1 { one.to_string() } else { format!("{n} {more}") };
     match c.end {
         End::None => {}
-        End::Tag(t, n) => out.push(format!("At the end, 1 point for every {} you have{}.", every(n, TAGGED[t][0], TAGGED[t][1]), if c.has(t) { ", this one included" } else { "" })),
-        End::Markers(n) => out.push(format!("1 point for every {}.", every(n, c.marker[0], c.marker[1]))),
+        End::Tag(t, n) => out.push(format!("1 point for every {} you have{}.", if n == 1 { format!("{} tag", TAGS[t]) } else { format!("{n} {} tags", TAGS[t]) }, if c.has(t) { ", this one included" } else { "" })),
+        End::Markers(n) => out.push(format!("1 point for every {}.", if n == 1 { c.marker[0].to_string() } else { format!("{n} {}", c.marker[1]) })),
     }
     out.join(" ")
 }

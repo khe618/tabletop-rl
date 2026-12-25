@@ -3,6 +3,7 @@
 
 pub mod bots;
 pub mod cards;
+pub mod map;
 pub mod obs;
 pub mod rng;
 pub mod state;

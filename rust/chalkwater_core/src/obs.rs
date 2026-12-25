@@ -1,13 +1,16 @@
 //! What a seat sees. First facts about the table (`REST`), then one block of the same facts
-//! for every card, so that a network can read them all with the same weights (`ITEMS` in
-//! `tabletop_rl/games/chalkwater/env.py`).
+//! for every card and one for every cell of the map, so that a network can read each set with
+//! the same weights (`ITEMS` in `tabletop_rl/games/chalkwater/env.py`). What a card does isn't
+//! in it: the network keeps numbers of its own for every card and cell (`item_ids`).
 
 use crate::cards::*;
+use crate::map::{map, near, CELLS};
 use crate::state::*;
 
-pub const REST: usize = 72;
-pub const ITEM: usize = KINDS + 21;
-pub const OBS_DIM: usize = REST + KINDS * ITEM;
+pub const REST: usize = 117;
+pub const ITEM: usize = 20;
+pub const CELL: usize = 21;
+pub const OBS_DIM: usize = REST + KINDS * ITEM + CELLS * CELL;
 
 struct Out<'a> {
     row: &'a mut [f32],
@@ -25,75 +28,118 @@ impl Out<'_> {
     fn n(&mut self, x: usize, scale: f32) {
         self.put(x as f32 / scale);
     }
-    fn three(&mut self, x: &Three, scale: f32) {
-        x.iter().for_each(|&n| self.n(n as usize, scale));
+    fn i(&mut self, x: i16, scale: f32) {
+        self.put(f32::from(x) / scale);
     }
 }
 
 pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     let mut o = Out { row, at: 0 };
     let q = 1 - p;
-    let (me, other) = (&s.seats[p], &s.seats[q]);
-    let (mine, theirs) = (Place::Built(p as u8), Place::Built(q as u8));
     let turn = s.turn == p && !s.over;
+    let mine = Place::Built(p as u8);
 
     o.flag(turn);
-    o.flag(s.keep > 0);
-    o.n(if turn { s.keep as usize } else { 0 }, 3.0);
-    o.n(s.season as usize, 10.0);
-    (0..3).for_each(|n| o.flag(SEASONS - s.season == n));
+    for x in [Phase::Founder, Phase::Research, Phase::Work, Phase::Sale, Phase::Tile(Tile::Pool), Phase::Tile(Tile::Grove), Phase::Tile(Tile::Village), Phase::Last] {
+        o.flag(turn && s.phase == x);
+    }
+    o.flag(turn && matches!(s.phase, Phase::Feed(_)));
+    o.n(s.year as usize, 12.0);
     o.flag(s.first == p);
     o.flag(p == 1);
-    o.flag(me.passed);
-    o.flag(other.passed);
-    for x in [me, other] {
-        o.three(&x.goods, 15.0);
-        o.three(&x.yields, 8.0);
-        o.n(x.steps as usize, 12.0);
+    o.flag(turn && s.acted > 0);
+    for i in [p, q] {
+        let x = &s.seats[i];
+        o.flag(x.passed);
+        (0..6).for_each(|g| o.i(x.goods[g], if g == COIN { 50.0 } else { 12.0 }));
+        (0..6).for_each(|g| o.i(x.yields[g], if g == COIN { 20.0 } else { 6.0 }));
+        o.i(x.standing, 40.0);
+        (0..TAGS.len()).for_each(|t| o.n(s.tagged(i, t), 6.0));
+        o.n(s.count(Place::Hand(i as u8)), 12.0);
+        o.n(s.count(Place::Built(i as u8)), 20.0);
+        o.n(s.tiles_of(i, Tile::Grove), 8.0);
+        o.n(s.tiles_of(i, Tile::Village), 5.0);
+        o.flag(x.goods[SEED] >= PLANTING);
+        o.flag(x.goods[HEAT] >= HEATING);
+        o.put(s.score(i) as f32 / 60.0);
     }
-    (0..3).for_each(|t| o.flag(me.goods[t] >= WORK_COST[t]));
-    for t in 0..3 {
-        o.n(s.tracks[t] as usize, 8.0);
-        (1..=TOP).for_each(|n| o.flag(s.tracks[t] >= n));
+    o.put(((s.score(p) - s.score(q)) as f32 / 15.0).clamp(-3.0, 3.0));
+    for (n, top) in [(s.warmth, WARMTH), (s.cover, COVER), (s.pools, POOLS)] {
+        o.n(n as usize, f32::from(top));
+        o.flag(n == top);
     }
-    let empty = 3 * TOP as usize - s.tracks.iter().map(|&n| n as usize).sum::<usize>();
-    o.n(empty, 24.0);
-    let (a, b) = (s.score(p) as f32, s.score(q) as f32);
-    o.put(a / 40.0);
-    o.put(b / 40.0);
-    o.put((a - b).clamp(-20.0, 20.0) / 10.0);
-    (0..4).for_each(|t| o.n(s.tagged(p, t), 6.0));
-    (0..4).for_each(|t| o.n(s.tagged(q, t), 6.0));
-    o.n(s.count(mine), 12.0);
-    o.n(s.count(theirs), 12.0);
-    o.n(s.count(Place::Hand(p as u8)), 6.0);
-    o.n(s.count(Place::Hand(q as u8)), 6.0);
-    o.n(s.count(Place::Deck), 40.0);
+    o.n((WARMTH + COVER + POOLS - s.warmth - s.cover - s.pools) as usize, 42.0);
+    for h in 0..HONOURS {
+        o.flag(s.honours[h] == Some(p as u8));
+        o.flag(s.honours[h] == Some(q as u8));
+        [p, q].iter().for_each(|&i| o.put((f32::from(s.reached(i, h)) / f32::from(HONOUR_NEEDS[h])).min(1.0)));
+    }
+    o.n(s.honours.iter().flatten().count(), 3.0);
+    for c in 0..CONTESTS {
+        let (a, b) = (s.standing_in(p, c), s.standing_in(q, c));
+        o.flag(s.contests[c].is_some());
+        o.flag(a >= b);
+        o.put((f32::from(a - b) / 5.0).clamp(-3.0, 3.0));
+    }
+    o.i(s.contest_price().unwrap_or(40), 20.0);
     debug_assert_eq!(o.at, REST);
 
-    for (k, c) in CARDS.iter().enumerate() {
-        let at = s.place[k];
-        (0..KINDS).for_each(|i| o.flag(i == k));
-        [Place::Hand(p as u8), Place::Board, Place::Look(p as u8), mine, theirs, Place::Discard].iter().for_each(|&x| o.flag(at == x));
-        let cost = s.cost(p, k);
-        o.three(&cost, 10.0);
-        o.flag(s.can_pay(p, &cost));
-        o.n((0..3).map(|i| cost[i].saturating_sub(me.goods[i]) as usize).sum(), 10.0);
-        o.flag(s.needs_met(k));
-        let short = match c.need {
-            Need::AtLeast(t, n) => n.saturating_sub(s.tracks[t]),
-            Need::AtMost(t, n) => (n + 1).saturating_sub(s.tracks[t]),
-            Need::None => 0,
-        };
-        o.n(short as usize, 6.0);
-        o.flag(s.can_build(p, k));
-        o.flag(at == mine && c.ability.is_some() && !s.used[k]);
-        o.flag(s.can_use(p, k));
-        o.flag(at == theirs && c.ability.is_some() && !s.used[k]);
+    for k in 0..KINDS {
+        let (c, at) = (&CARDS[k], s.place[k]);
+        let theirs = at == Place::Built(q as u8);
+        [Place::Hand(p as u8), Place::Look(p as u8), mine].iter().for_each(|&x| o.flag(at == x));
+        o.flag(theirs);
+        o.flag(matches!(at, Place::Done(_)));
+        // the rest only matters, and is only known, for some
+        if matches!(at, Place::Hand(i) | Place::Look(i) if i as usize == p) {
+            let (cost, met) = (s.cost(p, k), s.needs_met(p, k));
+            o.i(cost, 20.0);
+            o.flag(s.payment(p, k).is_some());
+            o.put((f32::from(cost - s.seats[p].goods[COIN]) / 20.0).clamp(0.0, 1.0));
+            o.flag(met);
+            let short = match c.need {
+                Need::AtLeast(w, n) => i16::from(n) - i16::from(s.gauge(w)),
+                Need::Tags(t, n) => i16::from(n) - s.tagged(p, t) as i16,
+                Need::AtMost(..) | Need::None => 0,
+            };
+            o.i(short.max(0), 8.0);
+            // how soon it will be too late
+            o.i(if let Need::AtMost(w, n) = c.need { i16::from(n) + 1 - i16::from(s.gauge(w)) } else { 0 }, 4.0);
+            o.flag(turn && s.can_play(p, k));
+        } else {
+            (0..7).for_each(|_| o.put(0.0));
+        }
+        let ability = c.ability.is_some() && !s.used[k];
+        o.flag(at == mine && ability);
+        o.flag(turn && s.can_use(p, k));
+        o.flag(theirs && ability);
         o.n(if at == mine { s.markers[k] as usize } else { 0 }, 5.0);
-        o.n(if at == theirs { s.markers[k] as usize } else { 0 }, 5.0);
-        o.put(s.end_points(p, k) as f32 / 5.0);
-        o.put(s.end_points(q, k) as f32 / 5.0);
+        o.n(if theirs { s.markers[k] as usize } else { 0 }, 5.0);
+        o.flag(c.holds());
+        o.put(if k < PROJECTS { s.card_points(p, k) as f32 / 4.0 } else { 0.0 });
+        o.put(if theirs { s.card_points(q, k) as f32 / 4.0 } else { 0.0 });
+    }
+    for c in 0..CELLS {
+        let (b, on) = (&map().bonus[c], s.tiles[c]);
+        o.flag(map().hollow[c]);
+        for (n, scale) in [(b.stone, 2.0), (b.iron, 2.0), (b.seed, 2.0), (b.card, 2.0)] {
+            o.n(n as usize, scale);
+        }
+        o.flag(on.is_none());
+        o.flag(matches!(on, Some((Tile::Pool, _))));
+        for t in [Tile::Grove, Tile::Village] {
+            [p, q].iter().for_each(|&i| o.flag(on == Some((t, i as u8))));
+        }
+        let beside = |f: &dyn Fn(usize) -> bool| near(c).filter(|&x| f(x)).count();
+        o.n(beside(&|x| matches!(s.tiles[x], Some((Tile::Pool, _)))), 3.0);
+        for t in [Tile::Grove, Tile::Village] {
+            [p, q].iter().for_each(|&i| o.n(beside(&|x| s.tiles[x] == Some((t, i as u8))), 3.0));
+        }
+        o.n(beside(&|x| s.tiles[x].is_none() && !map().hollow[x]), 6.0);
+        o.n(beside(&|x| s.tiles[x].is_none() && map().hollow[x]), 3.0);
+        o.flag(s.can_place(p, Tile::Village, c));
+        o.flag(s.can_place(p, Tile::Grove, c));
+        o.flag(turn && s.is_legal(PLACE + c));
     }
     debug_assert_eq!(o.at, OBS_DIM);
 }
