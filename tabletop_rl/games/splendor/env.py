@@ -228,7 +228,7 @@ class SplendorEnv:
 def game_log(n: int, seed: int, history: Sequence[tuple[int, int]], annotations: Mapping | None,
              players: Sequence[str] | None, final: list[dict[str, int]] | None) -> dict:
     d = {
-        "game": SplendorEnv.name, "version": LOG_VERSION, "seed": seed,
+        "game": SplendorEnv.name, "version": LOG_VERSION, "seed": seed, "n_players": n,
         "players": list(players) if players else ["?"] * n,
         "actions": [[p, a] for p, a in history],
     }

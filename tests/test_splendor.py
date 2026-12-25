@@ -17,6 +17,7 @@ from tabletop_rl.games.splendor import PLUGIN, engine as g  # noqa: E402
 from tabletop_rl.games.splendor.env import LAYOUTS, OBS_DIM  # noqa: E402
 from tabletop_rl.rl.env import GameEnv, available_envs, make_env, random_rollout  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
+from tabletop_rl.ui.play import table_size  # noqa: E402
 
 GAME = "splendor"
 W, U, G, R, K = range(5)
@@ -403,6 +404,7 @@ def test_replay_views_and_final_table(tmp_path, n):
         i += 1
     path = tmp_path / "g.json"
     path.write_text(json.dumps(env.export_log(annotations=notes, players=["Ann", "Bo", "Cy", "Di"][:n])))
+    assert table_size(json.loads(path.read_text()), 3) == n      # so its analysis asks the right bot
     log = PLUGIN.load_log(path)
     views = json.loads(json.dumps(PLUGIN.views(log)))
     assert [v["step"] for v in views] == list(range(i + 1))
