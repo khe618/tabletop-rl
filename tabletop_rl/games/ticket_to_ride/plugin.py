@@ -99,14 +99,14 @@ class TicketToRidePlugin:
         # rl.evaluate --greedy --games 1500 --seed 7000000: one seat against two of the same bot
         "bot": {
             "name": "ttr3",
-            "trained_games": 330752,
+            "trained_games": 550912,
             "wins": [
-                {"vs": "builder bots", "rate": 0.889},
-                {"vs": "sprinter bots", "rate": 0.993},
+                {"vs": "builder bots", "rate": 0.913},
+                {"vs": "sprinter bots", "rate": 0.989},
                 {"vs": "random bots", "rate": 1.0},
             ],
-            "avg_score": 105.4,         # against the builders, the strongest of them
-            "opp_avg_score": 50.0,
+            "avg_score": 108.0,         # against the builders, the strongest of them
+            "opp_avg_score": 49.2,
         },
         "learned": ("It began by copying a simple scripted bot that builds for its tickets, and then learned by "
                     "playing, mostly against itself. It sees what you would see in its seat: its own cards and "
