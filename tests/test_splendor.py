@@ -446,7 +446,7 @@ def test_the_trained_bot_beats_the_scripted_ones():
             env.step({p: bot.act(env, p, rng) if p == seed % 3 else env.scripted("planner")(env, p, rng)})
         keys = env.state.rank_keys()
         first += keys[seed % 3] == max(keys)
-    assert first >= 15                                              # 71% over thousands of games
+    assert first >= 15                                              # 78% over thousands of games
 
 
 def test_a_head_start_from_a_scripted_bot(tmp_path):

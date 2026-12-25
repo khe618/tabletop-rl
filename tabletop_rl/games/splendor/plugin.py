@@ -107,25 +107,25 @@ class SplendorPlugin:
     stylesheet = "games/splendor.css"
     rules_page = "games/splendor_rules.html"
     # The bot's numbers are from `evaluate --agent models/splendor-v1/latest.npz --games 9000
-    # --seed 900000` on 2026-12-24; refresh them, and the sample, when the model changes.
+    # --seed 900000` on 2026-12-25; refresh them, and the sample, when the model changes.
     about: dict[str, Any] = {
         "tagline": "Collect gems and buy cards that make the next ones cheaper. The first to 15 points ends the game.",
         "players": "3 players",
         "length": "about 25 to 30 turns each",
         "image": "/static/games/splendor.jpg",
-        "sample": "@samples/splendor/splendor-v1-agent-selfplay_seed5.json",     # scripts/make_play_sample.py
-        "learned": ("It first copied a simple scripted player, then played about 1.6 million games, mostly against "
+        "sample": "@samples/splendor/splendor-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py
+        "learned": ("It first copied a simple scripted player, then played about 3.5 million games, mostly against "
                     "itself. It plays the move it likes best straight away, without trying it out first."),
         "bot": {
             "name": "splendor-v1",
-            "trained_games": 1633280,
+            "trained_games": 3486720,
             "wins": [
-                {"vs": "planner bots", "rate": 0.707},
-                {"vs": "shopper bots", "rate": 0.765},
-                {"vs": "random bots", "rate": 0.990},
+                {"vs": "planner bots", "rate": 0.776},
+                {"vs": "shopper bots", "rate": 0.823},
+                {"vs": "random bots", "rate": 0.994},
             ],
-            "avg_score": 15.1,          # against planner bots
-            "opp_avg_score": 10.6,
+            "avg_score": 15.4,          # against planner bots
+            "opp_avg_score": 10.1,
         },
         "credit": ("Splendor is a game by Marc André, published by Space Cowboys. This is an unofficial fan project "
                    "with its own artwork; the name and the game belong to their owners."),
