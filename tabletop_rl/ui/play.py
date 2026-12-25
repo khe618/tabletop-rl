@@ -306,7 +306,9 @@ class Session:
     undos: list[dict] = field(default_factory=list)   # what can be taken back, oldest first
     prev: Any = None                                # plugin snapshot before the last step
     history: list[list[str]] = field(default_factory=list)  # per seat
-    public_history: list[str] | None = None         # a spectator's (online rooms only)
+    public_history: list[str] | None = None         # a spectator's
+    moved: float | None = None                      # when a person last made a move (time.monotonic)
+    watched: tuple[str, str] | None = None          # what watchers see, by version (live.py)
     trail: list[tuple[int, bytes]] = field(default_factory=list)    # (step, position), for ``play_past_view``
     log_path: str | None = None
     final: dict | None = None
@@ -502,8 +504,7 @@ class PlayManager:
         (``seed`` None: a random one; only server code and tests pass one,
         never a client). ``register`` False: the session is not kept in
         ``sessions`` (so the hot-seat endpoints cannot reach it; online rooms
-        own theirs) and it also keeps a spectator's history. ``browser``: the
-        player's page is ready to think for the bots."""
+        own theirs). ``browser``: the player's page is ready to think for the bots."""
         plugin = self._plugin(game)
         options = {**getattr(plugin, "play_options", {}), **(options or {})}
         env, _ = self.table(game, options, len(seats))
@@ -532,7 +533,7 @@ class PlayManager:
         s = Session(id=uuid.uuid4().hex[:12], game=game, plugin=plugin, env=env, seats=made,
                     seed=seed, options=dict(options or {}), browser=browser)
         s.reviewer = self._reviewer(game, env, seed)
-        self._begin(s, spectators=not register)
+        self._begin(s)
         if register:
             s.kept = f"game:{s.id}"
         with s.lock:
@@ -542,11 +543,10 @@ class PlayManager:
         return s
 
     @staticmethod
-    def _begin(s: Session, spectators: bool) -> None:
+    def _begin(s: Session) -> None:
         """What everyone sees happen at the start of the game."""
         s.history = [list(s.plugin.play_events(None, s.env, p)) for p in range(len(s.seats))]
-        if spectators:
-            s.public_history = list(s.plugin.play_events(None, s.env, None))
+        s.public_history = list(s.plugin.play_events(None, s.env, None))
 
     def _hold(self, s: Session) -> None:
         with self._lock:
@@ -582,16 +582,16 @@ class PlayManager:
         except Exception:  # noqa: BLE001 - never cost anyone the game
             log.exception("could not keep a game of %s", s.game)
 
-    def restore(self, d: dict, spectators: bool = False) -> Session:
+    def restore(self, d: dict) -> Session:
         """The game of a ``dump``, as it was. Refused (410) if the game or its
         rules have changed so that it can't be."""
         try:
-            return self._replay(d, spectators)
+            return self._replay(d)
         except Exception:  # noqa: BLE001 - whatever an update broke
             log.warning("can't continue a game of %s", d.get("game"), exc_info=True)
             raise PlayError(CHANGED, 410) from None
 
-    def _replay(self, d: dict, spectators: bool) -> Session:
+    def _replay(self, d: dict) -> Session:
         game, seed = d["game"], int(d["seed"])
         env, _ = self.table(game, d["options"], len(d["seats"]))
         env.reset(seed)
@@ -620,7 +620,7 @@ class PlayManager:
             s.reviewed = {}
             for step, p in again:
                 s.annotations[step].pop(p, None)
-        self._begin(s, spectators)
+        self._begin(s)
 
         def check(picks: dict[int, int]) -> None:
             for p, a in picks.items():
@@ -725,6 +725,7 @@ class PlayManager:
             s.browser = browser
             s.queued[seat] = [int(a) for a in then or []]
             s.chosen[seat] = int(index)
+            s.moved = time.monotonic()
             if not getattr(s.env, "wordy", lambda a: False)(index):     # part of a longer move, which bots don't know
                 self._review(s, seat)
             self._advance(s)

@@ -3,6 +3,7 @@
 // how the bot plays it. Everything comes from /api/games and /api/logs.
 
 import { strategyChart } from "./chart.js";
+import { drawInsight } from "./insights.js";
 import { esc } from "./common.js";
 import { creditHtml, drawReplays, friendsHref, getJSON, latestGames, LOAD_ERROR, playHref, shortTitle } from "./site.js";
 
@@ -46,6 +47,8 @@ async function main() {
       ${a.article ? `<p style="margin-top:20px"><a class="s-link" href="${esc(a.article.href)}">${esc(a.article.title)}</a></p>` : ""}
     </section>
 
+    <section class="sec" id="f-insight" hidden><figure class="fig"></figure></section>
+
     <section class="sec">
       <h2>Latest games</h2>
       <div id="replays"></div>
@@ -63,6 +66,13 @@ async function main() {
       document.getElementById("s-note").textContent = s.note;
       document.getElementById("f-strategy").hidden = false;
       strategyChart(document.getElementById("strategy"), s);
+    } catch (e) { console.error(e); }
+  }
+  if (a.insight && !a.strategy) {        // the strategy figure says more
+    try {
+      const d = await getJSON(a.insight), box = document.getElementById("f-insight");
+      box.hidden = false;
+      drawInsight(box.firstElementChild, d);
     } catch (e) { console.error(e); }
   }
   if (logs.length) drawReplays(document.getElementById("replays"), logs);

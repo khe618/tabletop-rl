@@ -7,11 +7,11 @@ pattern line they go to or the floor: ``action_parts``. For two players that is 
 by color, the bag and the lid, and both boards, the observer's first. Nothing in Azul is secret
 but the draw of later rounds. ``rust/azul_core/src/obs.rs`` writes it.
 
-**Reward**, at the end: +1 to the winner and -1 to the loser, plus ``margin_coef * clip(own -
+**Reward**, at the end: +1 to the winner and -1 to the last, plus ``margin_coef * clip(own -
 best other)``, at most 0.2, so that the margin never outweighs winning.
 
-The engine plays 2 to 4 (``n_players``). The site and its bot play two, where every tile taken
-matters to the other player.
+With 3 or 4 (``n_players``) there are 7 or 9 factories, so more actions, and the reward goes from
++1 to -1 by place. Each number of players has a bot of its own.
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ def action_parts(a: int) -> tuple[int, int, int]:
 class AzulEnv:
     name = "azul"
     scripted_names = BOTS
+    player_counts = (2, 3, 4)
     eval_opponents = ("planner",)        # the trainer's quick in-training eval
 
     def __init__(self, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP,

@@ -1,7 +1,7 @@
 """What each move of a finished game was worth, for the site's game reviews (the contract is
 in ``tabletop_rl/ui/analysis.py``).
 
-Every number is a share of wins (ties split) over many playouts with the network in both
+Every number is a share of wins (ties split) over many playouts with the network in all
 seats. Later rounds are drawn anew each time, since nobody could know them. The moves compared
 at a decision meet the same draws: ``loss`` is how much less often a move wins than the best of
 them, and ``se`` the standard error of that difference.
@@ -35,14 +35,15 @@ class Analyst:
         return self.net.playouts(game, actions, deals, int(self.rng.integers(0, 2 ** 62)))
 
     def run(self, raw: dict, known: dict | None = None) -> Iterator[tuple[float, dict]]:
-        if len(raw["players"]) != 2:
-            raise ValueError("the network plays two-player games")
+        n = len(raw["players"])
+        if n != self.net.n_players:
+            raise ValueError(f"the network plays games for {self.net.n_players}, not {n}")
         known = known or {}
         block: dict = {"wins": dict(known.get("wins") or {}),
                        "moves": {i: dict(m) for i, m in (known.get("moves") or {}).items()}}
         review = {(int(i), int(p)) for p, at in ((raw.get("review") or {}).get("steps") or {}).items() for i in at}
         notes = raw.get("annotations") or {}
-        env = AzulEnv()
+        env = AzulEnv(n_players=n)
         env.reset(raw["seed"])
         for i, (p, a) in enumerate(raw["actions"]):
             at, seat = str(i), str(p)
@@ -56,8 +57,9 @@ class Analyst:
             env.step({p: a})
             yield (i + 1) / (len(raw["actions"]) + 1), block
         if env.done:
-            x = env.rewards()
-            block["wins"][str(len(raw["actions"]))] = [0.5, 0.5] if x[0] == x[1] else [float(q > 0) for q in x]
+            keys = [(q["total"], q["full_rows"]) for q in env.score_breakdown()]
+            ties = keys.count(max(keys))
+            block["wins"][str(len(raw["actions"]))] = [round((k == max(keys)) / ties, 4) for k in keys]
         yield 1.0, block
 
     def _decision(self, game, played: int, probs: dict[int, float]) -> dict[str, list[float]]:
