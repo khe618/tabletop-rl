@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import random
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -121,6 +122,20 @@ def test_three_players(tmp_path):
     p, = live.to_act()
     PolicyAgent(look._search.params, think=look.think).act(live, p, random.Random(0))
     assert look.moves == 1 and not look.failed
+
+
+def test_each_table_gets_its_own_bot(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOOKAHEAD_SAMPLES", "0")
+    client = TestClient(create_app(tmp_path, runs_dir=Path(__file__).parent.parent / "models"))
+    for n, bot in ((3, "agent:catan-3p-v1/latest.npz"), (4, "agent:catan-v1/latest.npz")):
+        bots = client.get("/api/play/bots", params={"game": GAME, "players": n}).json()
+        assert [b["id"] for b in bots if b["kind"] == "agent"] == [bot]
+        seats = [{"kind": "human", "name": "Ann"}] + [{"kind": "bot", "bot": bot}] * (n - 1)
+        d = client.post("/api/play/new", json={"game": GAME, "seats": seats})
+        assert d.status_code == 200, d.text
+        view = client.get(f"/api/play/{d.json()['id']}/view", params={"seat": 0},
+                          headers={"X-Play-Token": d.json()["token"]}).json()["view"]
+        assert len(view["seats"]) == n
 
 
 # ------------------------------------------------------------------ the network, thinking ahead, reviews

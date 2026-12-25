@@ -103,15 +103,16 @@ class CatanPlugin:
     rules_page = "games/catan_rules.html"
     about: dict[str, Any] = {
         "tagline": "Settle an island of hexes, trade what you have for what you need, and be the first to ten points.",
-        "players": "4 players",
+        "players": "3–4 players",
         "length": "about 18 rounds",
         "tile": "/static/games/catan_tile.jpg",
         "sample": "@samples/catan/catan-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py
         "official_rules": "https://cdn.shopify.com/s/files/1/0024/8617/3749/files/catan-25th-rules_eng-200313.pdf",
-        "learned": ("It began by watching a simple scripted player, and then played 72,000 games, mostly against itself. Nobody told it "
-                    "where to settle or which trades are good: it does what won it games. Against three scripted players, it wins 49% of "
-                    "games, where 25% is even. Before a move, it plays its likeliest choices a turn ahead a few times, each time with other "
-                    "dice and other guesses at the cards it can’t see."),
+        "learned": ("The bot for four began by watching a simple scripted player, and then played 72,000 games, mostly against "
+                    "itself. The bot for three started from that one and played 95,000 more. Nobody told them where to settle or which "
+                    "trades are good: they do what won them games. Against scripted players, the first wins 49% of its games for four, "
+                    "where 25% is even, and the second 62% of its games for three, where 33% is even. Before a move, they play their "
+                    "likeliest choices a turn ahead a few times, each time with other dice and other guesses at the cards they can’t see."),
         "credit": ("An unofficial fan version of Catan, designed by Klaus Teuber. Not affiliated with or endorsed by Catan GmbH or "
                    "Catan Studio. The rules are those of the base game; the artwork and the words are this site’s own."),
     }

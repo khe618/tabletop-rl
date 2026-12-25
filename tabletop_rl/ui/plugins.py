@@ -78,6 +78,14 @@ HTML page the shell links as "Rules" (served at ``/rules/<name>``), and
 Final contract (``final(log)``): ``{"players": [str], "rows": [{"label": str,
 "values": [number per player], "total": bool (optional)}], "placing": [seat
 indices best-first]}``.
+
+Player counts. A game for several numbers of players says so in its environment
+(``GameEnv.player_counts``); the site then offers the choice and starts the
+environment with ``n_players=k``. Every hook above must work for each of them,
+taking the number from the env or log it is given, and ``export_log`` must hold
+what ``load_log`` needs to know it. The site adds ``n_players`` to a saved log
+that has none. A trained bot plays the count it was trained on (``bot_counts``
+in ``play.py``), so each count needs its own bot, or one that knows several.
 """
 
 from __future__ import annotations

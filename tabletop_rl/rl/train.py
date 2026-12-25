@@ -220,16 +220,17 @@ class Trainer:
         self.elapsed = 0.0
         if ck is not None:
             self.model.load_state_dict(ck["model"])
-            self.opt.load_state_dict(ck["optimizer"])
-            for g in self.opt.param_groups:      # the saved state holds the old rate
-                g["lr"] = cfg.lr
-            self.gen.set_state(ck["rng"]["gen"])
-            torch.set_rng_state(ck["rng"]["torch"])
-            if torch.cuda.is_available() and ck["rng"].get("cuda") is not None:
-                torch.cuda.set_rng_state_all(ck["rng"]["cuda"])
-            self.pool = OpponentPool.from_state(ck["pool"])
-            self.iteration = ck["iteration"]
-            self.total_games = ck.get("total_games", 0)
+            if "optimizer" in ck:      # a search_train run started from bare weights has none of these
+                self.opt.load_state_dict(ck["optimizer"])
+                for g in self.opt.param_groups:      # the saved state holds the old rate
+                    g["lr"] = cfg.lr
+                self.gen.set_state(ck["rng"]["gen"])
+                torch.set_rng_state(ck["rng"]["torch"])
+                if torch.cuda.is_available() and ck["rng"].get("cuda") is not None:
+                    torch.cuda.set_rng_state_all(ck["rng"]["cuda"])
+                self.pool = OpponentPool.from_state(ck["pool"])
+            self.iteration = ck["iteration"] or 0
+            self.total_games = ck.get("total_games") or 0
             self.total_decisions = ck.get("total_decisions", 0)
             self.elapsed = ck.get("elapsed", 0.0)
             if self.critic is not None and ck.get("critic"):

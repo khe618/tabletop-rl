@@ -33,7 +33,8 @@ def make(n: int, n_players: int = N_PLAYERS) -> _cc.VecEnv:
 
 class Searcher(search.Searcher):
     def __init__(self, params, horizon: int | None = HORIZON, **kw):
-        super().__init__(params, make, OBS_DIM, N_ACTIONS, lambda obs: np.ones(len(obs), dtype=bool), horizon=horizon, **kw)
+        super().__init__(params, make, OBS_DIM, N_ACTIONS, lambda obs: np.ones(len(obs), dtype=bool), horizon=horizon,
+                         n_players=N_PLAYERS, **kw)       # room for the most players; fewer use less of it
 
 
 def _match(job) -> tuple[list[float], float, int]:
