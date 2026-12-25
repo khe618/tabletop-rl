@@ -136,8 +136,8 @@ def test_search_is_repeatable_and_stops_in_time():
 
 @pytest.mark.parametrize("n", [2, 3, 4])
 def test_search_beats_its_own_network(n):
-    net = rust_net(small_params(3, n=n))
-    x = net.matches(net, 60, sims=200, other_sims=0, seed=5)
+    net = rust_net(small_params(1, n=n))
+    x = net.matches(net, 30 * n, sims=200, other_sims=0, seed=5)
     assert net.n_players == n and x[:, 0].mean() > 1.3 / n         # one searching seat; even is 1/n
     with pytest.raises(ValueError):
         net.matches(rust_net(small_params(n=5 - n if n < 4 else 2)), 4)

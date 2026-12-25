@@ -122,13 +122,14 @@ function draw() {
   const loose = view.center.some(Boolean);
   const root = document.createElement("div");
   root.className = `game-azul az${demo ? " az-demo" : ""}${n > 2 ? " az-many" : ""}`;
+  const boards = seats.map((p, i) => boardHtml(view, p, { mine: i === 0 && !spectator, next: p === actor ? next : null }));
   root.innerHTML = `<div class="az-table">
     <section class="az-offer" aria-label="Tiles to take">
       <div class="az-factories">${view.factories.map((_, i) => factoryHtml(view, i + 1, next)).join("")}</div>
       <div class="az-center" role="group" aria-label="Center">${view.marker_here ? first() : ""}${range(SIDE).map((c) => group(view, 0, c, next)).join("")}${loose || view.marker_here ? "" : `<span class="az-none">The center is empty</span>`}</div>
     </section>
     <div class="az-prompt${ui.legal.length ? " az-yours" : ""}" aria-live="polite">${promptHtml(view)}</div>
-    <div class="az-boards">${seats.map((p, i) => boardHtml(view, p, { mine: i === 0 && !spectator, next: p === actor ? next : null })).join("")}</div>
+    <div class="az-boards">${boards[0]}${n > 2 ? `<div class="az-others">${boards.slice(1).join("")}</div>` : boards[1]}</div>
   </div>`;
   const old = box.querySelector(":scope > .game-azul"), scroll = old?.scrollTop || 0;
   if (old) old.replaceWith(root); else box.replaceChildren(root);
