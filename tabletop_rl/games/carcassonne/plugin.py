@@ -69,6 +69,7 @@ class CarcassonnePlugin:
         "players": "3 players",
         "length": "about 24 turns each",
         "image": "/static/games/carcassonne.jpg",
+        "tile": "/static/games/carcassonne_tile.jpg",
         "sample": "@samples/carcassonne/carcassonne-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py
         "learned": ("It first copied a simple scripted player, then played about 100,000 games against itself. Before "
                     "it lays a tile, it follows its likeliest moves a round further a few times, guessing which tiles "
