@@ -50,8 +50,16 @@ runs the game; the plugin only renders it:
   None: what a spectator saw, public events only).
 
 The renderer module exports ``renderPlay(container, view, context, {seat,
-onAct, locked, final})``; ``onAct(action_index)`` sends a move, and ``final``
-is the score table once the game is over.
+onAct, onUndo, locked, history, final})``; ``onAct(action_index, then)`` sends a move, with
+``then`` (optional) the seat's answers to what it is asked next; ``onUndo`` takes
+back the last one and is null when there is nothing to take back (always, unless
+the env offers undo: see ``play.py``); ``history`` is what the seat saw happen lately; ``final`` is the score table once the game
+is over.
+
+Optional attributes: ``play_options``, the env options of a new game where the
+players don't say otherwise; ``play_choices``, those a player may switch on, each
+``{"option", "label", "hint", "on"}`` (a true-or-false env option, its checkbox, and
+what an online room says once it is on); and ``first_bot``, the scripted bot offered first.
 
 ``rename(raw, names)`` replaces the players' names in a saved log: deleting an
 account takes its name out of the games it played (``accounts.py``). A game
@@ -60,7 +68,8 @@ that can be played needs it.
 Rules (optional): ``rules_page``, a path under ``ui/static`` to a standalone
 HTML page the shell links as "Rules" (served at ``/rules/<name>``), and
 ``reference()``, static JSON the page may fetch from
-``/api/games/<name>/reference``.
+``/api/games/<name>/reference``. A game without a page of its own can give
+``rules_link``, the address of its publisher's rules.
 
 Final contract (``final(log)``): ``{"players": [str], "rows": [{"label": str,
 "values": [number per player], "total": bool (optional)}], "placing": [seat
