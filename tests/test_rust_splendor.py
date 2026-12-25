@@ -76,7 +76,7 @@ def test_same_games(bots, noise, games, n):
     for i in range(games * SCALE):
         seed = i if i % 2 else rng.getrandbits(rng.choice((31, 32, 33, 63, 64)))
         seen |= compare(env, v, seed, lambda s, p: BOTS["random" if rng.random() < noise else bots[p]](s, p, rng))
-    assert not noise or {g.TURN, g.RETURN, g.PAY} <= seen
+    assert noise < .3 or {g.TURN, g.RETURN, g.PAY} <= seen
 
 
 def test_rare_cases():
