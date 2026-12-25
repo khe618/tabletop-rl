@@ -361,6 +361,8 @@ class Trainer:
         }
         if st.get("torch_loaded"):
             m["warning"] = "torch imported in a rollout worker"
+        if self.device.type == "cuda":
+            m["gpu_mb_peak"] = self.torch.cuda.max_memory_reserved() / 2 ** 20
         self._last_batch_n = len(batch["act"])
         del batch
         if c.eval_every > 0 and self.iteration % c.eval_every == 0:
@@ -373,6 +375,11 @@ class Trainer:
         torch, c = self.torch, self.cfg
         if self.critic is not None:
             raise ValueError("collect_parts does not support the critic")
+        if self.device.type == "cuda":
+            # Batches differ in size, so the last one's blocks are rarely reused as they are. Left alone they
+            # pile up until the card is full, and on Windows the rest then spills into the computer's memory.
+            torch.cuda.empty_cache()
+            torch.cuda.reset_peak_memory_stats()
         parts, st = [], {}
         for i, sub in enumerate(np.array_split(seeds, c.collect_parts)):
             b, s = self.rollout.collect(sub, [c.seed, it, i], self.mix, c.gamma, c.lam)

@@ -61,6 +61,11 @@ class SevenWondersVecEnv:
         self.rewards = v.rewards
         self.reset = v.reset
 
+    @staticmethod
+    def thinks_about(obs: np.ndarray) -> np.ndarray:
+        """For ``rl/search.py``: choosing a card is worth thinking ahead, how to pay for it isn't."""
+        return obs[:, OBS_LAYOUT["decision"].start] > 0
+
     def scripted_act(self, name: str, env_ids, seats, seed: int) -> np.ndarray:
         if name not in self.scripted_names:
             raise ValueError(f"unknown scripted bot {name!r}; have {self.scripted_names}")

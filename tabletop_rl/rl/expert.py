@@ -1,8 +1,9 @@
 """Expert iteration: the network learns the moves its own search prefers.
 
-    python -m tabletop_rl.games.seven_wonders.expert --start runs/v2/latest.pt --run-dir runs/x --minutes 30
+    python -m tabletop_rl.rl.expert --start runs/v2/latest.pt --run-dir runs/x --minutes 30
 
-Self-play with the network in every seat. Most decisions are searched
+The game is the checkpoint's; ``search.py`` says what it needs from one.
+Self-play with the network in every seat. Many decisions are searched
 (``search.Searcher``, on the graphics card). On those the network maximises
 ``sum(pi * measured result) - KL(pi || pi_old) / eta``, whose best answer is the
 search's own ``pi_old * exp(eta * result)``; because the noisy measurements enter
@@ -23,13 +24,15 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from tabletop_rl.rl.agents import ckpt_meta, save_npz, state_dict_to_params
-from tabletop_rl.rl.npolicy import log_softmax
-from tabletop_rl.rl.policy import PolicyNet
+from .agents import ckpt_meta, save_npz, state_dict_to_params
+from .npolicy import log_softmax
+from .policy import PolicyNet
+from .rollout import disable_power_throttling
+from .search import Searcher, thinks_about
+from .vecenv import make_vec_env
 
-from .env import OBS_DIM
-from .search import N_ACT, Searcher, _PICK
-from .vec_env import SevenWondersVecEnv
+FIELDS = ("obs", "mask", "logp", "q", "done", "z")      # of a training row
+DEALS = 1 << 40      # training deals start here, clear of the ones evaluation uses (below 2 ** 31)
 
 
 class GpuNet:
@@ -52,24 +55,27 @@ class GpuNet:
         return out[0].astype(np.int64), out[1]
 
 
-def play(net: GpuNet, games: int, seed: int, kw: dict, frac: float) -> dict:
+def play(game: str, net: GpuNet, games: int, seed: int, kw: dict, frac: float, plain: float, env_kw: dict) -> dict:
     """Self-play; rows: obs, mask, log-probs then, measured results of the searched moves
-    (minus their average, 0 elsewhere), searched?, final reward, value then."""
+    (minus their average, 0 elsewhere), searched?, final reward. They stay on
+    the network's device: in main memory a round can take over 1 GB. Of the unsearched
+    rows only about as many are stored as ``thin`` will want."""
     rng = np.random.default_rng([seed, 5])
-    v = SevenWondersVecEnv(games, seed=seed)._v
-    s_ = Searcher(net, seed=seed, **kw)
-    rows, final = [], np.zeros((games, 3), np.float32)
+    env = make_vec_env(game, games, seed=DEALS + seed, **env_kw)
+    v, n = env._v, env.spec.n_players
+    s_ = Searcher(game, net, seed=seed, env_kw=env_kw, **kw)
+    rows, final = [], np.zeros((games, n), np.float32)
     n_all = 0
     while True:
         e, s = v.to_act()
         if not len(e):
             break
-        o, m = np.empty((len(e), OBS_DIM), np.float32), np.empty((len(e), N_ACT), bool)
+        o, m = np.empty((len(e), env.spec.obs_dim), np.float32), np.empty((len(e), env.spec.action_dim), bool)
         v.observe_into(o, e, s)
         v.masks_into(m, e, s)
-        lg, val = net.logits(o, m)
+        lg, _ = net.logits(o, m)
         logp = log_softmax(lg)
-        pick = np.flatnonzero((o[:, _PICK] > 0) & (rng.random(len(e)) < frac))
+        pick = np.flatnonzero(thinks_about(env, o) & (rng.random(len(e)) < frac))
         done, q = np.zeros(len(e), bool), np.zeros(logp.shape, np.float16)
         if len(pick):
             info = s_.improve(v, e[pick], s[pick], o[pick], lg[pick])[1]
@@ -81,20 +87,23 @@ def play(net: GpuNet, games: int, seed: int, kw: dict, frac: float) -> dict:
                     done[i] = True
         g = -np.log(-np.log(rng.random(logp.shape).clip(1e-20, 1 - 1e-12)))
         a = np.where(m, logp + g, -np.inf).argmax(1)
-        rows.append((o.astype(np.float16), m, logp.clip(-1e4).astype(np.float16), q, done, e * 3 + s, val))
+        k = done | (rng.random(len(e)) < plain * frac)
+        rows.append([torch.from_numpy(x).to(net.device) for x in (
+            o[k].astype(np.float16), m[k], logp[k].clip(-1e4).astype(np.float16), q[k], done[k], (e * n + s)[k])])
         n_all += len(e)
         for d in v.step(e, s, a).tolist():
             final[d] = v.rewards(d)
-    obs, mask, logp, q, done, who, val = (np.concatenate(x) for x in zip(*rows))
-    return {"obs": obs, "mask": mask, "logp": logp, "q": q, "done": done, "z": final.ravel()[who], "val": val}
+    obs, mask, logp, q, done, who = (torch.cat(x) for x in zip(*rows))
+    return {"obs": obs, "mask": mask, "logp": logp, "q": q, "done": done,
+            "z": torch.from_numpy(final.ravel()).to(net.device)[who], "decisions": torch.tensor([n_all])}
 
 
-def collect(net, games, seed, kw, frac, threads):
+def collect(game, net, games, seed, kw, frac, plain, threads, env_kw):
     out, err = [None] * threads, []
 
     def run(i):
         try:
-            out[i] = play(net, games // threads, seed + i * 100_000, kw, frac)
+            out[i] = play(game, net, games // threads, seed + i * 100_000, kw, frac, plain, env_kw)
         except BaseException as ex:            # noqa: BLE001  (re-raised below)
             err.append(ex)
     ts = [threading.Thread(target=run, args=(i,)) for i in range(threads)]
@@ -102,14 +111,41 @@ def collect(net, games, seed, kw, frac, threads):
     [t.join() for t in ts]
     if err:
         raise err[0]
-    return {k: np.concatenate([b[k] for b in out]) for k in out[0]}
+    return {k: torch.cat([b.pop(k) for b in out]) for k in list(out[0])}
 
 
-def to_device(b: dict, dev, plain: float, rng) -> dict:
-    """The rows worth keeping, as tensors on ``dev``: every searched one and
+def thin(b: dict, plain: float) -> dict:
+    """The rows worth keeping: every searched one and
     ``plain`` unsearched ones per searched one (they only hold the network in place)."""
-    keep = b["done"] | (rng.random(len(b["done"])) < plain * b["done"].sum() / max(1, (~b["done"]).sum()))
-    return {k: torch.from_numpy(b[k][keep]).to(dev) for k in ("obs", "mask", "logp", "q", "done", "z")}
+    d = b["done"]
+    keep = d | (torch.rand(len(d), device=d.device) < plain * d.sum() / (~d).sum().clamp(min=1))
+    return {k: b[k][keep] for k in FIELDS}
+
+
+def save_buffer(buf: list[dict], path: Path, rows: int = 8192) -> None:
+    """In small pieces: the whole thing is several GB, on the graphics card."""
+    with path.with_suffix(".tmp").open("wb") as fh:
+        for b in buf:
+            np.save(fh, np.array([len(b["z"])]))
+            for k in FIELDS:
+                for x in b[k].split(rows):
+                    np.save(fh, x.cpu().numpy())
+    path.with_suffix(".tmp").replace(path)
+
+
+def load_buffer(path: Path, dev) -> list[dict]:
+    buf, end = [], path.stat().st_size
+    with path.open("rb") as fh:
+        while fh.tell() < end:
+            n, b = int(np.load(fh)[0]), {}
+            for k in FIELDS:
+                parts, got = [], 0
+                while got < n:
+                    parts.append(torch.from_numpy(np.load(fh)).to(dev))
+                    got += len(parts[-1])
+                b[k] = torch.cat(parts)
+            buf.append(b)
+    return buf
 
 
 def main(argv=None) -> int:
@@ -127,10 +163,12 @@ def main(argv=None) -> int:
     ap.add_argument("--eta", type=float, default=8.0)
     ap.add_argument("--frac", type=float, default=1.0, help="share of decisions searched")
     ap.add_argument("--lr", type=float, default=1e-4)
+    ap.add_argument("--keep-buffer", action="store_true", help="save those games at the end, to go on with")
     ap.add_argument("--minibatch", type=int, default=4096)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--seed", type=int, default=1)
     a = ap.parse_args(argv)
+    disable_power_throttling()      # else Windows may move this process to efficiency cores
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     run = Path(a.run_dir)
     run.mkdir(parents=True, exist_ok=True)
@@ -147,14 +185,20 @@ def main(argv=None) -> int:
     r0 = ck.get("expert_rounds", 0)
     kw = dict(sims=a.sims, top=a.top, horizon=None if a.horizon < 0 else a.horizon, eta=a.eta)
     rng = np.random.default_rng([a.seed, r0])
-    buf, start, r = [], time.time(), r0
+    game, env_kw = ck["config"]["game"], ck["config"].get("env_kwargs") or {}
+    # the games kept for training, when --keep-buffer saved them: going on is then like never having stopped
+    kept = run / "buffer.npy"
+    buf = load_buffer(kept, dev) if cont and kept.exists() else []
+    start, r = time.time(), r0
     while time.time() - start < a.minutes * 60:
         t0 = time.time()
-        b = collect(GpuNet(model, dev), a.games, a.seed * 10_000_000 + r * 1_000_000 % 9_000_000 + r, kw,
-                    a.frac, a.threads)
+        if dev.type == "cuda":
+            torch.cuda.empty_cache()     # unused blocks could push the card's memory into the computer's
+        b = collect(game, GpuNet(model, dev), a.games, (a.seed * 1_000_000 + r) * 10_000_000, kw,
+                    a.frac, a.plain, a.threads, env_kw)
         t1 = time.time()
-        n_rows, n_search = len(b["z"]), int(b["done"].sum())
-        b = to_device(b, dev, a.plain, rng)
+        n_rows, n_search = int(b["decisions"].sum()), int(b["done"].sum())
+        b = thin(b, a.plain)
         buf = (buf + [b])[-a.buffer:]
         sizes = np.array([len(x["z"]) for x in buf])
         stats = {"kl": [], "gain": [], "keep": [], "v": []}
@@ -189,10 +233,13 @@ def main(argv=None) -> int:
         m_ = {"round": r, "rows": n_rows, "searched": n_search, "t_play": t1 - t0,
               "t_learn": time.time() - t1, "searched_per_s": n_search / (t1 - t0),
               "kl_search": float(np.mean(stats["kl"])), "gain": float(np.mean(stats["gain"])), "kl_keep": float(np.mean(stats["keep"])),
-              "value_loss": float(np.mean(stats["v"])), "minutes": (time.time() - start) / 60}
+              "value_loss": float(np.mean(stats["v"])), "minutes": (time.time() - start) / 60,
+              "gpu_mb_peak": torch.cuda.max_memory_reserved() / 2 ** 20 if dev.type == "cuda" else 0}
         with (run / "metrics.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(m_) + "\n")
         print(" ".join(f"{k} {v:.4g}" for k, v in m_.items()), flush=True)
+    if a.keep_buffer:
+        save_buffer(buf, kept)
     return 0
 
 
