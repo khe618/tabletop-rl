@@ -107,7 +107,8 @@ class SplendorPlugin:
     stylesheet = "games/splendor.css"
     rules_page = "games/splendor_rules.html"
     # The bot's numbers are with its thinking ahead, from `python -m tabletop_rl.rl.search --game splendor
-    # --a models/splendor-v2/latest.npz --a-sims 16 --a-horizon 3 --a-eta 40 --b planner --games 1800`
+    # --a models/splendor-v2/latest.npz --a-sims 16 --a-horizon 3 --a-eta 40 --a-top 10
+    # --a-min-prob 0.003 --b planner --games 1800`
     # on 2026-12-25; refresh them, and the sample, when the model changes.
     about: dict[str, Any] = {
         "tagline": "Collect gems and buy cards that make the next ones cheaper. The first to 15 points ends the game.",
@@ -121,8 +122,8 @@ class SplendorPlugin:
             "name": "splendor-v2",
             "trained_games": 4368128,
             "wins": [
-                {"vs": "planner bots", "rate": 0.914},
-                {"vs": "shopper bots", "rate": 0.934},
+                {"vs": "planner bots", "rate": 0.92},
+                {"vs": "shopper bots", "rate": 0.936},
                 {"vs": "random bots", "rate": 0.997},
             ],
             "avg_score": 15.9,          # against planner bots

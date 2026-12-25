@@ -234,13 +234,14 @@ def main(argv=None) -> int:
                         help="weights (.npz)" + (", or a scripted bot" if k == "b" else ""))
         ap.add_argument(f"--{k}-sims", type=int, default=0, help="0: no search")
         ap.add_argument(f"--{k}-top", type=int, default=5)
+        ap.add_argument(f"--{k}-min-prob", type=float, default=0.02, help="moves less likely than this aren't tried")
         ap.add_argument(f"--{k}-horizon", type=int, default=-1, help="-1: to the end of the game")
         ap.add_argument(f"--{k}-eta", type=float, default=15.0)
     x = vars(ap.parse_args(argv))
 
     def kw(k):
         h = x[f"{k}_horizon"]
-        return dict(sims=x[f"{k}_sims"], top=x[f"{k}_top"], eta=x[f"{k}_eta"],
+        return dict(sims=x[f"{k}_sims"], top=x[f"{k}_top"], min_prob=x[f"{k}_min_prob"], eta=x[f"{k}_eta"],
                     horizon=None if h < 0 else h) if x[f"{k}_sims"] else None
     t = time.time()
     b = load_params(x["b"])[0] if x["b"].endswith(".npz") else x["b"]
