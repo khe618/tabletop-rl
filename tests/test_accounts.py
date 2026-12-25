@@ -360,6 +360,33 @@ def test_a_game_not_over_yet_loses_the_name_too(app, google):
     assert "Zanzibar" not in log and "Guest" in log
 
 
+def test_the_kept_copy_of_a_game_loses_the_name_too(app, google, pg):  # noqa: F811
+    """A copy that this server wrote, one it hasn't yet, and one of a game only the database has."""
+    zed = sign_in(app, google, name="Zanzibar")
+    bot = {"kind": "bot", "bot": "greedy"}
+    ids = []
+
+    def solo():
+        d = zed.post("/api/play/new", json={"game": GAME, "seats": [{"kind": "human", "name": "Zanzibar"}, bot, bot]}).json()
+        ids.append(f"game:{d['id']}")
+
+    def room():
+        ids.append("room:" + zed.post("/api/rooms", json={"game": GAME, "name": "Zanzibar"}).json()["room"]["id"])
+    solo()
+    room()
+    assert until(lambda: app.state.db.live_waiting == 0)
+    app.state.play.sessions.clear()
+    solo()
+    room()
+    assert zed.post("/api/me/delete", json={"confirm": True}, headers=ORIGIN).status_code == 200
+    assert until(lambda: app.state.db.live_waiting == 0)
+    with psycopg.connect(pg) as con:
+        assert con.execute("SELECT count(*) FROM live_games WHERE key = ANY(%s) AND users <> '{}'", (ids,)).fetchone() == (0,)
+    for key in ids:
+        text = str(app.state.db.take(key))
+        assert "Zanzibar" not in text and "Guest" in text
+
+
 def test_every_seat_with_the_name_loses_it(app, google):
     """Two seats of one account, and one a bot took over."""
     zed, ann = sign_in(app, google, "z", "Zanzibar"), sign_in(app, google, "a", "Annabel")

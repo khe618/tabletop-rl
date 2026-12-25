@@ -33,7 +33,8 @@ Play mode (see ``play.py``)
 ``GET  /api/play/{id}``             status + static render context (public)
 ``GET  /api/play/{id}/view?seat=s`` seat ``s``'s view (hidden information removed);
                                     header ``X-Play-Token`` required
-``POST /api/play/{id}/act``         ``{seat, action_index}``; ``X-Play-Token`` required
+``POST /api/play/{id}/act``         ``{seat, action_index, step?}``; ``X-Play-Token`` required. ``step``
+                                    (``status.step``): refuse (409) if the game isn't there
 
 Online rooms (see ``rooms.py``; seat token in ``X-Seat-Token``, host token in
 ``X-Host-Token``; tokens appear only in the create / join replies)
@@ -47,7 +48,7 @@ Online rooms (see ``rooms.py``; seat token in ``X-Seat-Token``, host token in
 ``POST /api/rooms/{id}/start``      host, lobby
 ``POST /api/rooms/{id}/replace/{s}`` host, playing: ``{bot}`` for a seat away >= 120 s
 ``GET  /api/rooms/{id}/view``       the token's seat view, or without a token the spectator view
-``POST /api/rooms/{id}/act``        ``{action_index}``; seat token required
+``POST /api/rooms/{id}/act``        ``{action_index, step?}``; seat token required
 ``WS   /ws/rooms/{id}``             first message from the client: ``{"type": "auth", token}``
                                     (token null: a spectator) within ``AUTH_TIMEOUT`` s, else
                                     closed 4401; a wrong token closes 4403, too many sockets 4429.
@@ -110,7 +111,8 @@ from .plugins import GamePlugin, Registry, discover
 from .analysis import Analyses
 from .profile import facts_of, summary
 from .review import add_worth, review_of
-from .rooms import CLEANUP_EVERY, CLOSE_AUTH, PRESENCE_EVERY, Outbox, RoomManager, clean_name, close_code
+from .rooms import (CLEANUP_EVERY, CLOSE_AUTH, CLOSE_CHANGED, CLOSE_RETRY, PRESENCE_EVERY, Outbox, RoomManager,
+                    clean_name, close_code)
 from .saved import PATH as SAVED_PATH
 from .saved import SavedGames, Unavailable
 
@@ -524,6 +526,11 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
                      samples=Path(samples_dir) if samples_dir is not None else None, saved=saved)
     play = PlayManager(registry, Path(logs_dir), Path(runs_dir), saved)
     rooms = RoomManager(play)
+    if saved is not None:
+        def let_go(key: str) -> None:
+            play.let_go(key)
+            rooms.let_go(key)
+        saved.on_lost = let_go
     analyses = Analyses(Path(logs_dir), play, saved)
     if os.environ.get("LIVE_ANALYSIS", "1") != "0":
         play.analyses = analyses        # go over games while they are played
@@ -536,6 +543,8 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             # both wait on room locks, which bot turns hold: never on the event loop
             await asyncio.to_thread(rooms.refresh_presence)
             n += 1
+            if n % 2 == 0:
+                await asyncio.to_thread(rooms.leave_taken)
             if n % ticks == 0:
                 await asyncio.to_thread(rooms.cleanup)
 
@@ -579,7 +588,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
 
     @app.get("/api/storage", include_in_schema=False)
     def storage() -> dict:
-        """Where finished games are kept, and whether that works: a deploy check."""
+        """Where games are kept, and whether that works: a deploy check."""
         if saved is None:
             return {"kept_in": "files"}
         return {"kept_in": "database", "working": saved.ready, "waiting": saved.waiting}
@@ -744,6 +753,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         if body.get("confirm") is not True:
             raise HTTPException(400, "confirm is required")
         play.gone(user.id)
+        rooms.gone(user.id)
         try:
             changed = accounts.delete(user, store.rename)
         except Unavailable:
@@ -821,12 +831,18 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         seat, index = body.get("seat"), body.get("action_index")
         if not isinstance(seat, int) or not isinstance(index, int):
             raise HTTPException(400, "seat and action_index must be integers")
-        _play(play.act, s, seat, index)
+        _play(play.act, s, seat, index, _step(body))
         return _status(s)
 
     # ------------------------------------------------------------- rooms
     def _int(v: Any) -> bool:
         return isinstance(v, int) and not isinstance(v, bool)
+
+    def _step(body: dict) -> int | None:
+        step = body.get("step")
+        if step is not None and not _int(step):
+            raise HTTPException(400, "step must be an integer")
+        return step
 
     @app.post("/api/rooms")
     def room_create(request: Request, body: dict = Body(...)) -> dict:
@@ -898,7 +914,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         index = body.get("action_index")
         if not _int(index):
             raise HTTPException(400, "action_index must be an integer")
-        seat = _play(rooms.act, room, x_seat_token, index)
+        seat = _play(rooms.act, room, x_seat_token, index, _step(body))
         return rooms.public(room, you=seat)
 
     @app.websocket("/ws/rooms/{rid}")
@@ -906,8 +922,8 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         await websocket.accept()   # accept first so a browser sees the close code
         try:
             room = await asyncio.to_thread(rooms.get, rid)   # may run cleanup, which takes room locks
-        except PlayError:
-            await websocket.close(code=4404)
+        except PlayError as e:
+            await websocket.close(code={404: 4404, 410: CLOSE_CHANGED}.get(e.status, CLOSE_RETRY))
             return
         # the seat token comes in the first message, never in the URL (proxy logs)
         try:
