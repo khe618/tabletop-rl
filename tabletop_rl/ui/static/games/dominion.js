@@ -40,6 +40,9 @@ const ASKS = {                     // what a card asks of you
 
 const counted = (pile) => [...new Set(pile)].map((k) => [k, pile.filter((x) => x === k).length]);
 
+// A player's name, with the seat if somebody else has the same.
+const nameOf = (ctx, p) => { const { name, label } = ctx.seats[p]; return ctx.seats.some((x, q) => q !== p && x.name === name) ? `${name} (${label})` : name; };
+
 // ------------------------------------------------------------------ cards
 const kind = (c) => (c.attack ? "attack" : c.type);
 const hint = (c) => `${c.name} (costs ${c.cost}): ${c.text}`;
@@ -80,8 +83,8 @@ function seatHtml(s, p, { mine }) {
   const top = q.top.length && q.top[0] != null ? `, ${esc(ctx.cards[q.top[0]].name)} on top` : "";
   const part = (what, cards) => (cards.length ? `<span class="do-did"><em>${what}</em>${minis(ctx, cards)}</span>` : "");
   const did = part("Played", q.did.played) + part("Bought", q.did.bought) + part("Gained", q.did.gained) + part("Trashed", q.did.trashed);
-  return `<section class="do-seat do-p${p}${acting ? " do-acting" : ""}" aria-label="${esc(ctx.seats[p].name)}">
-    <h3><i></i>${esc(ctx.seats[p].name)}</h3><span class="do-points" title="Points so far">${ICON.shield}${q.points}</span>
+  return `<section class="do-seat do-p${p}${acting ? " do-acting" : ""}" aria-label="${esc(nameOf(ctx, p))}">
+    <h3><i></i>${esc(nameOf(ctx, p))}</h3><span class="do-points" title="Points so far">${ICON.shield}${q.points}</span>
     ${pile("all", `${many(q.all.length, "card")} in all`, q.all)}<span class="do-stat">${q.deck} in deck${top}</span>
     ${pile("discard", `${discards} discarded`, q.discard, q.unseen ? `<span>${many(q.unseen, "card")} nobody else saw</span>` : "")}
     ${mine ? "" : `<span class="do-stat">${q.hand_size} in hand</span>`}
@@ -93,12 +96,13 @@ function seatHtml(s, p, { mine }) {
 function nowHtml(s) {
   const { ctx, view, legal } = s, done = legal.find((m) => m.kind === "done");
   if (view.over) {
-    const w = view.leader, [a, b] = view.seats.map((q) => q.points);
-    const words = w == null ? `A draw, with ${many(a, "point")} each.`
-      : `${ctx.seats[w].name === "You" ? "You win" : `${esc(ctx.seats[w].name)} wins`} with ${many(w ? b : a, "point")} to ${w ? a : b}${a === b ? ", after fewer turns" : ""}.`;
+    const won = view.winners, best = view.seats[won[0]], rest = view.seats.filter((_, p) => !won.includes(p)).map((q) => q.points);
+    const names = won.map((p) => esc(nameOf(ctx, p))), next = Math.max(...rest), all = won.length === view.seats.length;
+    const words = won.length > 1 ? `${all && won.length === 2 ? "A draw" : `${names.slice(0, -1).join(", ")} and ${names.at(-1)} share the win`}, with ${many(best.points, "point")} each.`
+      : `${names[0] === "You" ? "You win" : `${names[0]} wins`} with ${many(best.points, "point")} to ${next}${rest.length > 1 ? " for the next best" : ""}${best.points === next ? ", after fewer turns" : ""}.`;
     return `<div class="do-now"><p class="do-ask">${words}</p></div>`;
   }
-  const p = view.to_act[0], who = esc(ctx.seats[p].name), mine = legal.length > 0, turn = view.turn;   // a replay talks to "You" as the game did
+  const p = view.to_act[0], who = esc(nameOf(ctx, p)), mine = legal.length > 0, turn = view.turn;   // a replay talks to "You" as the game did
   let words;
   if (!mine && !(who === "You" && !s.play)) words = `${s.play && !s.spectator ? "Waiting. " : ""}${who} ${s.doing()}.`;
   else if (view.phase === "action") words = "Your turn: play an action, or go on to buy.";
@@ -133,9 +137,10 @@ function handHtml(s, p) {
 // ------------------------------------------------------------------ drawing
 function draw(box, s) {
   const { view } = s, me = s.me, demo = s.opts.demo;
+  const others = view.seats.slice(1).map((_, i) => (me + 1 + i) % view.seats.length);      // in turn order
   const root = document.createElement("div");
   root.className = `game-dominion do${demo ? " do-demo" : ""}${view.phase === "buy" || FROM[view.phase] === "supply" ? " do-buying" : ""}`;
-  root.innerHTML = `<div class="do-table">${seatHtml(s, 1 - me, { mine: false })}${supplyHtml(s)}${nowHtml(s)}${handHtml(s, me)}${seatHtml(s, me, { mine: true })}</div>`;
+  root.innerHTML = `<div class="do-table"><div class="do-others do-of${others.length}">${others.map((p) => seatHtml(s, p, { mine: false })).join("")}</div>${supplyHtml(s)}${nowHtml(s)}${handHtml(s, me)}${seatHtml(s, me, { mine: true })}</div>`;
   const old = box.querySelector(":scope > .game-dominion");
   const scroll = old?.scrollTop || 0, open = [...(old?.querySelectorAll("details[open]") || [])].map((d) => d.dataset.pile);
   const hadFocus = old?.contains(document.activeElement);

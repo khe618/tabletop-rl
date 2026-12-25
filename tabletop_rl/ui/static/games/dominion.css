@@ -5,7 +5,7 @@
    do now. Every selector starts with :where(.game-dominion), the class of the renderer's root. */
 
 :where(.game-dominion).do {
-  --ink: #1d2a35; --soft: #54646b; --paper: #fbf9f3; --edge: #b9c4b9; --mark: #eab030; --p0: #b8322f; --p1: #2e5f8f; --band: #6c7a80;
+  --ink: #1d2a35; --soft: #54646b; --paper: #fbf9f3; --edge: #b9c4b9; --mark: #eab030; --p0: #b8322f; --p1: #2e5f8f; --p2: #d08a14; --p3: #6b3f86; --band: #6c7a80;
   position: absolute; inset: 0; overflow: auto; container-type: inline-size; color: var(--ink); font: 400 14px/1.35 "Source Sans 3", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
   background: #cfdccb url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cpath d='M24 3 45 24 24 45 3 24ZM24 17 31 24 24 31 17 24Z' fill='none' stroke='%23c3d2bf' stroke-width='2'/%3E%3C/svg%3E");
 }
@@ -76,17 +76,23 @@
 :where(.game-dominion) .do-hand .do-price { display: none; }
 :where(.game-dominion) .do-empty { align-self: center; color: var(--soft); font-size: 16px; }
 
-/* the two players */
+/* the players */
 :where(.game-dominion) .do-seat { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 16px; min-height: 38px; padding: 5px 12px; border-radius: 8px; background: rgb(251 249 243 / .88); }
 :where(.game-dominion) .do-seat h3 { display: flex; align-items: center; gap: 8px; font: 700 16px/1.2 Bitter, Georgia, serif; }
 :where(.game-dominion) .do-seat i { width: 14px; height: 14px; border-radius: 3px; background: var(--p0); }
 :where(.game-dominion) .do-p1 i { background: var(--p1); }
+:where(.game-dominion) .do-p2 i { background: var(--p2); }
+:where(.game-dominion) .do-p3 i { background: var(--p3); }
+:where(.game-dominion) .do-others { display: grid; gap: 8px; }
+:where(.game-dominion) .do-of2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:where(.game-dominion) .do-of3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:where(.game-dominion) :is(.do-of2, .do-of3) .do-seat { align-content: flex-start; gap: 4px 12px; }
 :where(.game-dominion) .do-acting { box-shadow: 0 0 0 2px var(--ink); }
 :where(.game-dominion) .do-points { display: flex; align-items: center; gap: 4px; font-size: 18px; font-weight: 700; }
 :where(.game-dominion) .do-pile { position: relative; }
 :where(.game-dominion) .do-pile summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; list-style: none; }
 :where(.game-dominion) .do-pop { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; display: flex; flex-wrap: wrap; gap: 6px; width: 340px; padding: 10px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 2px var(--ink), 0 8px 20px rgb(29 42 53 / .3); }
-:where(.game-dominion) .do-seat:last-child .do-pop { top: auto; bottom: calc(100% + 6px); }
+:where(.game-dominion) .do-table > .do-seat .do-pop { top: auto; bottom: calc(100% + 6px); }
 
 /* by the table's own width: a replay has a panel beside it */
 @container (max-width: 1080px) {
@@ -114,7 +120,8 @@
   :where(.game-dominion) .do-hand { order: 3; }
   :where(.game-dominion) .do-supply { order: 4; }
   :where(.game-dominion).do-buying .do-hand { order: 5; }
-  :where(.game-dominion) .do-seat:last-child { order: 6; }
+  :where(.game-dominion) .do-table > .do-seat { order: 6; }
+  :where(.game-dominion) .do-others { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   :where(.game-dominion) .do-ask { flex-basis: 100%; font-size: 15px; }
   :where(.game-dominion) .do-go { flex: 1; }
   :where(.game-dominion) .do-cards { min-height: 0; gap: 7px; justify-content: flex-start; }

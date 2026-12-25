@@ -10,7 +10,7 @@ use pyo3::types::PyDict;
 
 use crate::bots::{self, BOT_NAMES};
 use crate::cards::*;
-use crate::obs::{observe, ITEM, OBS_DIM, REST};
+use crate::obs::{item, obs_dim, observe, rest};
 use crate::rng::Rng;
 use crate::state::*;
 
@@ -46,9 +46,9 @@ struct Slot {
 }
 
 impl Slot {
-    fn new(seed: u64, quiet: bool, varied: f64) -> Self {
+    fn new(seed: u64, players: usize, quiet: bool, varied: f64) -> Self {
         let some = varied > 0.0 && (Rng(!seed).below(1000) as f64) < 1000.0 * varied;
-        let mut g = if some { State::deal_varied(seed) } else { State::deal(seed) };
+        let mut g = if some { State::deal_varied(seed, players) } else { State::deal(seed, players) };
         (g.quiet, g.endless) = (quiet, !quiet);
         Slot { g, seed, history: Vec::new() }
     }
@@ -57,6 +57,7 @@ impl Slot {
 #[pyclass(module = "dominion_core")]
 pub struct VecEnv {
     slots: Vec<Slot>,
+    players: usize,
     margin_coef: f64,
     margin_clip: f64,
     quiet: bool,
@@ -77,7 +78,7 @@ impl VecEnv {
         }
         let one = |(&e, &p): (&i64, &i64)| {
             self.slot(e)?;
-            if !(0..N as i64).contains(&p) {
+            if !(0..self.players as i64).contains(&p) {
                 return Err(PyIndexError::new_err(format!("seat {p} out of range")));
             }
             Ok((e as usize, p as usize))
@@ -92,27 +93,30 @@ impl VecEnv {
     /// what the last action did. `varied` is the share of games, picked by seed, that start with
     /// more cards (`State::deal_varied`): for training only, as their logs don't say so.
     #[new]
-    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false, varied = 0.0))]
-    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, events: bool, varied: f64) -> Self {
-        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), !events, varied)).collect();
-        VecEnv { slots, margin_coef, margin_clip, quiet: !events, varied }
+    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false, varied = 0.0, n_players = 2))]
+    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, events: bool, varied: f64, n_players: usize) -> PyResult<Self> {
+        if !(2..=MOST).contains(&n_players) {
+            return Err(verr(format!("Dominion is for 2 to {MOST} players, not {n_players}")));
+        }
+        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), n_players, !events, varied)).collect();
+        Ok(VecEnv { slots, players: n_players, margin_coef, margin_clip, quiet: !events, varied })
     }
 
     /// Start a new game in slot `env_id`, dealt from `seed`.
     fn reset(&mut self, env_id: i64, seed: u64) -> PyResult<()> {
         self.slot(env_id)?;
-        self.slots[env_id as usize] = Slot::new(seed, self.quiet, self.varied);
+        self.slots[env_id as usize] = Slot::new(seed, self.players, self.quiet, self.varied);
         Ok(())
     }
 
     /// Copy game `src_env` of `src` into slots `env_ids`, each with everything `seat` can't
-    /// know dealt anew from its own seed: where the other's hidden cards are, and all draws to come. The
+    /// know dealt anew from its own seed: where the others' hidden cards are, and all draws to come. The
     /// copies have no history or seed of their own, so they can't be exported as logs.
     fn fork(&mut self, src: PyRef<'_, VecEnv>, src_env: i64, seat: usize, env_ids: &Bound<'_, PyAny>,
             seeds: &Bound<'_, PyAny>) -> PyResult<()> {
         let (ids, seeds) = (idx_vec(env_ids)?, idx_vec(seeds)?);
-        if ids.len() != seeds.len() || seat >= N {
-            return Err(verr("env_ids and seeds differ in length, or the seat is out of range"));
+        if ids.len() != seeds.len() || seat >= self.players || src.players != self.players {
+            return Err(verr("env_ids and seeds differ in length, the seat is out of range, or the games are for another number of players"));
         }
         let from = src.slot(src_env)?;
         for (&e, &sd) in ids.iter().zip(&seeds) {
@@ -132,15 +136,16 @@ impl VecEnv {
     }
 
     /// Write the observation of each (env, seat) into row i of `buf`
-    /// (float32, C-contiguous, shape (>= k, OBS_DIM)).
+    /// (float32, C-contiguous, shape (>= k, `obs_shape(n_players)[2]`)).
     fn observe_into(&self, py: Python<'_>, mut buf: PyReadwriteArray2<'_, f32>, env_ids: &Bound<'_, PyAny>,
                     seats: &Bound<'_, PyAny>) -> PyResult<()> {
         let pairs = self.pairs(env_ids, seats)?;
-        fits(buf.shape(), pairs.len(), OBS_DIM)?;
+        let dim = obs_dim(self.players);
+        fits(buf.shape(), pairs.len(), dim)?;
         let out = buf.as_slice_mut().map_err(|_| verr("buffer must be C-contiguous"))?;
         let slots = &self.slots;
         py.detach(|| {
-            for (row, &(e, p)) in out.chunks_exact_mut(OBS_DIM).zip(&pairs) {
+            for (row, &(e, p)) in out.chunks_exact_mut(dim).zip(&pairs) {
                 observe(&slots[e].g, p, row);
             }
         });
@@ -223,7 +228,7 @@ impl VecEnv {
             d.set_item("turns", g.seats[p].turns)?;
             Ok(d)
         };
-        (0..N).map(one).collect()
+        (0..self.players).map(one).collect()
     }
 
     /// Every (seat, action) so far.
@@ -241,7 +246,7 @@ impl VecEnv {
         Ok(self.slot(env_id)?.g.legal())
     }
 
-    /// Everything about a game, both hands included; piles as {kind: copies}.
+    /// Everything about a game, all hands included; piles as {kind: copies}.
     fn view<'py>(&self, py: Python<'py>, env_id: i64) -> PyResult<Bound<'py, PyDict>> {
         let g = &self.slot(env_id)?.g;
         let pile = |x: &Pile| {
@@ -265,15 +270,15 @@ impl VecEnv {
         d.set_item("trash", pile(&g.trash)?)?;
         d.set_item("supply", (0..KINDS).filter(|&k| g.kinds[k]).map(|k| (k, g.supply[k])).collect::<Vec<_>>())?;
         d.set_item("empty", g.empty_piles())?;
-        d.set_item("leader", g.leader())?;
-        let seats = (0..N).map(|p| {
+        d.set_item("winners", g.winners())?;
+        let seats = (0..self.players).map(|p| {
             let (q, d) = (&g.seats[p], PyDict::new(py));
             for (key, x) in [("hand", &q.hand), ("discard", &q.discard), ("unseen", &q.unseen), ("played", &q.played), ("aside", &q.aside),
                              ("all", &g.owned(p))] {
                 d.set_item(key, pile(x)?)?;
             }
             d.set_item("deck", q.deck_size())?;
-            d.set_item("top", q.top.clone())?;       // (kind, both saw it), the last is drawn first
+            d.set_item("top", q.top.clone())?;       // (kind, everyone saw it), the last is drawn first
             d.set_item("turns", q.turns)?;
             d.set_item("points", g.score(p))?;
             Ok(d)
@@ -324,13 +329,18 @@ fn cards(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyDict>>> {
     CARDS.iter().map(one).collect()
 }
 
+/// How an observation is laid out: (facts about the table, numbers for each kind of card, all).
+#[pyfunction]
+fn obs_shape(n_players: usize) -> (usize, usize, usize) {
+    (rest(n_players), item(n_players), obs_dim(n_players))
+}
+
 #[pymodule]
 fn dominion_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<VecEnv>()?;
     m.add_function(wrap_pyfunction!(cards, m)?)?;
-    m.add("OBS_DIM", OBS_DIM)?;
-    m.add("OBS_REST", REST)?;
-    m.add("OBS_ITEM", ITEM)?;
+    m.add_function(wrap_pyfunction!(obs_shape, m)?)?;
+    m.add("MOST_PLAYERS", MOST)?;
     m.add("KINDS", KINDS)?;
     m.add("N_ACTIONS", N_ACTIONS)?;
     m.add("BASIC", BASIC)?;

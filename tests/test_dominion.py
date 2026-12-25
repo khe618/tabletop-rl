@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import random
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -15,8 +16,9 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from tabletop_rl.games.dominion import PLUGIN  # noqa: E402
+from tabletop_rl.games.dominion import __file__ as PLUGIN_FILE  # noqa: E402
 from tabletop_rl.games.dominion.analysis import Analyst  # noqa: E402
-from tabletop_rl.games.dominion.env import BUY, CARDS, CHOOSE, DONE, ITEMS, K, KIND, N_ACTIONS, OBS_DIM, DominionEnv  # noqa: E402
+from tabletop_rl.games.dominion.env import BUY, CARDS, CHOOSE, DONE, K, KIND, N_ACTIONS, PLAYER_COUNTS, DominionEnv, items, shape  # noqa: E402
 from tabletop_rl.games.dominion.lookahead import Lookahead  # noqa: E402
 from tabletop_rl.games.dominion.search import match  # noqa: E402
 from tabletop_rl.games.dominion.vec_env import DominionVecEnv  # noqa: E402
@@ -25,16 +27,17 @@ from tabletop_rl.rl.env import GameEnv, make_env, margin_rewards, random_rollout
 from tabletop_rl.ui.app import create_app  # noqa: E402
 
 GAME = "dominion"
+ROOT = Path(PLUGIN_FILE).parent
 
 
-def small_params(seed=0, width=16):
+def small_params(seed=0, width=16, n=2):
     rng = np.random.default_rng(seed)
     f = lambda i, o: (rng.normal(0, i ** -0.5, (i, o)).astype(np.float32), rng.normal(0, 0.1, o).astype(np.float32))  # noqa: E731
-    return {"trunk": [f(OBS_DIM, width)], "pi": f(width, N_ACTIONS), "v": f(width, 1)}
+    return {"trunk": [f(shape(n)[2], width)], "pi": f(width, N_ACTIONS), "v": f(width, 1)}
 
 
-def played(seed=1, steps=None, bot="steward"):
-    env = DominionEnv()
+def played(seed=1, steps=None, bot="steward", n=2):
+    env = DominionEnv(n_players=n)
     env.reset(seed)
     rng, act = random.Random(seed), env.scripted(bot)
     while not env.done and (steps is None or len(env.history) < steps):
@@ -44,15 +47,17 @@ def played(seed=1, steps=None, bot="steward"):
 
 
 # ------------------------------------------------------------------ environment
-def test_env():
-    env = make_env(GAME)
-    assert isinstance(env, GameEnv)
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_env(n):
+    env = make_env(GAME, n_players=n)
+    assert isinstance(env, GameEnv) and env.spec.n_players == n
     assert max(s.stop for s in env.obs_layout.values()) == env.spec.obs_dim
     for seed in range(5):
         random_rollout(env, seed)
         x = env.score_breakdown()
-        best = PLUGIN._placing(x)
-        want = np.array([0.0 if not best else 1.0 if p == best[0] else -1.0 for p in range(2)])
+        best, won = PLUGIN._placing(x), env.game.view(0)["winners"]
+        assert best[:1] == (won if len(won) == 1 else [])
+        want = np.array([((p in won) / len(won) * n - 1) / (n - 1) for p in range(n)])
         want += margin_rewards([q["total"] for q in x], env.margin_coef, env.margin_clip)
         assert np.allclose(env.rewards(), want)
     env.reset(3)
@@ -63,10 +68,13 @@ def test_env():
     assert not env.legal_mask(1).any() and env.legal_mask(0)[DONE]
 
 
-def test_items_cover_the_observation_and_the_actions():
-    (start, things, width, acts), = ITEMS
-    assert start + things * width == OBS_DIM and things == K == len(CARDS)
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_items_cover_the_observation_and_the_actions(n):
+    (start, things, width, acts), = items(n)
+    assert start + things * width == shape(n)[2] and things == K == len(CARDS)
     assert sorted(a + k for a in acts for k in range(things)) == list(range(DONE))
+    config = json.loads((ROOT / f"training{'' if n == 2 else f'_{n}p'}.json").read_text())
+    assert config["items"] == items(n) and config["env_kwargs"].get("n_players", 2) == n
 
 
 def test_a_game_can_be_played_again_from_its_log():
@@ -96,16 +104,17 @@ def test_varied_games_start_with_more_cards():
 # ------------------------------------------------------------------ secrets
 def test_a_seat_never_sees_what_it_may_not_know():
     rng, seen = random.Random(2), 0
-    for seed in range(6):
-        env = DominionEnv()
+    for seed in range(9):
+        n = 2 + seed % 3
+        env = DominionEnv(n_players=n)
         env.reset(seed)
         act = env.scripted("random")
         while not env.done:
             p, = env.to_act()
-            for q in (0, 1, None):
+            for q in (*range(n), None):
                 v = PLUGIN.play_view(env, q, None, 0)
                 json.dumps(v)
-                for o in (0, 1):
+                for o in range(n):
                     known = v["seats"][o]["hand"] is not None
                     assert known == (o == q)
                     x = env.game.view(0)["seats"][o]
@@ -117,7 +126,7 @@ def test_a_seat_never_sees_what_it_may_not_know():
                 if q != p:
                     if env.events:
                         # what another seat drew, looked at or put back is told without names
-                        for what, who, card, n, secret in env.events[-1]:
+                        for what, who, card, _, secret in env.events[-1]:
                             if secret and who != q:
                                 seen += 1
                                 verb = {"draw": "drew", "look": "looked at", "topdeck": "put"}[what]
@@ -128,8 +137,9 @@ def test_a_seat_never_sees_what_it_may_not_know():
 
 
 # ------------------------------------------------------------------ the network, thinking ahead, reviews
-def test_thinking_ahead_reads_the_live_game():
-    look, env = Lookahead(small_params(), samples=2, seconds=30), played(3, 20)
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_thinking_ahead_reads_the_live_game(n):
+    look, env = Lookahead(small_params(n=n), samples=2, seconds=30), played(3, 20, n=n)
     before = env.game.view(0)
     agent = PolicyAgent(look._search.params, think=look.think)
     p, = env.to_act()
@@ -140,38 +150,41 @@ def test_thinking_ahead_reads_the_live_game():
 
 
 def test_match():
-    r = match(small_params(), "steward", 20, workers=1)
-    assert r["games"] == 250 and r["win"] < 30
+    for n in PLAYER_COUNTS:
+        r = match(small_params(n=n), "steward", 20, workers=1)
+        assert r["games"] == 125 * n and r["win"] < 30
 
 
-def test_review():
-    env = played(4)
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_review(n):
+    env = played(4, n=n)
     log = env.export_log({i: {p: {"probs": {a: 0.6, **{int(x): 0.1 for x in [DONE]}}}} for i, (p, a) in enumerate(env.history) if i < 12})
-    log["review"] = {"steps": {"0": list(range(12))}}
-    *_, (done, block) = Analyst(small_params()).run(log)
+    log["review"] = {"steps": {str(p): [i for i, (q, _) in enumerate(env.history[:12]) if q == p] for p in range(n)}}
+    *_, (done, block) = Analyst(small_params(n=n)).run(log)
     assert done == 1.0 and len(block["wins"]) == len(env.history) + 1
     assert all(abs(sum(x) - 1) < 1e-3 for x in block["wins"].values())
     assert block["wins"][str(len(env.history))][PLUGIN._placing(env.score_breakdown())[0]] == 1.0
     assert block["moves"]
     for per in block["moves"].values():
-        for win, loss, se in per["0"].values():
+        for win, loss, se in (x for seat in per.values() for x in seat.values()):
             assert 0 <= win <= 1 and loss >= 0 and se >= 0
 
 
 # ------------------------------------------------------------------ the site
-def test_replay(tmp_path):
-    env = played(5)
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_replay(tmp_path, n):
+    env = played(5, n=n)
     notes = {0: {0: {"probs": {DONE: 0.25, BUY + KIND["Copper"]: 0.75}, "value": 0.1}}}
     path = tmp_path / "g.json"
-    path.write_text(json.dumps(env.export_log(notes, players=["Ann", "Bot"])))
+    path.write_text(json.dumps(env.export_log(notes, players=["Ann", "Bot", "Cy", "Dee"][:n])))
     log = PLUGIN.load_log(path)
     views = PLUGIN.views(log)
     assert len(views) == len(env.history) + 1 and views[0]["marker"] == "Start" and views[-1]["over"]
-    assert all(v["seats"][p]["hand"] is not None for v in views for p in (0, 1))
+    assert all(v["seats"][p]["hand"] is not None for v in views for p in range(n))
     final = PLUGIN.final(log)
     total = next(r for r in final["rows"] if r.get("total"))
     parts = final["rows"][:final["rows"].index(total)]
-    assert [sum(r["values"][p] for r in parts) for p in (0, 1)] == total["values"]
+    assert [sum(r["values"][p] for r in parts) for p in range(n)] == total["values"]
     assert PLUGIN.meta(log)["winner"].startswith(PLUGIN._names(log)[final["placing"][0]])
     rows = PLUGIN.annotations(log)[0]
     assert {m["label"] for m in rows[0]["moves"]} == {"Buy Copper", "End the turn"}

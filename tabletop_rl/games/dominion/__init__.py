@@ -1,4 +1,4 @@
-"""Dominion, the base game for two: build a deck card by card, and end with the most points.
+"""Dominion, the base game for two to four: build a deck card by card, and end with the most points.
 
 The original rules and cards of the second edition, in our own words and with our own
 drawings. The rules, observations and scripted bots are in Rust (``rust/dominion_core``);

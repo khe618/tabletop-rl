@@ -1,14 +1,23 @@
 //! What a seat sees. First facts about the table (`REST`), then one block of the same facts
 //! for every kind of card, so that a network can read them all with the same weights
-//! (`ITEMS` in `tabletop_rl/games/dominion/env.py`).
+//! (`shape` in `tabletop_rl/games/dominion/env.py`). The numbers are the same for every count
+//! of players, with the next player as "the other"; what there is to say about a third and a
+//! fourth player follows after them, in both parts.
 
 use crate::cards::*;
 use crate::state::*;
 
-pub const REST: usize = PHASES + 29;
-/// Numbers for a kind of card: what it is, the supply, the seat's own cards, the other's.
-pub const ITEM: usize = KINDS + 12 + 7 + 14 + 5;
-pub const OBS_DIM: usize = REST + KINDS * ITEM;
+/// Facts about the table, with so many players.
+pub const fn rest(players: usize) -> usize {
+    PHASES + 29 + if players > 2 { players - 1 + (players - 2) * 8 } else { 0 }
+}
+/// Numbers for a kind of card: what it is, the supply, the seat's own cards, the others'.
+pub const fn item(players: usize) -> usize {
+    KINDS + 12 + 7 + 14 + 5 * (players - 1)
+}
+pub const fn obs_dim(players: usize) -> usize {
+    rest(players) + KINDS * item(players)
+}
 
 struct Out<'a> {
     row: &'a mut [f32],
@@ -30,15 +39,19 @@ impl Out<'_> {
 
 pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     let mut o = Out { row, at: 0 };
-    let (me, other) = (&s.seats[p], &s.seats[1 - p]);
+    let players = s.seats.len();
+    let more: Vec<usize> = s.others(p).skip(1).collect();
+    let next = (p + 1) % players;
+    let (me, other) = (&s.seats[p], &s.seats[next]);
     let (asked, mine) = (s.asked == p && !s.over, s.turn == p && !s.over);
-    let (own, theirs, hidden) = (s.owned(p), s.owned(1 - p), s.hidden(1 - p));
+    let (own, theirs, hidden) = (s.owned(p), s.owned(next), s.hidden(next));
+    let far: Vec<(Pile, Pile)> = more.iter().map(|&q| (s.owned(q), s.hidden(q))).collect();
     let treasure = s.treasure(p);
     let if_asked = |x: u8| if asked { x as usize } else { 0 };
 
     (0..PHASES).for_each(|i| o.flag(asked && s.phase as usize == i));
     o.flag(mine);
-    // open to both: whoever's turn it is
+    // open to all: whoever's turn it is
     o.n(s.actions as usize, 3.0);
     o.flag(s.actions > 0);
     o.n(s.buys as usize, 2.0);
@@ -58,7 +71,7 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     o.n(size(&me.discard), 10.0);
     o.n(size(&own), 20.0);
     o.n(size(&theirs), 20.0);
-    let (a, b) = (s.score(p) as f32, s.score(1 - p) as f32);
+    let (a, b) = (s.score(p) as f32, s.score(next) as f32);
     o.put(a / 30.0);
     o.put(b / 30.0);
     o.put((a - b).clamp(-20.0, 20.0) / 10.0);
@@ -71,7 +84,21 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     let worth = |all: &Pile| (0..KINDS).filter(|&k| is(k, Type::Treasure)).map(|k| usize::from(all[k] * CARDS[k].coins)).sum::<usize>();
     o.put(worth(&own) as f32 / size(&own).max(1) as f32);
     o.put(worth(&theirs) as f32 / size(&theirs).max(1) as f32);
-    debug_assert_eq!(o.at, REST);
+    if players > 2 {
+        s.others(p).for_each(|q| o.flag(s.turn == q && !s.over));
+    }
+    for (&q, (all, _)) in more.iter().zip(&far) {
+        let (x, c) = (&s.seats[q], s.score(q) as f32);
+        o.flag(me.turns > x.turns);
+        o.flag(me.turns < x.turns);
+        o.n(size(&x.hand), 5.0);
+        o.n(x.deck_size(), 10.0);
+        o.n(size(all), 20.0);
+        o.put(c / 30.0);
+        o.put((a - c).clamp(-20.0, 20.0) / 10.0);
+        o.put(worth(all) as f32 / size(all).max(1) as f32);
+    }
+    debug_assert_eq!(o.at, rest(players));
 
     let purse = if s.phase == Phase::Buy && mine { s.coins } else { treasure + if mine { s.coins } else { 0 } };
     let limit = if asked { s.limit } else { 0 };
@@ -96,7 +123,7 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
         o.flag(s.supply[k] > 0 && limit > 0 && c.cost <= limit);
         o.n(s.trash[k] as usize, 4.0);
 
-        let look = s.looked_at() != Some(1 - p) || s.phase == Phase::Bandit;
+        let look = s.looked_at().is_none_or(|q| q == p) || s.phase == Phase::Bandit;
         o.n(own[k] as usize, 4.0);
         o.put(own[k] as f32 * 5.0 / size(&own).max(1) as f32);
         o.flag(me.hand[k] > 0);
@@ -113,11 +140,15 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
         o.flag(asked && s.is_legal(CHOOSE + k));
         o.flag(asked && s.is_legal(PLAY + k));
 
-        o.n(theirs[k] as usize, 4.0);
-        o.n(hidden[k] as usize, 3.0);
-        o.n((other.discard[k] - other.unseen[k]) as usize, 3.0);
-        o.n(other.played[k] as usize, 3.0);
-        o.n(other.top.iter().filter(|t| t.1 && t.0 as usize == k).count(), 1.0);
+        let mut seat = |x: &Seat, all: &Pile, hidden: &Pile| {
+            o.n(all[k] as usize, 4.0);
+            o.n(hidden[k] as usize, 3.0);
+            o.n((x.discard[k] - x.unseen[k]) as usize, 3.0);
+            o.n(x.played[k] as usize, 3.0);
+            o.n(x.top.iter().filter(|t| t.1 && t.0 as usize == k).count(), 1.0);
+        };
+        seat(other, &theirs, &hidden);
+        more.iter().zip(&far).for_each(|(&q, (all, hidden))| seat(&s.seats[q], all, hidden));
     }
-    debug_assert_eq!(o.at, OBS_DIM);
+    debug_assert_eq!(o.at, obs_dim(players));
 }

@@ -1,19 +1,26 @@
 use crate::bots;
 use crate::cards::*;
-use crate::obs::{observe, OBS_DIM};
+use crate::obs::{obs_dim, observe};
 use crate::rng::Rng;
 use crate::state::*;
 
 /// Seat 0's first turn with these cards in hand and `deck` to draw, the last first. The other
 /// holds `theirs` and has Coppers to draw.
 fn table(hand: &[usize], deck: &[usize], theirs: &[usize]) -> State {
-    let mut s = State::with_kingdom(&[MOAT, VILLAGE, WORKSHOP, GARDENS, MILITIA, SMITHY, MARKET, MINE, WITCH, ARTISAN], Rng(5));
+    tables(hand, deck, &[theirs])
+}
+
+/// The same with several others.
+fn tables(hand: &[usize], deck: &[usize], others: &[&[usize]]) -> State {
+    let mut s = State::with_kingdom(&[MOAT, VILLAGE, WORKSHOP, GARDENS, MILITIA, SMITHY, MARKET, MINE, WITCH, ARTISAN], others.len() + 1, Rng(5));
     (s.phase, s.actions, s.buys, s.coins) = (Phase::Action, 1, 1, 0);
-    s.seats = [Seat::new(), Seat::new()];
+    s.seats = vec![Seat::new(); others.len() + 1];
     hand.iter().for_each(|&k| s.seats[0].hand[k] += 1);
-    theirs.iter().for_each(|&k| s.seats[1].hand[k] += 1);
     s.seats[0].top = deck.iter().map(|&k| (k as u8, false)).collect();
-    s.seats[1].deck[COPPER] = 9;
+    for (q, cards) in s.seats[1..].iter_mut().zip(others) {
+        cards.iter().for_each(|&k| q.hand[k] += 1);
+        q.deck[COPPER] = 9;
+    }
     s
 }
 
@@ -32,12 +39,12 @@ fn tops(s: &State, p: usize) -> Vec<usize> {
 }
 
 fn total(s: &State) -> usize {
-    (0..2).map(|p| size(&s.owned(p))).sum::<usize>() + size(&s.supply) + size(&s.trash)
+    (0..s.seats.len()).map(|p| size(&s.owned(p))).sum::<usize>() + size(&s.supply) + size(&s.trash)
 }
 
 #[test]
 fn the_deal() {
-    let mut s = State::deal(1);
+    let mut s = State::deal(1, 2);
     assert_eq!(s.kinds.iter().filter(|&&x| x).count(), 17);
     for p in 0..2 {
         assert_eq!((size(&s.owned(p)), s.owned(p)[COPPER], s.owned(p)[ESTATE], s.score(p)), (10, 7, 3, 3));
@@ -47,6 +54,15 @@ fn the_deal() {
     assert_eq!((s.phase, s.coins, s.buys), (Phase::Buy, s.seats[0].played[COPPER], 1));
     go(&mut s, &[BUY + COPPER]);
     assert_eq!((s.turn, s.asked, s.seats[0].discard[COPPER] > 0, size(&s.seats[0].hand)), (1, 1, true, 5));
+}
+
+#[test]
+fn piles_for_three_and_four() {
+    for (n, copper, curse) in [(3, 39, 20), (4, 32, 30)] {
+        let s = State::with_kingdom(&[GARDENS, MOAT], n, Rng(1));
+        assert_eq!([COPPER, SILVER, GOLD, ESTATE, DUCHY, PROVINCE, GARDENS, CURSE, MOAT].map(|k| s.supply[k]), [copper, 40, 30, 12, 12, 12, 12, curse, 10]);
+        assert_eq!((s.seats.len(), s.seats[n - 1].hand.iter().sum::<u8>()), (n, 5));
+    }
 }
 
 #[test]
@@ -227,6 +243,55 @@ fn attacks() {
 }
 
 #[test]
+fn attacks_on_several() {
+    // every Moat is shown before anyone is hit, and then it goes round
+    let mut s = tables(&[MILITIA], &[], &[&[MOAT, COPPER, COPPER, COPPER], &[ESTATE; 5], &[MOAT, GOLD, GOLD, GOLD, ESTATE]]);
+    go(&mut s, &[PLAY + MILITIA]);
+    assert_eq!((s.asked, s.phase, s.attack()), (1, Phase::React, Some(MILITIA as u8)));
+    go(&mut s, &[CHOOSE + MOAT]);
+    assert_eq!((s.asked, s.phase, s.attack()), (3, Phase::React, Some(MILITIA as u8)));
+    go(&mut s, &[DONE]);       // seat 2 has only one way to discard
+    assert_eq!((s.asked, s.phase, s.left, s.seats[2].discard[ESTATE]), (3, Phase::Militia, 2, 2));
+    go(&mut s, &[CHOOSE + MOAT, CHOOSE + ESTATE]);
+    assert_eq!((s.asked, s.phase, size(&s.seats[1].hand), size(&s.seats[3].hand)), (0, Phase::Buy, 4, 3));
+
+    // the last Curse goes to the next player
+    let mut s = tables(&[WITCH], &[COPPER; 2], &[&[], &[]]);
+    s.supply[CURSE] = 1;
+    go(&mut s, &[PLAY + WITCH]);
+    assert_eq!((s.seats[1].discard[CURSE], s.seats[2].discard[CURSE]), (1, 0));
+
+    let mut s = tables(&[BANDIT], &[], &[&[], &[]]);
+    s.seats[1].top = vec![(SILVER as u8, false), (GOLD as u8, false)];
+    s.seats[2].top = vec![(GOLD as u8, false), (ESTATE as u8, false)];
+    go(&mut s, &[PLAY + BANDIT]);
+    assert_eq!((s.asked, s.looked_at(), s.look), (1, Some(1), pile(&[SILVER, GOLD])));
+    go(&mut s, &[CHOOSE + SILVER]);
+    assert_eq!((s.trash, s.seats[1].discard, s.seats[2].discard), (pile(&[SILVER, GOLD]), pile(&[GOLD]), pile(&[ESTATE])));
+
+    let mut s = tables(&[BUREAUCRAT, COUNCIL_ROOM], &[COPPER; 4], &[&[ESTATE, DUCHY], &[ESTATE, DUCHY]]);
+    s.actions = 2;
+    go(&mut s, &[PLAY + BUREAUCRAT, CHOOSE + DUCHY, CHOOSE + ESTATE]);
+    assert_eq!((tops(&s, 1), tops(&s, 2)), (vec![DUCHY], vec![ESTATE]));
+    go(&mut s, &[PLAY + COUNCIL_ROOM]);
+    assert_eq!((s.seats[1].hand, s.seats[2].hand), (pile(&[ESTATE, DUCHY]), pile(&[ESTATE, DUCHY])));
+}
+
+#[test]
+fn winning_among_several() {
+    let mut s = tables(&[], &[], &[&[], &[], &[]]);
+    s.seats.iter_mut().for_each(|q| q.discard[DUCHY] = 1);
+    (s.seats[0].turns, s.seats[3].discard[DUCHY]) = (1, 0);
+    assert_eq!((s.winners(), s.leader()), (vec![1, 2], None));     // 0 had a turn more
+    let r = s.rewards(0.0, 20.0);
+    assert!((r[1] - 1.0 / 3.0).abs() < 1e-6 && (r[0] + 1.0 / 3.0).abs() < 1e-6, "{r:?}");
+    s.seats[2].discard[ESTATE] = 1;
+    let r = s.rewards(0.01, 20.0);
+    assert_eq!(s.leader(), Some(2));
+    assert!((r[2] - 1.01).abs() < 1e-6 && (r[1] + 1.0 / 3.0 + 0.01).abs() < 1e-6, "{r:?}");
+}
+
+#[test]
 fn moat() {
     for show in [true, false] {
         let mut s = table(&[THRONE_ROOM, WITCH], &[], &[MOAT, COPPER]);
@@ -255,28 +320,28 @@ fn the_end_and_the_score() {
     go(&mut s, &[DONE, BUY + ESTATE]);
     assert_eq!((s.over, s.score(0), s.score(1), s.leader()), (true, 1, 1, Some(1)));
     s.seats[1].turns = 1;
-    assert_eq!((s.leader(), s.rewards(0.01, 20.0)), (None, [0.0, 0.0]));
+    assert_eq!((s.leader(), s.rewards(0.01, 20.0)), (None, vec![0.0, 0.0]));
     assert_eq!(points(&{ let mut p = [0; KINDS]; (p[GARDENS], p[COPPER], p[CURSE]) = (2, 27, 1); p }), (-1, 6));
 }
 
 #[test]
 fn random_games_keep_every_card() {
     let mut seen = [0; PHASES];
-    for seed in 0..600 {
-        let (mut s, mut rng) = (State::deal(seed), Rng(seed));
-        let (start, mut row) = (total(&s), vec![0.0; OBS_DIM]);
+    for seed in 0..1500 {
+        let n = 2 + seed as usize % 3;
+        let (mut s, mut rng) = (State::deal(seed, n), Rng(seed));
+        let (start, mut row) = (total(&s), vec![0.0; obs_dim(n)]);
         while !s.over {
             seen[s.phase as usize] += 1;
             assert!(s.legal().len() > 1, "{:?}", s.phase);
-            let bot = if s.asked == 0 { seed as usize % 3 } else { 2 };
+            let bot = if s.asked == 0 { seed as usize / 3 % 3 } else { 2 };
             let a = bots::act(bot, &s, &mut rng);
             s.step(a).unwrap();
             assert_eq!(total(&s), start);
             for q in &s.seats {
                 assert!((0..KINDS).all(|k| q.unseen[k] <= q.discard[k]));
             }
-            observe(&s, 0, &mut row);
-            observe(&s, 1, &mut row);
+            (0..n).for_each(|p| observe(&s, p, &mut row));
         }
     }
     assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
@@ -285,11 +350,11 @@ fn random_games_keep_every_card() {
 #[test]
 fn only_training_stops_a_long_game() {
     for endless in [false, true] {
-        let mut s = State::deal(5);
+        let mut s = State::deal(5, 2);
         s.endless = endless;
         for _ in 0..4 * TURNS {
             if !s.over {
-                s.step(DONE);        // nobody buys anything
+                s.step(DONE).unwrap();        // nobody buys anything
             }
         }
         assert_eq!((s.over, s.seats[0].turns), if endless { (false, 2 * TURNS) } else { (true, TURNS) });
@@ -300,8 +365,8 @@ fn only_training_stops_a_long_game() {
 fn varied_deals() {
     let mut same = 0;
     for seed in 0..300 {
-        let s = State::deal_varied(seed);
-        assert!((0..2).all(|p| (6..=16).contains(&size(&s.owned(p)))));
+        let s = State::deal_varied(seed, 2 + seed as usize % 3);
+        assert!((0..s.seats.len()).all(|p| (6..=16).contains(&size(&s.owned(p)))));
         assert_eq!((s.turn, size(&s.seats[1].hand)), (0, 5));
         same += usize::from(s.owned(0) == s.owned(1));
     }
@@ -310,26 +375,30 @@ fn varied_deals() {
 
 #[test]
 fn a_redeal_changes_only_what_is_hidden() {
-    let (mut a, mut b) = (vec![0.0; OBS_DIM], vec![0.0; OBS_DIM]);
-    let mut other = 0;
+        let mut other = 0;
     for seed in 0..60 {
-        let (mut s, mut rng) = (State::deal(seed), Rng(1));
-        for step in 0..80 {
+        let n = 2 + seed as usize % 3;
+        let (mut a, mut b) = (vec![0.0; obs_dim(n)], vec![0.0; obs_dim(n)]);
+        let (mut s, mut rng) = (State::deal(seed, n), Rng(1));
+        for step in 0..100 {
             if s.over {
                 break;
             }
             if step % 7 == 0 {
-                let p = s.asked;
+                // the seat to act, and in a review also the others
+                let p = if step % 2 == 0 { s.asked } else { (s.asked + 1) % n };
                 observe(&s, p, &mut a);
                 let mut t = s.clone();
                 t.redeal(p, Rng(step));
                 observe(&t, p, &mut b);
                 assert_eq!(a, b);
-                assert_eq!((t.legal(), t.owned(0), t.owned(1)), (s.legal(), s.owned(0), s.owned(1)));
-                assert_eq!(t.seats[1 - p].deck_size(), s.seats[1 - p].deck_size());
-                other += usize::from(t.seats[1 - p].hand != s.seats[1 - p].hand);
+                assert!(p != s.asked || t.legal() == s.legal());
+                for q in 0..n {
+                    assert_eq!((t.owned(q), t.seats[q].deck_size()), (s.owned(q), s.seats[q].deck_size()));
+                    other += usize::from(q != p && t.seats[q].hand != s.seats[q].hand);
+                }
             }
-            let bot = [0, 2][s.asked];
+            let bot = [0, 2, 2, 0][s.asked];
             let act = bots::act(bot, &s, &mut rng);
             s.step(act).unwrap();
         }

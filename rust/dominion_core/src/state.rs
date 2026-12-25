@@ -1,4 +1,4 @@
-//! The rules, for two players.
+//! The rules, for two to four players.
 //!
 //! Each has a deck of their own, at first 7 Coppers and 3 Estates, and a hand of five. A turn:
 //!
@@ -9,7 +9,7 @@
 //!    made anew from the discard pile, whenever a card is needed from it.
 //!
 //! The game ends after a turn that leaves no Province, or three piles of the supply empty. Most
-//! points win; if even, whoever had fewer turns, and otherwise the game is drawn.
+//! points win; if even, whoever had fewer turns, and otherwise those players share the win.
 //!
 //! Three things are done for the player, as they are never worth deciding: all treasures are
 //! played, the action phase ends when nothing can be played, and a choice with one answer is made.
@@ -23,11 +23,14 @@
 //!
 //! A card that makes somebody choose sets the `phase` and who is `asked`. What is still to be
 //! done after that waits in `todo`, the next last: with a Throne Room that can be a whole pile.
+//! An attack first asks everyone else who holds a Moat, and then hits the others one by one,
+//! both in turn order.
 
 use crate::cards::*;
 use crate::rng::Rng;
 
-pub const N: usize = 2;
+/// Players: from two to this many.
+pub const MOST: usize = 4;
 pub const HAND: usize = 5;
 pub const TURNS: u16 = 80;
 
@@ -49,16 +52,16 @@ pub enum Phase {
     Cellar,
     /// Trash up to `left` more.
     Chapel,
-    /// The other player: show a Moat?
+    /// Another player: show a Moat?
     React,
     Harbinger,
     /// Play the card it turned up?
     Vassal,
     /// Workshop and Remodel: gain a card up to `limit`.
     Gain,
-    /// The other player: which victory card to put back.
+    /// Another player: which victory card to put back.
     Bureaucrat,
-    /// The other player: discard `left` more.
+    /// Another player: discard `left` more.
     Militia,
     Moneylender,
     /// Discard `left` more.
@@ -66,7 +69,7 @@ pub enum Phase {
     /// Which card to trash.
     Remodel,
     Throne,
-    /// The other player: which treasure to lose.
+    /// Another player: which treasure to lose.
     Bandit,
     /// Keep the action just drawn (or DONE: set it aside)?
     Library,
@@ -90,12 +93,16 @@ pub const PHASES: usize = 23;
 pub enum Task {
     /// Play a card that is already on the table.
     Play(u8),
-    /// What it does, once a Moat was shown or not.
+    /// Ask this seat whether to show a Moat against it.
+    React(u8, u8),
+    /// What it does, once Moats were shown or not.
     Effect(u8),
+    /// What an attack does to this seat.
+    Hit(u8, u8),
     Library,
     Artisan,
-    /// Discard the cards turned up by a Bandit that weren't trashed.
-    Bandit,
+    /// This seat discards the cards that a Bandit turned up and that weren't trashed.
+    Bandit(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -133,7 +140,7 @@ pub struct Event {
     pub p: u8,
     pub card: Option<u8>,
     pub n: u8,
-    /// The other player knows that it happened, but not which card.
+    /// The others know that it happened, but not which card.
     pub secret: bool,
 }
 
@@ -142,10 +149,10 @@ pub struct Seat {
     pub hand: Pile,
     /// The draw pile, without `top`.
     pub deck: Pile,
-    /// Put on the draw pile, the last one is drawn first; and whether both players saw it.
+    /// Put on the draw pile, the last one is drawn first; and whether everyone saw it.
     pub top: Vec<(u8, bool)>,
     pub discard: Pile,
-    /// Those in the discard pile that the other player hasn't seen go there.
+    /// Those in the discard pile that nobody else has seen go there.
     pub unseen: Pile,
     pub played: Pile,
     /// Set aside while drawing with a Library.
@@ -169,7 +176,7 @@ pub fn size(p: &Pile) -> usize {
 
 #[derive(Clone)]
 pub struct State {
-    pub seats: [Seat; N],
+    pub seats: Vec<Seat>,
     pub supply: Pile,
     /// The kinds that are in this game.
     pub kinds: [bool; KINDS],
@@ -188,7 +195,8 @@ pub struct State {
     /// Cards turned up by the last effect: a Sentry's, a Library's, a Bandit's victim's, or a
     /// Vassal's (which is in the discard pile already, so it isn't counted again).
     pub look: Pile,
-    pub shielded: bool,
+    /// Who showed a Moat against the attack going on, a bit for each seat.
+    pub shielded: u8,
     pub todo: Vec<Task>,
     pub over: bool,
     /// What the last action did, unless `quiet`.
@@ -206,24 +214,24 @@ pub fn points(all: &Pile) -> (i32, i32) {
 }
 
 impl State {
-    pub fn deal(seed: u64) -> Self {
+    pub fn deal(seed: u64, players: usize) -> Self {
         let mut rng = Rng(seed);
         let mut pool: Vec<usize> = (BASIC..KINDS).collect();
         let picked = (0..KINGDOM).map(|_| pool.swap_remove(rng.below(pool.len()))).collect::<Vec<_>>();
-        Self::with_kingdom(&picked, rng)
+        Self::with_kingdom(&picked, players, rng)
     }
 
-    /// A deal for training that starts later in the story: both players already own a few more
-    /// cards, as many each, and may lack some Coppers and Estates. In a third of these deals they
+    /// A deal for training that starts later in the story: the players already own a few more
+    /// cards, about as many each, and may lack some Coppers and Estates. In a third of these deals they
     /// have the same ones. In the others they differ, and that is how self-play finds out which
     /// cards are worth having; without it, it settles on a few kinds and never learns the rest.
-    pub fn deal_varied(seed: u64) -> Self {
-        let mut s = Self::deal(seed);
+    pub fn deal_varied(seed: u64, players: usize) -> Self {
+        let mut s = Self::deal(seed, players);
         let offer: Vec<usize> = (BASIC..KINDS).filter(|&k| s.kinds[k] && k != GARDENS).collect();
         let same = s.rng.below(3) == 0;
         let (n, gone) = (1 + s.rng.below(6), s.rng.below(6));
-        for p in 0..N {
-            s.seats[p] = if p == 1 && same { s.seats[0].clone() } else { Seat::new() };
+        for p in 0..players {
+            s.seats[p] = if p > 0 && same { s.seats[0].clone() } else { Seat::new() };
             let mut deck: Pile = [0; KINDS];
             if p == 0 || !same {
                 (deck[COPPER], deck[ESTATE]) = (7, 3);
@@ -244,7 +252,7 @@ impl State {
             }
         }
         for k in SILVER..KINDS {
-            let used = s.seats[0].deck[k] + s.seats[1].deck[k];
+            let used: u8 = s.seats.iter().map(|q| q.deck[k]).sum();
             if k != ESTATE {
                 s.supply[k] = s.supply[k].saturating_sub(used);
             }
@@ -252,26 +260,38 @@ impl State {
         s.begin()
     }
 
-    pub fn with_kingdom(kingdom: &[usize], rng: Rng) -> Self {
+    pub fn with_kingdom(kingdom: &[usize], players: usize, rng: Rng) -> Self {
         let kinds: [bool; KINDS] = std::array::from_fn(|k| k < BASIC || kingdom.contains(&k));
-        let supply = std::array::from_fn(|k| if kinds[k] { CARDS[k].pile } else { 0 });
+        let supply = std::array::from_fn(|k| match k {
+            _ if !kinds[k] => 0,
+            COPPER => CARDS[k].pile - 7 * players as u8,        // those in the first decks
+            CURSE => CARDS[k].pile * (players as u8 - 1),
+            _ if is(k, Type::Victory) && players > 2 => 12,
+            _ => CARDS[k].pile,
+        });
         let mut seat = Seat::new();
         (seat.deck[COPPER], seat.deck[ESTATE]) = (7, 3);
         State {
-            seats: [seat.clone(), seat], supply, kinds, trash: [0; KINDS], turn: 0, asked: 0, phase: Phase::Action, actions: 1, buys: 1,
-            coins: 0, merchants: 0, left: 0, limit: 0, look: [0; KINDS], shielded: false, todo: Vec::new(), over: false,
+            seats: vec![seat; players], supply, kinds, trash: [0; KINDS], turn: 0, asked: 0, phase: Phase::Action, actions: 1, buys: 1,
+            coins: 0, merchants: 0, left: 0, limit: 0, look: [0; KINDS], shielded: 0, todo: Vec::new(), over: false,
             events: Vec::new(), quiet: true, endless: false, rng,
         }.begin()
     }
 
-    /// Both draw their hands, and the first turn starts.
+    /// Everyone draws a hand, and the first turn starts.
     fn begin(mut self) -> Self {
         self.quiet = true;
         (self.phase, self.coins, self.turn, self.asked) = (Phase::Action, 0, 0, 0);
-        (0..N).for_each(|p| self.draw(p, HAND));
+        (0..self.seats.len()).for_each(|p| self.draw(p, HAND));
         self.settle();
         self.quiet = false;
         self
+    }
+
+    /// Everyone but `p`, in turn order.
+    pub fn others(&self, p: usize) -> impl DoubleEndedIterator<Item = usize> + use<> {
+        let n = self.seats.len();
+        (1..n).map(move |i| (p + i) % n)
     }
 
     pub fn empty_piles(&self) -> usize {
@@ -441,8 +461,8 @@ impl State {
                 }
             }
             Phase::React => {
-                self.shielded = !done;
                 if !done {
+                    self.shielded |= 1 << q;
                     self.say(What::Moat, q, Some(MOAT), 1, false);
                 }
             }
@@ -548,25 +568,29 @@ impl State {
             let Some(task) = self.todo.pop() else { return };
             match task {
                 Task::Play(k) => {
-                    self.shielded = false;
+                    self.shielded = 0;
                     self.say(What::Play, p, Some(k as usize), 1, false);
-                    if CARDS[k as usize].attack && self.seats[1 - p].hand[MOAT] > 0 {
+                    if CARDS[k as usize].attack {
                         self.todo.push(Task::Effect(k));
-                        self.ask(Phase::React, 1 - p);
+                        for q in self.others(p).rev().filter(|&q| self.seats[q].hand[MOAT] > 0) {
+                            self.todo.push(Task::React(k, q as u8));
+                        }
                     } else {
                         self.effect(k as usize);
                     }
                 }
+                Task::React(_, q) => self.ask(Phase::React, q as usize),
                 Task::Effect(k) => self.effect(k as usize),
+                Task::Hit(k, q) => self.hit(k as usize, q as usize),
                 Task::Library => self.library(),
                 Task::Artisan => {
                     if size(&self.seats[p].hand) > 0 {
                         self.ask(Phase::ArtisanPut, p);
                     }
                 }
-                Task::Bandit => {
+                Task::Bandit(q) => {
                     let rest = take(&mut self.look);
-                    (0..KINDS).filter(|&k| rest[k] > 0).for_each(|k| self.discard(1 - p, k, rest[k]));
+                    (0..KINDS).filter(|&k| rest[k] > 0).for_each(|k| self.discard(q as usize, k, rest[k]));
                 }
             }
         }
@@ -580,7 +604,7 @@ impl State {
     }
 
     fn effect(&mut self, k: usize) {
-        let (p, other, c) = (self.turn, 1 - self.turn, &CARDS[k]);
+        let (p, c) = (self.turn, &CARDS[k]);
         self.draw(p, c.cards as usize);
         for (what, n) in [(What::Actions, c.actions), (What::Buys, c.buys)] {
             if n > 0 {
@@ -593,7 +617,6 @@ impl State {
             self.earn(c.coins);
         }
         let hand = size(&self.seats[p].hand);
-        let open = !self.shielded;
         match k {
             CELLAR if hand > 0 => self.ask(Phase::Cellar, p),
             CHAPEL if hand > 0 => {
@@ -615,21 +638,7 @@ impl State {
                 self.limit = 4;
                 self.ask(Phase::Gain, p);
             }
-            BUREAUCRAT => {
-                self.gain(p, SILVER, What::Ontop);
-                if open {
-                    let q = self.seats[other].hand;
-                    if (0..KINDS).any(|b| q[b] > 0 && is(b, Type::Victory)) {
-                        self.ask(Phase::Bureaucrat, other);
-                    } else {
-                        (0..KINDS).filter(|&b| q[b] > 0).for_each(|b| self.say(What::Reveal, other, Some(b), q[b] as usize, false));
-                    }
-                }
-            }
-            MILITIA if open && size(&self.seats[other].hand) > 3 => {
-                self.left = size(&self.seats[other].hand) as u8 - 3;
-                self.ask(Phase::Militia, other);
-            }
+            BUREAUCRAT => self.gain(p, SILVER, What::Ontop),
             MONEYLENDER if self.seats[p].hand[COPPER] > 0 => self.ask(Phase::Moneylender, p),
             POACHER => {
                 let n = self.empty_piles().min(hand);
@@ -640,22 +649,8 @@ impl State {
             }
             REMODEL if hand > 0 => self.ask(Phase::Remodel, p),
             THRONE_ROOM => self.ask(Phase::Throne, p),
-            BANDIT => {
-                self.gain(p, GOLD, What::Gain);
-                if open {
-                    for _ in 0..2 {
-                        if let Some(b) = self.next_card(other) {
-                            self.look[b] += 1;
-                            self.say(What::Reveal, other, Some(b), 1, false);
-                        }
-                    }
-                    self.todo.push(Task::Bandit);
-                    if self.look[SILVER] + self.look[GOLD] > 0 {
-                        self.ask(Phase::Bandit, other);
-                    }
-                }
-            }
-            COUNCIL_ROOM => self.draw(other, 1),
+            BANDIT => self.gain(p, GOLD, What::Gain),
+            COUNCIL_ROOM => self.others(p).for_each(|q| self.draw(q, 1)),
             LIBRARY => self.library(),
             MINE => self.ask(Phase::Mine, p),
             SENTRY => {
@@ -669,12 +664,43 @@ impl State {
                     self.ask(Phase::SentryTrash, p);
                 }
             }
-            WITCH if open => self.gain(other, CURSE, What::Gain),
             ARTISAN => {
                 self.limit = 5;
                 self.todo.push(Task::Artisan);
                 self.ask(Phase::ArtisanGain, p);
             }
+            _ => {}
+        }
+        if c.attack {
+            for q in self.others(p).rev().filter(|&q| self.shielded & 1 << q == 0) {
+                self.todo.push(Task::Hit(k as u8, q as u8));
+            }
+        }
+    }
+
+    /// What an attack does to a seat.
+    fn hit(&mut self, k: usize, q: usize) {
+        let hand = self.seats[q].hand;
+        match k {
+            BUREAUCRAT if (0..KINDS).any(|b| hand[b] > 0 && is(b, Type::Victory)) => self.ask(Phase::Bureaucrat, q),
+            BUREAUCRAT => (0..KINDS).filter(|&b| hand[b] > 0).for_each(|b| self.say(What::Reveal, q, Some(b), hand[b] as usize, false)),
+            MILITIA if size(&hand) > 3 => {
+                self.left = size(&hand) as u8 - 3;
+                self.ask(Phase::Militia, q);
+            }
+            BANDIT => {
+                for _ in 0..2 {
+                    if let Some(b) = self.next_card(q) {
+                        self.look[b] += 1;
+                        self.say(What::Reveal, q, Some(b), 1, false);
+                    }
+                }
+                self.todo.push(Task::Bandit(q as u8));
+                if self.look[SILVER] + self.look[GOLD] > 0 {
+                    self.ask(Phase::Bandit, q);
+                }
+            }
+            WITCH => self.gain(q, CURSE, What::Gain),
             _ => {}
         }
     }
@@ -713,7 +739,7 @@ impl State {
         self.coins = self.coins.saturating_add(coins);
     }
 
-    /// The end of a turn, and the start of the other player's.
+    /// The end of a turn, and the start of the next player's.
     fn clean_up(&mut self) {
         let p = self.turn;
         let me = &mut self.seats[p];
@@ -730,15 +756,15 @@ impl State {
             self.over = true;
             return;
         }
-        self.turn = 1 - p;
-        self.ask(Phase::Action, 1 - p);
-        self.say(What::Turn, 1 - p, None, self.seats[1 - p].turns as usize + 1, false);
+        self.turn = (p + 1) % self.seats.len();
+        self.ask(Phase::Action, self.turn);
+        self.say(What::Turn, self.turn, None, self.seats[self.turn].turns as usize + 1, false);
     }
 
     /// The attack that somebody may answer with a Moat.
     pub fn attack(&self) -> Option<u8> {
         match self.todo.last() {
-            Some(&Task::Effect(k)) if self.phase == Phase::React => Some(k),
+            Some(&Task::Effect(k) | &Task::React(k, _)) if self.phase == Phase::React => Some(k),
             _ => None,
         }
     }
@@ -746,14 +772,14 @@ impl State {
     /// Whose the cards in `look` are, and whether they are nowhere else (a Vassal's are).
     pub fn looked_at(&self) -> Option<usize> {
         match self.phase {
-            Phase::Bandit => Some(1 - self.turn),
+            Phase::Bandit => Some(self.asked),
             Phase::Vassal => None,
             _ => Some(self.turn),
         }
     }
 
     /// All cards somebody owns, those being looked at included: if they went missing from the
-    /// totals, which everyone can keep count of, the other player could tell what they are.
+    /// totals, which everyone can keep count of, the others could tell what they are.
     pub fn owned(&self, p: usize) -> Pile {
         let q = &self.seats[p];
         let look = self.looked_at() == Some(p);
@@ -769,46 +795,68 @@ impl State {
         a + b
     }
 
-    /// The seat that wins, or would if the game were over now; None if it is a draw.
-    pub fn leader(&self) -> Option<usize> {
+    /// The seats that win, or would if the game were over now: several if they share it.
+    pub fn winners(&self) -> Vec<usize> {
         let key = |p: usize| (self.score(p), std::cmp::Reverse(self.seats[p].turns));
-        match key(0).cmp(&key(1)) {
-            std::cmp::Ordering::Greater => Some(0),
-            std::cmp::Ordering::Less => Some(1),
-            std::cmp::Ordering::Equal => None,
+        let best = (0..self.seats.len()).map(key).max();
+        (0..self.seats.len()).filter(|&p| Some(key(p)) == best).collect()
+    }
+
+    /// The only winner; None if the win is shared.
+    pub fn leader(&self) -> Option<usize> {
+        match self.winners()[..] {
+            [p] => Some(p),
+            _ => None,
         }
     }
 
-    /// +1 and -1 for winning and losing, 0 for a draw, and `coef` for every point between them,
-    /// up to `clip`.
-    pub fn rewards(&self, coef: f64, clip: f64) -> [f32; N] {
-        let win = match self.leader() {
-            Some(0) => 1.0,
-            Some(_) => -1.0,
-            None => 0.0,
+    /// +1 for winning and as much less for the others that it adds up to 0 (-1 between two), or in
+    /// between for a shared win; and `coef` for every point ahead of the best of the others, up
+    /// to `clip`.
+    pub fn rewards(&self, coef: f64, clip: f64) -> Vec<f32> {
+        let (n, won) = (self.seats.len() as f64, self.winners());
+        let score: Vec<f64> = (0..self.seats.len()).map(|p| f64::from(self.score(p))).collect();
+        let one = |p: usize| {
+            let share = if won.contains(&p) { 1.0 / won.len() as f64 } else { 0.0 };
+            let best = self.others(p).map(|q| score[q]).fold(f64::NEG_INFINITY, f64::max);
+            ((n * share - 1.0) / (n - 1.0) + coef * (score[p] - best).clamp(-clip, clip)) as f32
         };
-        let x = win + coef * f64::from(self.score(0) - self.score(1)).clamp(-clip, clip);
-        [x as f32, -x as f32]
+        (0..self.seats.len()).map(one).collect()
     }
 
-    /// Cards of `p` that the other player can't place: in the hand, the deck or the discard pile.
+    /// Who is looking at cards that nobody else sees.
+    fn looking(&self) -> Option<usize> {
+        let alone = matches!(self.phase, Phase::Library | Phase::SentryTrash | Phase::SentryDiscard | Phase::SentryOrder);
+        alone.then_some(self.turn)
+    }
+
+    /// Cards of `p` that the others can't place: in the hand, the deck or the discard pile.
     pub fn hidden(&self, p: usize) -> Pile {
         let q = &self.seats[p];
         let mut x: Pile = std::array::from_fn(|k| q.hand[k] + q.deck[k] + q.unseen[k]);
         q.top.iter().filter(|t| !t.1).for_each(|&(k, _)| x[k as usize] += 1);
-        if p == self.turn && matches!(self.phase, Phase::Library | Phase::SentryTrash | Phase::SentryDiscard | Phase::SentryOrder) {
+        if self.looking() == Some(p) {
             (0..KINDS).for_each(|k| x[k] += self.look[k]);
         }
         x
     }
 
-    /// Deal anew what `seat`, who has to decide now, doesn't know: where the other's hidden cards
-    /// are, and all luck to come.
+    /// Deal anew what `seat` doesn't know: where the others' hidden cards are, and all luck to
+    /// come. (Cards that another player is looking at right now stay the same.)
     pub fn redeal(&mut self, seat: usize, rng: Rng) {
         self.rng = rng;
         self.quiet = true;
-        let mut pool = self.hidden(1 - seat);
-        let q = &mut self.seats[1 - seat];
+        for p in self.others(seat) {
+            self.redeal_one(p);
+        }
+    }
+
+    fn redeal_one(&mut self, p: usize) {
+        let mut pool = self.hidden(p);
+        if self.looking() == Some(p) {
+            (0..KINDS).for_each(|k| pool[k] -= self.look[k]);
+        }
+        let q = &mut self.seats[p];
         let (hand, unseen) = (size(&q.hand), size(&q.unseen));
         let mut some = |n: usize| {
             let mut x = [0; KINDS];

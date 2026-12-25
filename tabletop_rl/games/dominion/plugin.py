@@ -2,9 +2,9 @@
 ``tabletop_rl/ui/plugins.py``; renderer: ``ui/static/games/dominion.js``).
 
 A log is the seed and the actions, so everything shown is worked out by playing it again.
-While a game is on, a seat isn't shown the other's hand, what the other draws or looks at, what
-the other still held at clean-up, or the order of either deck. How many of each card a player
-owns is shown, as anyone could have kept count. A finished game shows both hands.
+While a game is on, a seat isn't shown the others' hands, what they draw or look at, what
+they still held at clean-up, or the order of any deck. How many of each card a player
+owns is shown, as anyone could have kept count. A finished game shows all hands.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ PHASES = {
     "artisangain": ("gains a card", "Gain {} into the hand", "Gain nothing"),
     "artisanput": ("puts a card on the deck", "Put {} on the deck", ""),
 }
-SHOWN = ("bandit", "vassal")     # phases in which both see the cards that were turned up
+SHOWN = ("bandit", "vassal")     # phases in which all see the cards that were turned up
 MARKED = (5, 10, 15, 20, 30, 40, 60)     # turns a replay can jump to
 
 
@@ -111,7 +111,7 @@ class DominionPlugin:
     rules_page = "games/dominion_rules.html"
     about: dict[str, Any] = {
         "tagline": "Build a deck card by card, play it better each time round, and end with the most points.",
-        "players": "2 players",
+        "players": "2 to 4 players",
         "length": "about 20 turns each",
         "image": "/static/games/dominion.jpg",
         "tile": "/static/games/dominion_tile.jpg",
@@ -155,7 +155,7 @@ class DominionPlugin:
     @staticmethod
     def _replay(log: dict):
         """The game before every step, then finished. Always the same env object."""
-        env = DominionEnv()
+        env = DominionEnv(n_players=len(log["players"]))
         env.reset(log["seed"])
         yield env
         for p, a in log["actions"]:
@@ -164,9 +164,10 @@ class DominionPlugin:
 
     @staticmethod
     def _placing(scores: list[dict]) -> list[int]:
-        """Best first; nobody if it was a draw."""
+        """Best first; nobody if the win is shared."""
         key = lambda p: (-scores[p]["total"], scores[p]["turns"])   # noqa: E731
-        return [] if key(0) == key(1) else sorted(range(N_PLAYERS), key=key)
+        order = sorted(range(len(scores)), key=key)
+        return [] if key(order[0]) == key(order[1]) else order
 
     def meta(self, log: dict) -> dict[str, Any]:
         names, winner = self._names(log), None
@@ -244,7 +245,7 @@ class DominionPlugin:
         return {
             "step": step, "over": env.done, "to_act": who, "turn": turn, "round": g["seats"][turn]["turns"] + (not env.done),
             "title": "Game over" if env.done else f"Turn {g['seats'][turn]['turns'] + 1} · {seat_label(who[0])} {PHASES[phase][0]}",
-            **{k: g[k] for k in ("phase", "actions", "buys", "coins", "left", "limit", "attack", "leader", "empty")},
+            **{k: g[k] for k in ("phase", "actions", "buys", "coins", "left", "limit", "attack", "winners", "empty")},
             # what the treasures in hand will add: only their owner knows
             "treasure": g["treasure"] if (everything or turn == seat) and phase != "buy" else 0,
             "look": cards(g["look"]) if everything or turn == seat or phase in SHOWN else [], "look_size": sum(g["look"].values()),
@@ -270,7 +271,7 @@ class DominionPlugin:
     @staticmethod
     def _events(env: DominionEnv, seat: int | None, everything: bool = False) -> list[str]:
         if not env.events:
-            return ["Both players drew five cards"]
+            return ["Everyone drew five cards"]
         return event_texts(env.events[-1], seat, everything) + (["Game over"] if env.done else [])
 
     # ------------------------------------------------------------- the bot's odds

@@ -1,11 +1,11 @@
 """Thinking ahead in Dominion: ``tabletop_rl.rl.search`` for every decision.
 
-Matches, each player in the first seat of half the games:
+Matches, one seat of A against B in all the others, each seat as often:
 
     python -m tabletop_rl.games.dominion.search --a models/dominion-v1/latest.npz --a-sims 64 \\
         --b models/dominion-v1/latest.npz --games 400
 
-``--b`` can also be a scripted bot's name.
+``--b`` can also be a scripted bot's name. The number of players is the one A was trained for.
 """
 
 from __future__ import annotations
@@ -20,42 +20,52 @@ import numpy as np
 from tabletop_rl.rl import search
 from tabletop_rl.rl.npolicy import forward
 
-from .env import BOTS, MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, OBS_DIM, _sc
+from .env import BOTS, MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, PLAYER_COUNTS, _sc, shape
 
 HORIZON = 5        # of the player's own decisions, one or two turns
 
 
-def make(n: int) -> _sc.VecEnv:
-    return _sc.VecEnv(n, 0, MARGIN_COEF, MARGIN_CLIP)
+def players_of(params: dict) -> int:
+    """The number of players a network was trained for: how much it reads says so."""
+    items = params.get("items")
+    dim = len(items["rest"]) + sum(g[0][1] * g[0][2] for g in items["groups"]) if items else len(params["trunk"][0][0])
+    for n in PLAYER_COUNTS:
+        if shape(n)[2] == dim:
+            return n
+    raise ValueError(f"no number of players goes with {dim} observations")
 
 
 class Searcher(search.Searcher):
     def __init__(self, params, horizon: int | None = HORIZON, **kw):
-        super().__init__(params, make, OBS_DIM, N_ACTIONS, lambda obs: np.ones(len(obs), dtype=bool), horizon=horizon, **kw)
+        self.n_players = n = players_of(params)
+        super().__init__(params, lambda k: _sc.VecEnv(k, 0, MARGIN_COEF, MARGIN_CLIP, n_players=n), shape(n)[2], N_ACTIONS,
+                         lambda obs: np.ones(len(obs), dtype=bool), horizon=horizon, **kw)
 
 
 def _match(job) -> tuple[list[float], float, int]:
     a, b, games, seed, kw = job
+    n = players_of(a)
     players = [(p, Searcher(p, seed=[seed, i], **k) if k else None) for i, (p, k) in enumerate(zip((a, b), kw))]
-    v = _sc.VecEnv(games, 0, MARGIN_COEF, MARGIN_CLIP)
+    v = _sc.VecEnv(games, 0, MARGIN_COEF, MARGIN_CLIP, n_players=n)
     for i in range(games):
-        v.reset(i, seed + i // 2)            # every deal is played from both seats
+        v.reset(i, seed + i // n)            # A plays every deal from every seat
     spent, searched, turn = 0.0, 0, 0
     while True:
         e, s = v.to_act()
         if not len(e):
-            return [(np.sign(v.rewards(i)[i % 2]) + 1) / 2 for i in range(games)], spent, searched
+            won = [v.view(i)["winners"] for i in range(games)]
+            return [(i % n in w) / len(w) for i, w in enumerate(won)], spent, searched
         turn += 1
         act = np.zeros(len(e), np.int64)
         for k, (p, searcher) in enumerate(players):
-            mine = (s != e % 2) == bool(k)
+            mine = (s != e % n) == bool(k)
             if not mine.any():
                 continue
             ei, si = e[mine], s[mine]
             if isinstance(p, str):
                 act[mine] = v.bot_act(ei, si, p, seed + turn)
                 continue
-            o, m = np.empty((len(ei), OBS_DIM), np.float32), np.empty((len(ei), N_ACTIONS), bool)
+            o, m = np.empty((len(ei), shape(n)[2]), np.float32), np.empty((len(ei), N_ACTIONS), bool)
             v.observe_into(o, ei, si)
             v.masks_into(m, ei, si)
             lg = forward(p, o, m)[0]
@@ -71,8 +81,9 @@ def _match(job) -> tuple[list[float], float, int]:
 
 def match(a: dict, b: dict | str, games: int, kw_a: dict | None = None, kw_b: dict | None = None, seed: int = 1,
           workers: int = 4) -> dict:
-    """How often A wins (a draw is half a win), both playing their likeliest move. ``kw``: search settings, None for none."""
-    batch = 20 if kw_a or kw_b else 250
+    """How often A wins (a shared win counts in part; 1 in ``n`` is even), all playing their likeliest move. ``kw``: search settings, None for none."""
+    seats = players_of(a)
+    batch = seats * (10 if kw_a or kw_b else 125)
     n = max(1, round(games / batch))
     jobs = [(a, b, batch, seed * 10_000_000 + i * batch, (kw_a, kw_b)) for i in range(n)]
     # the batches are small: more threads in every worker only get in each other's way (40 times slower)
@@ -80,9 +91,9 @@ def match(a: dict, b: dict | str, games: int, kw_a: dict | None = None, kw_b: di
     with mp.get_context("spawn").Pool(workers) as pool:
         res = pool.map(_match, jobs, chunksize=1)
     x = np.array([w for r in res for w in r[0]])
-    pairs = x.reshape(-1, 2).mean(1)         # the two games of a deal aren't independent
+    deals = x.reshape(-1, seats).mean(1)     # the games of a deal aren't independent
     moves = sum(r[2] for r in res)
-    return {"win": 100 * x.mean(), "margin": 196 * pairs.std() / len(pairs) ** 0.5, "games": len(x),
+    return {"win": 100 * x.mean(), "margin": 196 * deals.std() / len(deals) ** 0.5, "games": len(x),
             "ms_per_move": 1000 * sum(r[1] for r in res) / moves if moves else None}
 
 

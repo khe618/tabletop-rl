@@ -2,15 +2,17 @@
 
 **Actions**, each a number for every kind of card (``CARDS``): play it, buy it, or choose it
 when a card asks (``PLAY``, ``BUY``, ``CHOOSE``), and ``DONE``. The seat to act isn't always the
-one whose turn it is: a Militia asks the other player what to discard.
+one whose turn it is: a Militia asks the other players what to discard.
 
 **Observation** (float32, about 0 to 1): facts about the table, then the same facts about every
 kind of card, which a network can read with shared weights (``ITEMS``). It says which cards
-each player owns, as anyone could have kept count, but not what the other has in hand.
+each player owns, as anyone could have kept count, but not what the others have in hand.
+Its size depends on the number of players (``shape``).
 ``rust/dominion_core/src/obs.rs`` writes it.
 
-**Reward**, at the end: +1 to the winner and -1 to the loser (0 for a draw), plus ``margin_coef * clip(own -
-other)``, at most 0.2, so that the margin never outweighs winning.
+**Reward**, at the end: +1 to the winner and as much less to the others that it adds up to 0 (-1
+between two, -1/3 among four), or in between for a shared win; plus ``margin_coef * clip(own -
+best other)``, at most 0.2, so that the margin never outweighs winning.
 """
 
 from __future__ import annotations
@@ -23,17 +25,29 @@ import dominion_core as _sc
 
 from tabletop_rl.rl.env import EnvSpec
 
-N_PLAYERS = 2
+N_PLAYERS = 2                                   # unless told otherwise
+PLAYER_COUNTS = tuple(range(2, _sc.MOST_PLAYERS + 1))
 CARDS: list[dict] = _sc.cards()
 K = _sc.KINDS
 PLAY, BUY, CHOOSE, DONE = 0, K, 2 * K, 3 * K
 KIND = {c["name"]: i for i, c in enumerate(CARDS)}
 BOTS: tuple[str, ...] = tuple(_sc.BOT_NAMES)
-OBS_DIM, N_ACTIONS = _sc.OBS_DIM, _sc.N_ACTIONS
-OBS_LAYOUT = {"table": slice(0, _sc.OBS_REST), "cards": slice(_sc.OBS_REST, OBS_DIM)}
-# for ``policy.PolicyNet(items=...)``: where the set starts, how many things, numbers for each,
-# and where the actions on them start
-ITEMS = ((_sc.OBS_REST, K, _sc.OBS_ITEM, (PLAY, BUY, CHOOSE)),)
+N_ACTIONS = _sc.N_ACTIONS
+
+
+def shape(n_players: int = N_PLAYERS) -> tuple[int, int, int]:
+    """(facts about the table, numbers for each kind of card, all): how long an observation is.
+
+    ``policy.PolicyNet(items=...)`` takes them as ``items(n_players)``."""
+    return _sc.obs_shape(n_players)
+
+
+def items(n_players: int = N_PLAYERS) -> list[list]:
+    """Where the set of cards starts, how many there are, numbers for each, and where the actions on them start."""
+    rest, item, _ = shape(n_players)
+    return [[rest, K, item, [PLAY, BUY, CHOOSE]]]
+
+
 MARGIN_COEF, MARGIN_CLIP = 0.01, 20.0
 LOG_VERSION = 1
 
@@ -42,11 +56,15 @@ class DominionEnv:
     name = "dominion"
     scripted_names = BOTS
     eval_opponents = ("steward", "bigmoney")
-    obs_layout = OBS_LAYOUT
+    player_counts = PLAYER_COUNTS
 
-    def __init__(self, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP, varied: float = 0.0):
-        self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, N_PLAYERS)
-        self.game = _sc.VecEnv(1, 0, float(margin_coef), float(margin_clip), events=True, varied=float(varied))
+    def __init__(self, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP, varied: float = 0.0,
+                 n_players: int = N_PLAYERS):
+        self.game = _sc.VecEnv(1, 0, float(margin_coef), float(margin_clip), events=True, varied=float(varied),
+                               n_players=int(n_players))
+        rest, _, dim = shape(n_players)
+        self.spec = EnvSpec(self.name, dim, N_ACTIONS, int(n_players))
+        self.obs_layout = {"table": slice(0, rest), "cards": slice(rest, dim)}
         self.margin_coef, self.margin_clip = float(margin_coef), float(margin_clip)
         self.seed: int | None = None
 
@@ -64,7 +82,7 @@ class DominionEnv:
         return self.game.to_act()[1].tolist()
 
     def observe(self, p: int) -> np.ndarray:
-        out = np.empty((1, OBS_DIM), dtype=np.float32)
+        out = np.empty((1, self.spec.obs_dim), dtype=np.float32)
         self.game.observe_into(out, [0], [p])
         return out[0]
 
@@ -99,15 +117,16 @@ class DominionEnv:
         return policy
 
     def export_log(self, annotations: Mapping | None = None, players: Sequence[str] | None = None) -> dict:
-        return game_log(self.seed, self.history, annotations, players, self.score_breakdown() if self.done else None)
+        return game_log(self.seed, self.history, annotations, players or ["?"] * self.spec.n_players,
+                        self.score_breakdown() if self.done else None)
 
 
 def game_log(seed: int, history: Sequence[tuple[int, int]], annotations: Mapping | None,
-             players: Sequence[str] | None, final: list[dict[str, int]] | None) -> dict:
+             players: Sequence[str], final: list[dict[str, int]] | None) -> dict:
     """The game as JSON: the seed and the actions are all it takes to play it again."""
     d = {
         "game": DominionEnv.name, "version": LOG_VERSION, "seed": seed,
-        "players": list(players) if players else ["?"] * N_PLAYERS,
+        "players": list(players),               # as many as there are seats
         "actions": [[int(p), int(a)] for p, a in history],
     }
     if annotations:
