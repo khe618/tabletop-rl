@@ -95,18 +95,18 @@ class TicketToRidePlugin:
         "players": "3 players",
         "length": "about 25 turns each",
         "image": "/static/games/ticket_to_ride.jpg",
-        "sample": "@samples/ticket_to_ride/ttr3-selfplay_seed67.json",
+        "sample": "@samples/ticket_to_ride/ttr3-selfplay_seed41.json",
         # rl.evaluate --greedy --games 1500 --seed 7000000: one seat against two of the same bot
         "bot": {
             "name": "ttr3",
-            "trained_games": 776192,
+            "trained_games": 1003520,
             "wins": [
-                {"vs": "builder bots", "rate": 0.911},
-                {"vs": "sprinter bots", "rate": 0.987},
+                {"vs": "builder bots", "rate": 0.935},
+                {"vs": "sprinter bots", "rate": 0.989},
                 {"vs": "random bots", "rate": 1.0},
             ],
-            "avg_score": 109.6,         # against the builders, the strongest of them
-            "opp_avg_score": 48.1,
+            "avg_score": 111.6,         # against the builders, the strongest of them
+            "opp_avg_score": 46.4,
         },
         "learned": ("It began by copying a simple scripted bot that builds for its tickets, and then learned by "
                     "playing, mostly against itself. It sees what you would see in its seat: its own cards and "
