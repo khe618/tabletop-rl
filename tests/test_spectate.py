@@ -101,6 +101,17 @@ def test_a_game_left_alone_is_not_listed(client, app, monkeypatch):
     assert watch(client, d["id"])["status"]["seats"][0]["name"] == "Kim"
 
 
+def test_a_deleted_account_is_a_guest_in_the_final_scores(client, app):
+    d, rng = solo(client, "Kim Lee"), random.Random(3)
+    app.state.play.sessions[d["id"]].seats[0].user = 7
+    while not move(client, d, rng)["done"]:
+        pass
+    assert "Kim Lee" in str(watch(client, d["id"])["status"]["final"])
+    app.state.play.gone(7)
+    end = watch(client, d["id"])
+    assert "Kim" not in str(end) and "Guest" in end["status"]["final"]["players"][0]
+
+
 def test_watchers_do_not_wait_for_a_thinking_bot(client, app, monkeypatch):
     monkeypatch.setattr(live_mod, "FIRST_WAIT", 0.01)
     d = solo(client)

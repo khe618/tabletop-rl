@@ -29,12 +29,13 @@ from .rooms import RoomManager
 LIVE_SECONDS = 5 * 60       # a game without a move by a person for longer isn't listed
 FIRST_WAIT = 10.0           # seconds the first look at a game may wait for its bots
 
-_YOU = re.compile(r"(^|^P\d+ )You(?= · |$)")
+_SEAT = re.compile(r"^P\d+ ")
 
 
-def _guest(name: str) -> str:
-    """"You" is the name when none is typed; to anyone else that is a guest."""
-    return _YOU.sub(rf"\1{GONE_NAME}", name)
+def _renamed(label: str, old: str, new: str) -> str:
+    """A score sheet's column, "P1 Ann" or "P1 Ann · more", under another name."""
+    at = m.end() if (m := _SEAT.match(label)) else 0
+    return label[:at] + new + label[at + len(old):] if label.startswith(old, at) else label
 
 
 class LiveGames:
@@ -47,7 +48,8 @@ class LiveGames:
                 *(r.session for r in list(self.rooms.rooms.values()) if r.session is not None)]
 
     def _names(self, s: Session) -> list[str]:
-        return [GONE_NAME if x.user in self.play._gone else _guest(x.name) for x in s.seats]
+        """"You" is the name when none is typed; to anyone else that is a guest."""
+        return [GONE_NAME if x.user in self.play._gone or x.name == "You" else x.name for x in s.seats]
 
     def listing(self) -> list[dict]:
         """The games being played, the latest move first."""
@@ -87,7 +89,8 @@ class LiveGames:
         if not status["done"]:
             del status["seed"]          # it determines every hand
         if status["final"]:
-            status["final"] = {**status["final"], "players": [_guest(p) for p in status["final"]["players"]]}
+            status["final"] = {**status["final"], "players": [
+                _renamed(p, x.name, n) for p, x, n in zip(status["final"]["players"], s.seats, names)]}
         return {"game_title": s.plugin.title, "renderer": f"/static/{s.plugin.renderer}",
                 "stylesheet": f"/static/{s.plugin.stylesheet}" if s.plugin.stylesheet else None,
                 "context": s.plugin.play_context(s.env, names), "status": status,
