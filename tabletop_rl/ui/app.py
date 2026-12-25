@@ -26,7 +26,8 @@ Endpoints
 Play mode (see ``play.py``)
 ``GET  /api/play/games``            games whose plugin can be played
 ``GET  /api/play/bots?game=``       agent checkpoints + scripted bots for a game
-``POST /api/play/new``              ``{game, seats: [{kind, bot?, name?}], options?}``
+``POST /api/play/new``              ``{game, seats: [{kind, bot?, name?}], options?}``; the seats set
+                                    the number of players (``player_counts`` in /api/play/games)
                                     (the reply's ``token`` is shown only here). Nobody picks
                                     the seed: it is server-random (``seed`` -> 400) and shown
                                     once the game is over
@@ -43,7 +44,7 @@ Online rooms (see ``rooms.py``; seat token in ``X-Seat-Token``, host token in
 ``GET  /api/rooms/{id}``            public room state (+ ``you`` / ``host`` for valid tokens)
 ``POST /api/rooms/{id}/join``       ``{seat, name}`` -> ``{room, seat, seat_token}``; 409 if taken
 ``POST /api/rooms/{id}/seats/{s}``  host: ``{kind: "open"|"bot", bot?}``
-``POST /api/rooms/{id}/options``    host, lobby: ``{options?}``
+``POST /api/rooms/{id}/options``    host, lobby: ``{options?}``; ``options.n_players`` sets the number of seats
 ``POST /api/rooms/{id}/start``      host, lobby
 ``POST /api/rooms/{id}/replace/{s}`` host, playing: ``{bot}`` for a seat away >= 120 s
 ``GET  /api/rooms/{id}/view``       the token's seat view, or without a token the spectator view
@@ -775,8 +776,8 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return play.playable()
 
     @app.get("/api/play/bots")
-    def play_bots(game: str) -> list[dict]:
-        return _play(play.bots, game)
+    def play_bots(game: str, players: int | None = None) -> list[dict]:
+        return _play(play.bots, game, players)
 
     @app.post("/api/play/new")
     def play_new(request: Request, body: dict = Body(...)) -> dict:
@@ -988,6 +989,16 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         path = (STATIC_DIR / rel).resolve()
         return path if STATIC_DIR.resolve() in path.parents and path.is_file() else None
 
+    def _about(plugin: GamePlugin) -> dict:
+        """The plugin's ``about``, with ``players`` in words from the counts the game can
+        be played with, if there are several."""
+        counts = next((g["player_counts"] for g in play.playable() if g["name"] == plugin.name), [])
+        if len(counts) < 2:
+            return plugin.about
+        run = counts[-1] - counts[0] == len(counts) - 1
+        words = f"{counts[0]}–{counts[-1]}" if run else f"{', '.join(map(str, counts[:-1]))} or {counts[-1]}"
+        return {**plugin.about, "players": f"{words} players"}
+
     @app.get("/api/games")
     def games() -> list[dict]:
         out = []
@@ -996,7 +1007,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             if _rules_file(p):
                 g["rules"] = f"/rules/{p.name}"
             if _listed(p):
-                g["about"] = p.about
+                g["about"] = _about(p)
                 g["hub"] = f"/games/{p.name}"
             out.append(g)
         return out
