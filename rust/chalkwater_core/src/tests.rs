@@ -30,6 +30,9 @@ fn table(hand: &[&str]) -> State {
 fn play(s: &mut State, name: &str) {
     (s.turn, s.acted) = (0, 0);
     go(s, &[PLAY + card(name)]);
+    while let Phase::Pay(_) = s.phase {
+        go(s, &[DONE]);
+    }
 }
 
 #[test]
@@ -85,6 +88,27 @@ fn paying() {
     play(&mut s, "Quarry Railway");
     s.place[card("Dining Car")] = Place::Hand(0);
     assert_eq!((s.seats[0].goods[COIN], s.cost(0, card("Dining Car"))), (37, 10));
+}
+
+#[test]
+fn choosing_how_to_pay() {
+    let mut s = table(&["Quarry Railway", "Rope Crane"]); // 13, Rail and Works; 11, Works
+    let (rail, crane) = (card("Quarry Railway"), card("Rope Crane"));
+    s.seats[0].goods = [20, 9, 9, 0, 0, 0];
+    let mut t = s.clone();
+    go(&mut t, &[PLAY + rail]);
+    assert_eq!(t.legal(), [DONE, LESS, MORE]);
+    go(&mut t, &[LESS]);
+    assert_eq!(t.legal(), [DONE, LESS]); // 3 iron: one more would only undo it
+    go(&mut t, &[DONE]); // 4 left: 2 stone, or fewer
+    assert_eq!(t.legal(), [DONE, LESS]);
+    go(&mut t, &[LESS, DONE]);
+    assert_eq!((t.seats[0].goods, t.place[rail], t.acted), ([18, 8, 6, 0, 0, 0], Place::Built(0), 1));
+    let mut t = s.clone();
+    go(&mut t, &[PLAY + rail, MORE]); // 5 iron, worth 15: nothing left to choose
+    assert_eq!((t.seats[0].goods, t.place[rail]), ([20, 9, 4, 0, 0, 0], Place::Built(0)));
+    go(&mut s, &[PLAY + crane, LESS, LESS, LESS, LESS, LESS]); // no stone at all
+    assert_eq!((s.seats[0].goods[..2].to_vec(), s.place[crane]), (vec![9, 11], Place::Built(0)));
 }
 
 #[test]

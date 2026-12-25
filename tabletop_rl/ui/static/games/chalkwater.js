@@ -140,6 +140,13 @@ function builtHtml(s, p) {
 }
 
 // ------------------------------------------------------------------ what now
+function payText({ ctx, view }) {
+  if (!view.pay) return "";
+  const [k, coins, stone, iron, of] = view.pay;
+  const sum = paid([coins, stone, iron]);
+  return `Pay for ${esc(ctx.cards[k].name)}: ${sum}. How much ${ctx.goods[of]} do you want to use?`;
+}
+
 function nowHtml(s) {
   const { ctx, view, legal } = s;
   if (view.over) {
@@ -149,18 +156,23 @@ function nowHtml(s) {
   const p = view.to_act[0], who = esc(ctx.seats[p].name), mine = legal.length > 0, q = view.seats[p];
   const ask = {
     founder: "Choose who you are. You see your first ten cards below the two.", research: `Buy any of these cards, for 3 coins each. You have ${q.goods[0]}.`, sale: "Sell as many cards as you like. It counts as one action.",
-    feed: "Choose the card that gets the markers.", last: "The valley is alive. Turn the seedlings you have left into groves.",
+    pay: payText(s), feed: "Choose the card that gets the markers.", last: "The valley is alive. Turn the seedlings you have left into groves.",
     work: view.acted ? "One more action, or end your turn." : view.seats[1 - p].passed ? "The other player has passed. Go on until you pass too." : "Your turn: one or two actions, or pass for the year.",
   }[view.phase] || `Place the ${view.phase} where the map is lit.`;
-  const doing = { founder: "is choosing a founder", research: "is buying cards", sale: "is selling cards", last: "is planting the last groves", feed: "is adding markers", work: "is to move" }[view.phase] || `is placing a ${view.phase}`;
+  const doing = { founder: "is choosing a founder", research: "is buying cards", sale: "is selling cards", last: "is planting the last groves", feed: "is adding markers", pay: "is paying for a card", work: "is to move" }[view.phase] || `is placing a ${view.phase}`;
   const words = mine ? ask : `${s.play && !s.spectator ? "Waiting. " : ""}${who} ${doing}.`;
-  const label = { research: "Done buying", sale: "Done selling", last: "Finish" }[view.phase] || (view.acted ? "End turn" : "Pass for the year");
+  const label = { research: "Done buying", sale: "Done selling", last: "Finish", pay: "Pay" }[view.phase] || (view.acted ? "End turn" : "Pass for the year");
   const done = legal.find((m) => m.kind === "done"), odds = s.odds("done"), next = s.next("done");
   const doneHtml = done ? `<button type="button" class="cw-pass" data-act="${done.index}">${label}</button>`
     : !s.play && (odds >= SHOWN || next) ? `<span class="cw-pass${next ? " cw-next" : ""}">${label}${oddsTag(odds, next)}</span>` : "";
+  const change = ["less", "more"].map((kind) => {
+    const m = legal.find((x) => x.kind === kind), p1 = s.odds(kind), n1 = s.next(kind), text = `One ${kind}${view.pay ? GOOD[view.pay[4]] : ""}`;
+    return m ? `<button type="button" class="cw-toggle" data-act="${m.index}" aria-label="Use one ${kind} ${ctx.goods[view.pay[4]]}">${text}</button>`
+      : !s.play && (p1 >= SHOWN || n1) ? `<span class="cw-pass${n1 ? " cw-next" : ""}">${text}${oddsTag(p1, n1)}</span>` : "";
+  }).join("");
   const sell = view.phase === "work" && legal.some((m) => m.kind === "sell") ? `<button type="button" class="cw-toggle" aria-pressed="false">Sell cards</button>` : "";
   const full = view.gauges.every((n, i) => n === ctx.tops[i]);
-  return `<div class="cw-now${mine ? " cw-yours" : ""}"><p class="cw-date"><b>Year ${view.year}</b>${full ? " the last" : ""}</p><p class="cw-ask" aria-live="polite">${words}</p>${sell}${doneHtml}</div>`;
+  return `<div class="cw-now${mine ? " cw-yours" : ""}"><p class="cw-date"><b>Year ${view.year}</b>${full ? " the last" : ""}</p><p class="cw-ask" aria-live="polite">${words}</p>${sell}${change}${doneHtml}</div>`;
 }
 
 function handHtml(s, p) {
@@ -187,7 +199,7 @@ function draw(box, s) {
   const scroll = old?.scrollTop || 0, hadFocus = old?.contains(document.activeElement);
   if (old) old.replaceWith(root); else box.replaceChildren(root);
   root.scrollTop = scroll;
-  root.querySelector(".cw-toggle")?.setAttribute("aria-pressed", String(Boolean(selling)));
+  root.querySelector(".cw-toggle:not([data-act])")?.setAttribute("aria-pressed", String(Boolean(selling)));
   if (hadFocus) root.querySelector("[data-act]")?.focus({ preventScroll: true });
   const go = (b) => {
     if (!b || !s.onAct) return;
@@ -197,7 +209,7 @@ function draw(box, s) {
     act(+b.dataset.act);
   };
   root.addEventListener("click", (e) => {
-    const t = e.target.closest(".cw-toggle");
+    const t = e.target.closest(".cw-toggle:not([data-act])");
     if (t) t.setAttribute("aria-pressed", String(root.classList.toggle("cw-selling")));
     else go(e.target.closest("[data-act]"));
   });

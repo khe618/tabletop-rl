@@ -18,7 +18,7 @@ from tabletop_rl.games.chalkwater import PLUGIN  # noqa: E402
 from tabletop_rl.games.chalkwater.analysis import Analyst  # noqa: E402
 from tabletop_rl.games.chalkwater.balance import play as balance_games  # noqa: E402
 from tabletop_rl.games.chalkwater.env import (  # noqa: E402
-    CARDS, CONTEST, DONE, HONOUR, ITEMS, K, KIND, N_ACTIONS, OBS_DIM, ORDER, PLACE, PLANT, SELL, TAKE, USE, WARM, ChalkwaterEnv)
+    CARDS, CONTEST, DONE, HONOUR, ITEMS, K, KIND, LESS, N_ACTIONS, OBS_DIM, ORDER, PLACE, PLANT, SELL, TAKE, USE, WARM, ChalkwaterEnv)
 from tabletop_rl.games.chalkwater.lookahead import Lookahead  # noqa: E402
 from tabletop_rl.games.chalkwater.plugin import event_texts  # noqa: E402
 from tabletop_rl.games.chalkwater.search import match  # noqa: E402
@@ -200,10 +200,11 @@ def test_replay(tmp_path):
 def test_labels():
     label = PLUGIN.action_label
     k = KIND["Kingfisher"]
-    acts = (k, USE + k, TAKE + k, SELL + k, TAKE + K - 1, PLACE + 5, ORDER + 1, PLANT, WARM, HONOUR, CONTEST + 4, DONE)
+    acts = (k, USE + k, TAKE + k, SELL + k, TAKE + K - 1, PLACE + 5, ORDER + 1, PLANT, WARM, HONOUR, CONTEST + 4, DONE, LESS)
     assert [label(a) for a in acts] == [
         "Play Kingfisher", "Use Kingfisher", "Take Kingfisher", "Sell Kingfisher", "Choose The Benefactor", "Place it at B1", "Order: mulching",
-        "Turn seedlings into a grove", "Turn heat into warmth", "Claim the honour of Steward", "Open the contest for Smith", "Done, or pass"]
+        "Turn seedlings into a grove", "Turn heat into warmth", "Claim the honour of Steward", "Open the contest for Smith", "Done, or pass",
+        "Pay with one less stone or iron"]
     assert len({label(a) for a in range(N_ACTIONS)}) == N_ACTIONS
 
 

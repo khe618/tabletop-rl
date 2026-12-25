@@ -7,8 +7,8 @@ use crate::cards::*;
 use crate::map::{map, near, CELLS};
 use crate::state::*;
 
-pub const REST: usize = 117;
-pub const ITEM: usize = 20;
+pub const REST: usize = 122;
+pub const ITEM: usize = 21;
 pub const CELL: usize = 21;
 pub const OBS_DIM: usize = REST + KINDS * ITEM + CELLS * CELL;
 
@@ -82,6 +82,12 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
         o.put((f32::from(a - b) / 5.0).clamp(-3.0, 3.0));
     }
     o.i(s.contest_price().unwrap_or(40), 20.0);
+    let paying = if let Phase::Pay(x) = s.phase { turn.then_some(x) } else { None };
+    o.flag(paying.is_some());
+    o.flag(paying.is_some_and(|x| x.of as usize == IRON));
+    o.i(paying.map_or(0, |x| x.iron), 6.0);
+    o.i(paying.map_or(0, |x| x.stone), 6.0);
+    o.i(paying.map_or(0, |x| s.coins_for(&x)), 20.0);
     debug_assert_eq!(o.at, REST);
 
     for k in 0..KINDS {
@@ -124,6 +130,7 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
         o.flag(c.holds());
         o.put(if k < PROJECTS { s.card_points(p, k) as f32 / 4.0 } else { 0.0 });
         o.put(if theirs { s.card_points(q, k) as f32 / 4.0 } else { 0.0 });
+        o.flag(paying.is_some_and(|x| x.card as usize == k));
     }
     for c in 0..CELLS {
         let (b, on) = (&map().bonus[c], s.tiles[c]);

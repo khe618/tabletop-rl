@@ -15,7 +15,7 @@ from typing import Any, Iterable
 
 import chalkwater_core as _sc
 
-from .env import CARDS, CONTEST, DONE, HONOUR, LOG_VERSION, N_PLAYERS, ORDER, PLACE, PLANT, PLAY, SELL, TAKE, USE, WARM, ChalkwaterEnv
+from .env import CARDS, CONTEST, DONE, HONOUR, LESS, LOG_VERSION, MORE, N_PLAYERS, ORDER, PLACE, PLANT, PLAY, SELL, TAKE, USE, WARM, ChalkwaterEnv
 
 NAMES = [c["name"] for c in CARDS]
 GOODS, PRICES = _sc.GOODS, _sc.PRICES
@@ -185,7 +185,7 @@ class ChalkwaterPlugin:
         if a < PLACE:
             card = a % len(CARDS)
             return {"index": a, "kind": KINDS[a - card], "card": card}
-        for start, kind in ((DONE, "done"), (CONTEST, "contest"), (HONOUR, "honour"), (WARM, "warm"), (PLANT, "plant"),
+        for start, kind in ((MORE, "more"), (LESS, "less"), (DONE, "done"), (CONTEST, "contest"), (HONOUR, "honour"), (WARM, "warm"), (PLANT, "plant"),
                             (ORDER, "order"), (PLACE, "place")):
             if a >= start:
                 return {"index": a, "kind": kind, "n": a - start}
@@ -206,11 +206,11 @@ class ChalkwaterPlugin:
                 "costs": q["costs"] if known else {},
             })
         doing = {"founder": "chooses a founder", "research": "does research", "work": "to move", "sale": "sells cards",
-                 "last": "plants the last groves", "feed": "adds markers"}
+                 "last": "plants the last groves", "feed": "adds markers", "pay": "pays for a card"}
         title = "Game over" if env.done else f"Year {g['year']} · {seat_label(who[0])} " + doing.get(g["phase"], f"places a {g['phase']}")
         return {
             "step": step, "over": env.done, "to_act": who, "title": title,
-            **{k: g[k] for k in ("year", "first", "phase", "acted", "gauges", "tiles", "honours", "contests", "contest_price", "deck", "leader")},
+            **{k: g[k] for k in ("year", "first", "phase", "pay", "acted", "gauges", "tiles", "honours", "contests", "contest_price", "deck", "leader")},
             "seats": seats,
             "events": ChalkwaterPlugin._events(env, seat, everything),
         }
@@ -228,6 +228,8 @@ class ChalkwaterPlugin:
         kind = m["kind"]
         if kind == "done":
             return "Done, or pass"
+        if kind in ("less", "more"):
+            return f"Pay with one {kind} stone or iron"
         if kind == "place":
             c = _sc.cells()[m["n"]]
             return f"Place it at {'ABCDEFGHI'[c[0]]}{c[1] + 1}"

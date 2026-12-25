@@ -57,7 +57,10 @@ pub const CONTEST: usize = HONOUR + HONOURS;
 pub const CONTESTS: usize = 5;
 /// Buy or sell no more, end the turn after one action, pass for the year, or plant no more.
 pub const DONE: usize = CONTEST + CONTESTS;
-pub const N_ACTIONS: usize = DONE + 1;
+/// While paying: one stone or iron less than proposed, or one more, though part of it is wasted.
+pub const LESS: usize = DONE + 1;
+pub const MORE: usize = DONE + 2;
+pub const N_ACTIONS: usize = DONE + 3;
 pub const HONOUR_PRICE: i16 = 8;
 pub const CONTEST_PRICES: [i16; 3] = [8, 14, 20];
 pub const PRIZE: i32 = 5;
@@ -90,12 +93,26 @@ pub enum Phase {
     Founder,
     Research,
     Work,
+    /// How to pay for a card in hand, when there is a choice.
+    Pay(Pay),
     /// Selling cards from the hand: any number is one action.
     Sale,
     Tile(Tile),
     Feed(u8),
     /// After the last year: groves for seedlings.
     Last,
+}
+
+/// A payment being made: first how much iron, then how much stone; coins make up the rest.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Pay {
+    pub card: u8,
+    pub iron: i16,
+    pub stone: i16,
+    /// `IRON` or `STONE`: which is being chosen.
+    pub of: u8,
+    /// One more than makes sense has been chosen: that is final.
+    pub more: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -230,7 +247,7 @@ impl State {
         (i16::from(CARDS[k].cost) - off).max(0)
     }
 
-    /// How a card would be paid: (coins, stone, iron), or None if it can't be. Stone and iron go
+    /// How paying for a card starts: (coins, stone, iron), or None if it can't be paid. Stone and iron go
     /// first, as far as none of their worth is wasted; more only if there aren't enough coins.
     pub fn payment(&self, p: usize, k: usize) -> Option<(i16, i16, i16)> {
         let (have, mut left) = (&self.seats[p].goods, self.cost(p, k));
@@ -248,6 +265,54 @@ impl State {
         }
         let coins = left.max(0);
         (coins <= have[COIN]).then_some((coins, stone, iron))
+    }
+
+    /// The coins and stone for a card once the iron is chosen, or None if there isn't enough.
+    fn rest(&self, p: usize, k: usize, iron: i16) -> Option<(i16, i16)> {
+        let (have, left) = (&self.seats[p].goods, (self.cost(p, k) - iron * WORTH_IRON).max(0));
+        let mut stone = if CARDS[k].has(WORKS) { have[STONE].min(left / WORTH_STONE) } else { 0 };
+        if left - stone * WORTH_STONE > have[COIN] && CARDS[k].has(WORKS) && have[STONE] > stone {
+            stone += 1;
+        }
+        let coins = (left - stone * WORTH_STONE).max(0);
+        (coins <= have[COIN]).then_some((coins, stone))
+    }
+
+    /// The coins that a payment leaves to pay.
+    pub fn coins_for(&self, x: &Pay) -> i16 {
+        (self.cost(self.turn, x.card as usize) - x.iron * WORTH_IRON - x.stone * WORTH_STONE).max(0)
+    }
+
+    /// Whether one less, and one more, of what is being chosen is possible.
+    fn pay_choices(&self, x: &Pay) -> (bool, bool) {
+        let (p, k) = (self.turn, x.card as usize);
+        let (have, cost) = (&self.seats[p].goods, self.cost(p, k));
+        if x.more {
+            (false, false)
+        } else if x.of as usize == IRON {
+            (x.iron > 0 && self.rest(p, k, x.iron - 1).is_some(), CARDS[k].has(RAIL) && have[IRON] > x.iron && x.iron == cost / WORTH_IRON && x.iron * WORTH_IRON < cost)
+        } else {
+            let left = cost - x.iron * WORTH_IRON;
+            let less = Pay { stone: x.stone - 1, ..*x };
+            (x.stone > 0 && self.coins_for(&less) <= have[COIN], CARDS[k].has(WORKS) && have[STONE] > x.stone && x.stone == left / WORTH_STONE && x.stone * WORTH_STONE < left)
+        }
+    }
+
+    /// Ask what there is to choose about a payment, then play the card.
+    fn pay(&mut self, p: usize, mut x: Pay, asked: bool) {
+        if asked || self.pay_choices(&x) == (false, false) {
+            if x.of as usize == IRON {
+                let stone = self.rest(p, x.card as usize, x.iron).unwrap().1;
+                x = Pay { stone, of: STONE as u8, more: false, ..x };
+                self.pay(p, x, false);
+            } else {
+                self.phase = Phase::Work;
+                self.play(p, x);
+                self.go_on(p);
+            }
+        } else {
+            self.phase = Phase::Pay(x);
+        }
     }
 
     pub fn gauge(&self, w: Gauge) -> u8 {
@@ -336,6 +401,7 @@ impl State {
         match self.phase {
             Phase::Founder => taking.is_some_and(|k| k >= PROJECTS && self.place[k] == Place::Look(i)),
             Phase::Research => a == DONE || taking.is_some_and(|k| k < PROJECTS && self.place[k] == Place::Look(i) && me.goods[COIN] >= CARD),
+            Phase::Pay(x) => a == DONE || (a == LESS && self.pay_choices(&x).0) || (a == MORE && self.pay_choices(&x).1),
             Phase::Sale => a == DONE || ((SELL..PLACE).contains(&a) && self.place[a - SELL] == Place::Hand(i)),
             Phase::Tile(t) => (PLACE..ORDER).contains(&a) && self.can_place(p, t, a - PLACE),
             Phase::Feed(_) => taking.is_some_and(|k| self.feeds(p, k)),
@@ -363,7 +429,7 @@ impl State {
                     self.honours[h].is_none() && self.honours.iter().flatten().count() < 3 && me.goods[COIN] >= HONOUR_PRICE && self.reached(p, h) >= i16::from(HONOUR_NEEDS[h])
                 }
                 _ if a < DONE => self.contests[a - CONTEST].is_none() && self.contest_price().is_some_and(|n| me.goods[COIN] >= n),
-                _ => true,
+                _ => a == DONE,
             },
         }
     }
@@ -490,6 +556,17 @@ impl State {
                     self.research_done(p);
                 }
             }
+            Phase::Pay(mut x) => {
+                let n = if x.of as usize == IRON { &mut x.iron } else { &mut x.stone };
+                *n += i16::from(a == MORE) - i16::from(a == LESS);
+                x.more = a == MORE;
+                // after one less, one more would only undo it
+                if a == LESS && self.pay_choices(&x).0 {
+                    self.phase = Phase::Pay(x);
+                } else {
+                    self.pay(p, x, true);
+                }
+            }
             Phase::Sale if a == DONE => self.acted(p),
             Phase::Sale => self.sell(p, a - SELL),
             Phase::Tile(t) => {
@@ -515,7 +592,11 @@ impl State {
 
     fn work(&mut self, p: usize, a: usize) {
         match a {
-            _ if a < USES => self.play(p, a),
+            _ if a < USES => {
+                let (_, stone, iron) = self.payment(p, a).unwrap();
+                self.pay(p, Pay { card: a as u8, iron, stone, of: IRON as u8, more: false }, false);
+                return;
+            }
             _ if a < TAKE => {
                 let k = a - USES;
                 let (pay, d) = CARDS[k].ability.as_ref().unwrap();
@@ -595,9 +676,10 @@ impl State {
         }
     }
 
-    fn play(&mut self, p: usize, k: usize) {
+    fn play(&mut self, p: usize, x: Pay) {
+        let k = x.card as usize;
         let c = &CARDS[k];
-        let (coins, stone, iron) = self.payment(p, k).unwrap();
+        let (coins, stone, iron) = (self.coins_for(&x), x.stone, x.iron);
         for (i, n) in [(COIN, coins), (STONE, stone), (IRON, iron)] {
             self.seats[p].goods[i] -= n;
         }

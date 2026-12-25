@@ -106,7 +106,7 @@ pub fn act(bot: usize, s: &State, rng: &mut Rng) -> usize {
             };
             return best(&score).0;
         }
-        Phase::Sale => return DONE,
+        Phase::Sale | Phase::Pay(_) => return DONE,
         Phase::Tile(t) => return best(&|a| spot(s, p, t, a - PLACE)).0,
         Phase::Feed(_) => return best(&|a| if a == DONE { 0.0 } else { value(s, p, a - TAKE) }).0,
         Phase::Last => return all[0],

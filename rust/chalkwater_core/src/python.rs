@@ -247,9 +247,13 @@ impl VecEnv {
         let phase = match g.phase {
             Phase::Tile(t) => format!("{t:?}"),
             Phase::Feed(_) => "Feed".into(),
+            Phase::Pay(_) => "Pay".into(),
             x => format!("{x:?}"),
         };
         d.set_item("phase", phase.to_lowercase())?;
+        // the payment being made: card, coins, stone, iron, and which of the last two is chosen now
+        let pay = if let Phase::Pay(x) = g.phase { Some((x.card, g.coins_for(&x), x.stone, x.iron, x.of)) } else { None };
+        d.set_item("pay", pay)?;
         d.set_item("acted", g.acted)?;
         d.set_item("gauges", list(&[g.warmth, g.cover, g.pools]))?;
         d.set_item("tiles", g.tiles.iter().map(|x| x.map(|(t, p)| (t as usize, p))).collect::<Vec<_>>())?;
@@ -358,7 +362,7 @@ fn chalkwater_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(cells, m)?)?;
     for (key, n) in [("OBS_DIM", OBS_DIM), ("OBS_REST", REST), ("OBS_ITEM", ITEM), ("OBS_CELL", CELL), ("KINDS", KINDS), ("PROJECTS", PROJECTS),
         ("CELLS", CELLS), ("N_ACTIONS", N_ACTIONS), ("PLAY", PLAY), ("USE", USES), ("TAKE", TAKE), ("SELL", SELL), ("PLACE", PLACE), ("ORDER", ORDER),
-        ("PLANT", PLANT_GROVE), ("WARM", WARM_UP), ("HONOUR", HONOUR), ("CONTEST", CONTEST), ("DONE", DONE)] {
+        ("PLANT", PLANT_GROVE), ("WARM", WARM_UP), ("HONOUR", HONOUR), ("CONTEST", CONTEST), ("DONE", DONE), ("LESS", LESS), ("MORE", MORE)] {
         m.add(key, n)?;
     }
     m.add("TOPS", list(&[WARMTH, COVER, POOLS]))?;

@@ -2,7 +2,8 @@
 
 **Actions**: four for every card (``PLAY`` it, ``USE`` it, ``TAKE`` it, ``SELL`` it), one for
 every cell of the map (``PLACE``), then the five standing orders (``ORDER``), ``PLANT`` a grove,
-``WARM`` the valley, the five honours, the five contests, and ``DONE`` (also: pass).
+``WARM`` the valley, the five honours, the five contests, ``DONE`` (also: pass), and ``LESS`` and
+``MORE`` stone or iron while paying.
 
 **Observation** (float32, about 0 to 1): facts about the table, then the same facts about every
 card and about every cell of the map, which a network can read with shared weights (``ITEMS``).
@@ -26,7 +27,8 @@ N_PLAYERS = 2
 CARDS: list[dict] = _sc.cards()
 K = _sc.KINDS
 PLAY, USE, TAKE, SELL, PLACE = _sc.PLAY, _sc.USE, _sc.TAKE, _sc.SELL, _sc.PLACE
-ORDER, PLANT, WARM, HONOUR, CONTEST, DONE = _sc.ORDER, _sc.PLANT, _sc.WARM, _sc.HONOUR, _sc.CONTEST, _sc.DONE
+ORDER, PLANT, WARM, HONOUR, CONTEST = _sc.ORDER, _sc.PLANT, _sc.WARM, _sc.HONOUR, _sc.CONTEST
+DONE, LESS, MORE = _sc.DONE, _sc.LESS, _sc.MORE
 KIND = {c["name"]: i for i, c in enumerate(CARDS)}
 BOTS: tuple[str, ...] = tuple(_sc.BOT_NAMES)
 OBS_DIM, N_ACTIONS = _sc.OBS_DIM, _sc.N_ACTIONS
