@@ -45,7 +45,7 @@ class DominionVecEnv:
     def export_log(self, env_id: int, annotations: Mapping | None = None,
                    players: Sequence[str] | None = None) -> dict:
         v, e = self._v, int(env_id)
-        return game_log(v.seed(e), v.history(e), annotations, players or ["?"] * self.spec.n_players,
+        return game_log(v, e, annotations, players or ["?"] * self.spec.n_players,
                         v.scores(e) if v.done([e])[0] else None)
 
 

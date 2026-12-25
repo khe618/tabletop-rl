@@ -91,8 +91,26 @@ def test_batched_games_are_the_same_games():
     a = played(6)
     for p, x in a.history:
         v.step([0], [p], [x])
-    assert v.export_log(0) == a.export_log()
+    log = v.export_log(0)
+    assert log.pop("turn_limit") == sc.TURNS and log == a.export_log()
     assert v.scripted_act("random", *v.to_act(), seed=rng.getrandbits(60)).shape == (3,)
+
+
+def test_practice_games_can_be_played_again():
+    v, seen = DominionVecEnv(12, seed=40, varied=0.5), set()
+    for t in range(12_000):
+        e, s = v.to_act()
+        if not len(e):
+            break
+        # two games in which nobody ever buys, so that they reach the limit
+        a = np.where(e < 2, DONE, v.scripted_act("steward", e, s, t))
+        v.step(e, s, a)
+    for i in range(12):
+        log = json.loads(json.dumps(v.export_log(i)))
+        seen.add("varied" in log)
+        last = PLUGIN.views(log)[-1]
+        assert last["over"] and [q["points"] for q in last["seats"]] == [s["total"] for s in log["final"]]
+    assert seen == {True, False}
 
 
 def test_varied_games_start_with_more_cards():

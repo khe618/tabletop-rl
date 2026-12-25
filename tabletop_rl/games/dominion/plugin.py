@@ -155,8 +155,7 @@ class DominionPlugin:
     @staticmethod
     def _replay(log: dict):
         """The game before every step, then finished. Always the same env object."""
-        env = DominionEnv(n_players=len(log["players"]))
-        env.reset(log["seed"])
+        env = DominionEnv.of_log(log)
         yield env
         for p, a in log["actions"]:
             env.step({int(p): int(a)})

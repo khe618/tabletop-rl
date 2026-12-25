@@ -58,9 +58,8 @@ class Analyst:
                        "moves": {i: dict(m) for i, m in (known.get("moves") or {}).items()}}
         review = {(int(i), int(p)) for p, at in ((raw.get("review") or {}).get("steps") or {}).items() for i in at}
         notes = raw.get("annotations") or {}
+        env = DominionEnv.of_log(raw)
         n = self.search.n_players
-        env = DominionEnv(n_players=n)
-        env.reset(raw["seed"])
         for i, (p, a) in enumerate(raw["actions"]):
             at, seat = str(i), str(p)
             if at not in block["wins"]:

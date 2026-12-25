@@ -42,15 +42,17 @@ fn lower(x: impl std::fmt::Debug) -> String {
 struct Slot {
     g: State,
     seed: u64,
+    /// Dealt by `State::deal_varied`.
+    varied: bool,
     history: Vec<(u8, u8)>,
 }
 
 impl Slot {
-    fn new(seed: u64, players: usize, quiet: bool, varied: f64) -> Self {
+    fn new(seed: u64, players: usize, quiet: bool, varied: f64, endless: bool) -> Self {
         let some = varied > 0.0 && (Rng(!seed).below(1000) as f64) < 1000.0 * varied;
         let mut g = if some { State::deal_varied(seed, players) } else { State::deal(seed, players) };
-        (g.quiet, g.endless) = (quiet, !quiet);
-        Slot { g, seed, history: Vec::new() }
+        (g.quiet, g.endless) = (quiet, endless);
+        Slot { g, seed, varied: some, history: Vec::new() }
     }
 }
 
@@ -62,6 +64,7 @@ pub struct VecEnv {
     margin_clip: f64,
     quiet: bool,
     varied: f64,
+    endless: bool,
 }
 
 impl VecEnv {
@@ -91,21 +94,24 @@ impl VecEnv {
 impl VecEnv {
     /// `n_envs` games; game `i` starts from seed `seed + i`. With `events`, `events(i)` tells
     /// what the last action did. `varied` is the share of games, picked by seed, that start with
-    /// more cards (`State::deal_varied`): for training only, as their logs don't say so.
+    /// more cards (`State::deal_varied`): for training only. `endless`: no limit of
+    /// `TURNS` turns; unless told, the games with `events` have none.
     #[new]
-    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false, varied = 0.0, n_players = 2))]
-    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, events: bool, varied: f64, n_players: usize) -> PyResult<Self> {
+    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false, varied = 0.0, n_players = 2, endless = None))]
+    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, events: bool, varied: f64, n_players: usize,
+           endless: Option<bool>) -> PyResult<Self> {
         if !(2..=MOST).contains(&n_players) {
             return Err(verr(format!("Dominion is for 2 to {MOST} players, not {n_players}")));
         }
-        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), n_players, !events, varied)).collect();
-        Ok(VecEnv { slots, players: n_players, margin_coef, margin_clip, quiet: !events, varied })
+        let endless = endless.unwrap_or(events);
+        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), n_players, !events, varied, endless)).collect();
+        Ok(VecEnv { slots, players: n_players, margin_coef, margin_clip, quiet: !events, varied, endless })
     }
 
     /// Start a new game in slot `env_id`, dealt from `seed`.
     fn reset(&mut self, env_id: i64, seed: u64) -> PyResult<()> {
         self.slot(env_id)?;
-        self.slots[env_id as usize] = Slot::new(seed, self.players, self.quiet, self.varied);
+        self.slots[env_id as usize] = Slot::new(seed, self.players, self.quiet, self.varied, self.endless);
         Ok(())
     }
 
@@ -123,7 +129,7 @@ impl VecEnv {
             self.slot(e)?;
             let mut g = from.g.clone();
             g.redeal(seat, Rng(sd as u64));
-            self.slots[e as usize] = Slot { g, seed: 0, history: Vec::new() };
+            self.slots[e as usize] = Slot { g, seed: 0, varied: false, history: Vec::new() };
         }
         Ok(())
     }
@@ -239,6 +245,12 @@ impl VecEnv {
     /// The seed slot `env_id` was last dealt from.
     fn seed(&self, env_id: i64) -> PyResult<u64> {
         Ok(self.slot(env_id)?.seed)
+    }
+
+    /// How slot `env_id` was dealt: (with more cards, `varied`; without a limit of turns, `endless`).
+    fn dealt(&self, env_id: i64) -> PyResult<(bool, bool)> {
+        let s = self.slot(env_id)?;
+        Ok((s.varied, s.g.endless))
     }
 
     /// The legal actions of the seat to act.
