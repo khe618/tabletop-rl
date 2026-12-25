@@ -599,8 +599,10 @@ async function renderGame(g) {
   if (R.viewVersion !== room.version || R.view?.you !== (room.you ?? null)) {
     let data;
     const tok = R.creds.seat_token;
+    // what happened since the table on screen, if it is this seat's
+    const since = R.view && R.view.you === (room.you ?? null) ? `?since=${R.view.status.step}` : "";
     try {
-      data = await api(`/api/rooms/${rid()}/view`, { seat: tok });
+      data = await api(`/api/rooms/${rid()}/view${since}`, { seat: tok });
     } catch (e) {
       if (g !== gen) return;
       if (tok !== R.creds.seat_token) { R.again = true; return; }
@@ -640,7 +642,7 @@ function paintGame() {
   const mine = you != null && !s.done && s.waiting.includes(you) && s.step !== R.answered;
   const board = $("board");
   try {
-    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i, then) => act(i, then), onUndo: you != null && s.undo === you && s.step !== R.answered ? undo : null, locked: !mine, waiting: s.waiting, history: d.history, final: s.done ? s.final : null });
+    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i, then) => act(i, then), onUndo: you != null && s.undo === you && s.step !== R.answered ? undo : null, locked: !mine, waiting: s.waiting, history: d.history, final: s.done ? s.final : null, steps: d.steps || [] });
   } catch (e) {
     console.error(e);
     board.innerHTML = `<div class="error-box">${you == null

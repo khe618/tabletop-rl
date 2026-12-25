@@ -25,6 +25,7 @@ const st = {
   ctx: null,
   status: null,
   renderer: null,
+  seen: new Map(),   // seat -> the last step it was shown
   shown: null,       // seat whose view is on screen (null: pass screen / none)
   busy: false,
   overDismissed: false,
@@ -397,6 +398,7 @@ async function startWith(data, resumed = false) {
   st.ctx = data.context;
   st.status = data;
   st.shown = null;
+  st.seen = new Map();
   st.overDismissed = false;
   shell.setRulesGame?.(data.game);
   st.renderer = await loadGame(data);
@@ -445,19 +447,21 @@ function showPass(seat) {
 
 async function showSeat(seat) {
   const id = st.id;
+  const since = st.seen.get(seat);
   let data;
   try {
-    data = await ask(id, `/view?seat=${seat}`);
+    data = await ask(id, `/view?seat=${seat}${since === undefined ? "" : `&since=${since}`}`);
   } catch (e) {
     if (st.id === id && !noGame(e)) $("board").innerHTML = `<div class="error-box">Could not load the table: ${esc(e.message)}</div>`;
     return;
   }
   if (st.id !== id || st.shown !== seat) return;   // a newer screen took over meanwhile
   st.status = data.status;
+  st.seen.set(seat, data.status.step);
   const s = data.status;
   const mine = !s.done && s.waiting.includes(seat);
   try {
-    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i, then) => act(seat, i, then), onUndo: s.undo === seat ? () => undo(seat) : null, locked: !mine, waiting: s.waiting, history: data.history, final: s.done ? s.final : null });
+    st.renderer.renderPlay($("board"), data.view, st.ctx, { seat, onAct: (i, then) => act(seat, i, then), onUndo: s.undo === seat ? () => undo(seat) : null, locked: !mine, waiting: s.waiting, history: data.history, final: s.done ? s.final : null, steps: data.steps || [] });
   } catch (e) {
     console.error(e);
     $("board").innerHTML = `<div class="error-box">Renderer error: ${esc(e.message || e)}</div>`;
