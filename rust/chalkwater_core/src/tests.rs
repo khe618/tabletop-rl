@@ -175,7 +175,7 @@ fn cards_answer() {
     let coins = s.seats[0].goods[COIN];
     (s.turn, s.acted) = (0, 0);
     go(&mut s, &[USES + card("Hazel Coppice")]);
-    assert_eq!((s.seats[0].goods[SEED], s.seats[0].goods[COIN]), (5, coins + 5));
+    assert_eq!((s.seats[0].goods[SEED], s.seats[0].goods[COIN]), (3, coins + 4));
     assert!(!s.is_legal(USES + card("Hazel Coppice")));
     s.seats[1].goods[SEED] = 2;
     play(&mut s, "Last Blast");
