@@ -170,7 +170,7 @@ fn cards_answer() {
     assert_eq!(s.seats[0].goods[SEED], 0);
     play(&mut s, "Bumblebees");
     play(&mut s, "Fern Gully");
-    assert_eq!((s.seats[0].goods[SEED], s.markers[card("Bumblebees")], s.cost(0, card("Hazel Coppice"))), (4, 1, 6));
+    assert_eq!((s.seats[0].goods[SEED], s.markers[card("Bumblebees")], s.cost(0, card("Hazel Coppice"))), (3, 1, 9));
     play(&mut s, "Hazel Coppice");
     let coins = s.seats[0].goods[COIN];
     (s.turn, s.acted) = (0, 0);
