@@ -36,7 +36,7 @@ Things that matter more than they look:
 
 - **The action space is fixed.** Every possible action has an index below `action_dim`, and the legal mask picks the ones allowed now. Moves with parameters (a card *and* how to pay for it) are either separate indices or a follow-up decision. 7 Wonders does the second for paying neighbours.
 - **Observations must not leak.** The trainer trusts `observe(p)`. If it contains another seat's hidden cards, the bot learns to cheat and falls apart against people.
-- **Speed is training time.** The trainer runs thousands of games a second when the environment is fast. Profile `step` and `observe` before a long run. 7 Wonders has a Rust port for this reason, but a pure-Python environment trains fine for smaller games.
+- **Speed is training time.** The trainer runs thousands of games a second when the environment is fast. Profile `step` and `observe` before a long run. 7 Wonders and Splendor have Rust ports for this reason (`rust/splendor_core` is the small example), but a pure-Python environment trains fine for smaller games.
 
 The trainer that comes with the repo is self-play PPO. It's a good start for games with hidden cards or more than two players, but not a rule: a game that suits another method or network can bring its own, as long as its bot can play through the same environment.
 

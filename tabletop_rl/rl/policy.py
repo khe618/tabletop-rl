@@ -4,6 +4,9 @@ MLP trunk ``obs -> hidden... (ReLU)`` with a policy head over the fixed action
 space and a scalar value head. Illegal actions get logit ``MASK_VALUE``.
 With ``blocks`` > 0 the last trunk layer is followed by that many residual
 blocks (``x + B relu(A norm(x))``) and a final norm + ReLU, instead of a ReLU.
+With ``items`` (a game's ``ITEMS``: ``(start, things, width, action starts)`` for each set
+of like things in the observation) every thing in a set goes through the same weights and
+the same head for its actions, wherever it lies.
 ``numpy_params()`` exports the weights for the torch-free numpy forward in
 ``npolicy`` that rollout workers run.
 """
@@ -32,11 +35,64 @@ class Block(nn.Module):
         return x + self.b(torch.relu(self.a(self.norm(x))))
 
 
+class ItemLayers(nn.Module):
+    """See ``npolicy._items_in`` and ``_items_out``, which compute the same in numpy."""
+
+    def __init__(self, obs_dim: int, groups: Sequence, d: int, d_trunk: int):
+        super().__init__()
+        self.groups = [(int(s), int(k), int(w), [int(a) for a in acts]) for s, k, w, acts in groups]
+        inside = {c for s, k, w, _ in self.groups for c in range(s, s + k * w)}
+        self.register_buffer("rest", torch.tensor([c for c in range(obs_dim) if c not in inside], dtype=torch.long))
+        # kept with the weights, so that they can be used without the game's code
+        rows = [[s, k, w, *acts] for s, k, w, acts in self.groups]
+        table = torch.full((len(rows), max(map(len, rows))), -1, dtype=torch.long)
+        for i, r in enumerate(rows):
+            table[i, :len(r)] = torch.tensor(r)
+        self.register_buffer("table", table)
+        self.ctx, self.mix, self.out = nn.Linear(len(self.rest), d), nn.Linear(d, d), nn.Linear(d, d)
+        self.z = nn.Linear(d_trunk, d, bias=False)
+        self.read = nn.ModuleList(nn.Linear(w, d) for _, _, w, _ in self.groups)
+        self.act = nn.ModuleList(nn.Linear(d, max(1, len(acts))) for *_, acts in self.groups)
+        self.width = len(self.rest) + 2 * d * len(self.groups)      # what the trunk reads
+        for lin in (self.ctx, self.mix, self.out, self.z, *self.read):
+            nn.init.orthogonal_(lin.weight, gain=2 ** 0.5)
+        for lin in self.act:
+            nn.init.orthogonal_(lin.weight, gain=0.01)
+        for lin in (self.ctx, self.mix, self.out, *self.read, *self.act):
+            nn.init.zeros_(lin.bias)
+
+    def enter(self, obs):
+        rest = obs[:, self.rest]
+        about, parts, things = self.ctx(rest)[:, None], [rest], []
+        for (s, k, w, _), read in zip(self.groups, self.read):
+            x = torch.relu(self.mix(torch.relu(read(obs[:, s:s + k * w].reshape(-1, k, w)) + about)))
+            things.append(x)
+            parts += [x.sum(1) / k, x.amax(1)]
+        return torch.cat(parts, 1), things
+
+    def leave(self, h, things, logits):
+        view, at, new = self.z(h)[:, None], [], []
+        for (_, k, _, acts), x, act in zip(self.groups, things, self.act):
+            if acts:
+                y = act(torch.relu(self.out(x) + view))
+                at += [a + i for a in acts for i in range(k)]
+                new.append(y.transpose(1, 2).flatten(1))
+        return logits.index_copy(1, torch.tensor(at, device=h.device), torch.cat(new, 1)) if at else logits
+
+
+def make_net(net: dict) -> "PolicyNet":
+    """The network that a checkpoint's ``net`` describes."""
+    return PolicyNet(net["obs_dim"], net["action_dim"], net["hidden"], net.get("blocks", 0), net.get("items"),
+                     net.get("item_width", 64))
+
+
 class PolicyNet(nn.Module):
-    def __init__(self, obs_dim: int, action_dim: int, hidden: Sequence[int] = (512, 512), blocks: int = 0):
+    def __init__(self, obs_dim: int, action_dim: int, hidden: Sequence[int] = (512, 512), blocks: int = 0,
+                 items: Sequence | None = None, item_width: int = 64):
         super().__init__()
         self.obs_dim, self.action_dim, self.hidden = obs_dim, action_dim, tuple(hidden)
-        layers, d = [], obs_dim
+        self.items = ItemLayers(obs_dim, items, item_width, hidden[-1]) if items else None
+        layers, d = [], self.items.width if items else obs_dim
         for h in hidden:
             layers.append(nn.Linear(d, h))
             d = h
@@ -55,6 +111,8 @@ class PolicyNet(nn.Module):
 
     def forward(self, obs: torch.Tensor, mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         h = obs
+        if self.items:
+            h, things = self.items.enter(obs)
         for i, lin in enumerate(self.trunk):
             h = lin(h)
             if not self.blocks or i < len(self.trunk) - 1:
@@ -63,7 +121,10 @@ class PolicyNet(nn.Module):
             for b in self.blocks:
                 h = b(h)
             h = torch.relu(self.norm(h))
-        logits = self.pi(h).masked_fill(~mask, MASK_VALUE)
+        logits = self.pi(h)
+        if self.items:
+            logits = self.items.leave(h, things, logits)
+        logits = logits.masked_fill(~mask, MASK_VALUE)
         return logits, self.v(h).squeeze(-1)
 
     @torch.no_grad()
