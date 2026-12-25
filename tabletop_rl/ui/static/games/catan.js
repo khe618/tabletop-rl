@@ -193,7 +193,7 @@ function deskHtml() {
     const why = k === 4 ? "A point, hidden until you win" : q.fresh[k] && !n ? "From your next turn on" : view.dev_played ? "One a turn" : "Not now";
     return [`<button type="button" ${can ? `data-act="${can.index}"` : "disabled"} title="${can ? `Play ${ctx.devs[k]}` : why}">${ctx.devs[k]}${all > 1 ? ` × ${all}` : ""}</button>`];
   }).join("");
-  const top = `<div class="ct-costs">${costs}</div>${cards ? `<div class="ct-cards"><em>Your cards</em>${cards}</div>` : ""}`;
+  const top = `<div class="ct-costs">${costs}</div>${cards && ui.play ? `<div class="ct-cards"><em>Your cards</em>${cards}</div>` : ""}`;
   if (!find("end")) return `<div class="ct-desk">${top}</div>`;
   const choice = (what, sel) => `<div class="ct-choice" role="group" aria-label="${what === "give" ? "You give" : "You get"}"><em>${what === "give" ? "You give" : "You get"}</em>${ctx.resources.map((name, r) => {
     const off = what === "give" ? !hand[r] || get[r] : give[r];
