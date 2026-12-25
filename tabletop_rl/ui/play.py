@@ -674,7 +674,8 @@ class PlayManager:
                                 "history": list(s.history), "public_history": s.public_history})
             s.queued[seat] = [int(a) for a in then or []]
             s.chosen[seat] = int(index)
-            self._review(s, seat)
+            if not getattr(s.env, "wordy", lambda a: False)(index):     # part of a longer move, which bots don't know
+                self._review(s, seat)
             self._advance(s)
             s.undos = [u for u in s.undos if not s.env.done and s.env.can_undo(u["point"])]
 
