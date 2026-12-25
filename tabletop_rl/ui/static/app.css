@@ -13,7 +13,7 @@
   --on: #cfe3d9;
   --main: #0e5a45;
   --main-ink: #fff;
-  --seat-1: #0e7a5a; --seat-2: #c9700a; --seat-3: #5a55c9; --seat-4: #0b7fa3; --seat-5: #a83f7a; --seat-6: #6b6b2a;   /* as in site.css */
+  --seat-1: #0e7a5a; --seat-2: #c9700a; --seat-3: #5a55c9; --seat-4: #0b7fa3; --seat-5: #a83f7a; --seat-6: #6b6b2a; --seat-7: #8a5638;   /* as in site.css */
   --good: #2f8545;
   --bad: #b8412c;
   --radius: 6px;
@@ -129,6 +129,7 @@ table.final thead th { font-size: 12px; color: var(--text); font-weight: 600; ve
 table.final tr.total td { font-weight: 700; color: var(--text); border-bottom: none; }
 table.final .winner { color: var(--accent-2); }
 .final-note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+ol.final-note { padding-left: 1.6em; font-size: 13px; }
 .final-wrap.at-end { outline: 1px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
 
 .error-box { background: #f8ddd5; border: 1px solid #c46a55; color: #6b1f12; padding: 10px 12px; border-radius: var(--radius); }
@@ -278,6 +279,10 @@ body.mode-setup :is(#btn-mode-play, #toggle-drawer, .step-title, .log-meta, .rul
 .lob-seg input:checked + span { background: var(--panel); color: var(--text); font-weight: 500; box-shadow: 0 1px 3px rgba(16, 35, 29, .16); }
 .lob-seg input:focus-visible + span { outline: 2px solid var(--accent-2); }
 .lob-seg.wide { display: flex; margin: 24px 0 20px; }
+.lob-count { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 20px; }
+.lob-count + .lob-seg.wide { margin-top: 12px; }
+.lob-count .lob-seg span { min-width: 42px; }
+.lob-room .lob-count { margin: 0 0 14px; }
 .lob-seg.wide label { flex-basis: 0; }
 
 .lob-seats { display: grid; gap: 10px; }

@@ -8,8 +8,8 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::bots::{self, Bot, Rng, BOT_NAMES};
-use crate::obs::{observe, OBS_DIM};
-use crate::state::{has, State, N, NOBLE_POINTS, N_ACTIONS};
+use crate::obs::{obs_dim, observe};
+use crate::state::{has, State, MAX_SEATS, NOBLE_POINTS, N_ACTIONS};
 
 fn verr(s: impl Into<String>) -> PyErr {
     PyValueError::new_err(s.into())
@@ -37,14 +37,15 @@ struct Slot {
 }
 
 impl Slot {
-    fn new(seed: u64) -> Self {
-        Slot { g: State::deal(seed), seed, history: Vec::new() }
+    fn new(seed: u64, n: usize) -> Self {
+        Slot { g: State::deal(seed, n), seed, history: Vec::new() }
     }
 }
 
 #[pyclass(module = "splendor_core")]
 pub struct VecEnv {
     slots: Vec<Slot>,
+    n_players: usize,
     margin_coef: f64,
     margin_clip: f64,
 }
@@ -63,7 +64,7 @@ impl VecEnv {
         }
         let one = |(&e, &p): (&i64, &i64)| {
             self.slot(e)?;
-            if !(0..N as i64).contains(&p) {
+            if !(0..self.n_players as i64).contains(&p) {
                 return Err(PyIndexError::new_err(format!("seat {p} out of range")));
             }
             Ok((e as usize, p as usize))
@@ -74,17 +75,21 @@ impl VecEnv {
 
 #[pymethods]
 impl VecEnv {
-    /// `n_envs` games; game `i` starts from seed `seed + i`.
+    /// `n_envs` games of `n_players` (2 to 4); game `i` starts from seed `seed + i`.
     #[new]
-    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64) -> Self {
-        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64))).collect();
-        VecEnv { slots, margin_coef, margin_clip }
+    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, n_players = 3))]
+    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, n_players: usize) -> PyResult<Self> {
+        if !(2..=MAX_SEATS).contains(&n_players) {
+            return Err(verr("Splendor is for 2 to 4 players"));
+        }
+        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), n_players)).collect();
+        Ok(VecEnv { slots, n_players, margin_coef, margin_clip })
     }
 
     /// Start a new game in slot `env_id`, dealt from `seed`.
     fn reset(&mut self, env_id: i64, seed: u64) -> PyResult<()> {
         self.slot(env_id)?;
-        self.slots[env_id as usize] = Slot::new(seed);
+        self.slots[env_id as usize] = Slot::new(seed, self.n_players);
         Ok(())
     }
 
@@ -94,8 +99,8 @@ impl VecEnv {
     fn fork(&mut self, src: PyRef<'_, VecEnv>, src_env: i64, seat: usize, env_ids: &Bound<'_, PyAny>,
             seeds: &Bound<'_, PyAny>) -> PyResult<()> {
         let (ids, seeds) = (idx_vec(env_ids)?, idx_vec(seeds)?);
-        if ids.len() != seeds.len() || seat >= N {
-            return Err(verr("env_ids and seeds differ in length, or the seat is out of range"));
+        if ids.len() != seeds.len() || seat >= self.n_players || src.n_players != self.n_players {
+            return Err(verr("env_ids and seeds differ in length, the seat is out of range, or the games have other numbers of players"));
         }
         let from = src.slot(src_env)?;
         for (&e, &sd) in ids.iter().zip(&seeds) {
@@ -115,15 +120,16 @@ impl VecEnv {
     }
 
     /// Write the observation of each (env, seat) into row i of `buf`
-    /// (float32, C-contiguous, shape (>= k, OBS_DIM)).
+    /// (float32, C-contiguous, shape (>= k, obs_dim(n_players))).
     fn observe_into(&self, py: Python<'_>, mut buf: PyReadwriteArray2<'_, f32>, env_ids: &Bound<'_, PyAny>,
                     seats: &Bound<'_, PyAny>) -> PyResult<()> {
         let pairs = self.pairs(env_ids, seats)?;
-        fits(buf.shape(), pairs.len(), OBS_DIM)?;
+        let dim = obs_dim(self.n_players);
+        fits(buf.shape(), pairs.len(), dim)?;
         let out = buf.as_slice_mut().map_err(|_| verr("buffer must be C-contiguous"))?;
         let slots = &self.slots;
         py.detach(|| {
-            for (row, &(e, p)) in out.chunks_exact_mut(OBS_DIM).zip(&pairs) {
+            for (row, &(e, p)) in out.chunks_exact_mut(dim).zip(&pairs) {
                 observe(&slots[e].g, p, row);
             }
         });
@@ -199,7 +205,7 @@ impl VecEnv {
             d.set_item("bought", q.bought)?;
             Ok(d)
         };
-        self.slot(env_id)?.g.seats.iter().map(one).collect()
+        self.slot(env_id)?.g.seats().iter().map(one).collect()
     }
 
     /// Every (seat, action) so far.

@@ -36,7 +36,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         pm = PlayManager(Registry(discover()), Path(tmp), Path(args.runs))
         bot = f"agent:{args.agent}"
-        names = ["Agent A", "Agent B", "Agent C"][:make_env(args.game).spec.n_players]
+        names = ["Agent A", "Agent B", "Agent C", "Agent D"][:make_env(args.game).spec.n_players]
         s = pm.new(args.game, [{"kind": "bot", "bot": bot, "name": n} for n in names], args.seed)
         assert s.env.done and s.log_path, "an all-bot game should finish at once"
         out = Path(args.out or ROOT / "samples" / args.game) / f"{Path(args.agent).parts[0]}-agent-selfplay_seed{args.seed}.json"

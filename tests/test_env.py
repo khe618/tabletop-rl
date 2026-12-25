@@ -258,8 +258,9 @@ def test_observation_ignores_hidden_information(stop):
                 _set_state(env, s)
 
 
-def test_card_tracking_matches_what_was_seen():
-    env = SevenWondersEnv()
+@pytest.mark.parametrize("n", [3, 4, 5, 6, 7])
+def test_card_tracking_matches_what_was_seen(n):
+    env = SevenWondersEnv(n_players=n)
     env.reset(11)
     rng = np.random.default_rng(0)
     turn1 = [list(h) for h in env.state.hands]
@@ -276,39 +277,44 @@ def test_card_tracking_matches_what_was_seen():
     before, _ = pick_step()
     s = env.state
     assert s.turn == 2
-    for p in range(3):
+    for p in range(n):
         o = env.observe(p)
-        played = [e["card"] for e in s.last if e["player"] == p][0]
-        rest = [c for c in turn1[p] if c != played]
+        rest = list(turn1[p])
+        rest.remove([e["card"] for e in s.last if e["player"] == p][0])
         # in Age I hands pass left: the left neighbour now holds what p passed
         assert _obs_names(o, "track_left") == _names(rest)
         assert _obs_names(o, "track_right") == Counter()
         assert _names(s.hands[s.left(p)]) == _names(rest)
 
+    raised = Counter()          # built from the discard pile: p may still believe it is in a hand
     # play the rest of the game, checking the tracking invariants throughout
     while not env.done:
         pick_step()
         s = env.state
+        raised.update(e["card"] for e in s.last if e.get("from_discard"))
         if s.pending.kind != "pick":
             continue
         pile = Counter(s.discard)
-        under = Counter(c for w in s.wonder_cards for c in w)
-        in_cities = {c for city in s.cities for c in city}
-        for p in range(3):
-            for q in (s.left(p), s.right(p)):
+        down = pile + Counter(c for w in s.wonder_cards for c in w)
+        for p in range(n):
+            missing = Counter(env._own_disc[p]) + env._gone[p]
+            for q in range(n):
                 know = env._know[p][q]
                 # what p tracks is a superset of the real hand, or p never saw that hand
-                assert not know or set(s.hands[q]) <= know
-                assert not (know & in_cities)
-            assert env._own_disc[p] <= set(pile)
-            assert all(pile[c] or under[c] for c in env._gone[p])
-            assert not (env._gone[p] & in_cities)
+                assert not know or Counter(s.hands[q]) <= know
+                missing += know - Counter(s.hands[q])
+            assert env._own_disc[p] <= pile
+            assert missing <= down + raised          # every copy p can't place lies face down
             o = env.observe(p)
-            assert _obs_names(o, "gone") == _names(env._gone[p])
-            assert _obs_names(o, "own_discards") == _names(env._own_disc[p])
+            assert _obs_names(o, "gone") == _names(env._gone[p].elements())
+            assert _obs_names(o, "own_discards") == _names(env._own_disc[p].elements())
             assert _obs_names(o, "hand") == _names(s.hands[p])
+            if n > 3:
+                far = o[env.obs_layout["track_far"]]
+                assert far.sum() == sum(sum(env._know[p][(p + i) % n].values()) for i in range(2, n - 1))
+                assert o[env.obs_layout["far_built"]].sum() == sum(len(s.cities[(p + i) % n]) for i in range(2, n - 1))
     # by the end something was deduced to have gone face down
-    assert any(env._gone[p] for p in range(3))
+    assert any(env._gone[p] for p in range(n))
 
 
 # --------------------------------------------------------------------------- #

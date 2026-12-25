@@ -178,7 +178,7 @@ def ask(client, rel, state):
 def test_worked_out_once_and_kept(tmp_path, monkeypatch):
     Slow.runs = 0
     Slow.go.clear()
-    monkeypatch.setattr(Analyses, "_factory", lambda self, game: Slow)
+    monkeypatch.setattr(Analyses, "_factory", lambda self, game, raw: Slow)
     logs = tmp_path / "logs"
     (logs / "play").mkdir(parents=True)
     raw = json.loads((SAMPLES / "review-example_seed33.json").read_text(encoding="utf-8"))
@@ -216,7 +216,7 @@ def test_off_without_a_trained_bot_or_when_it_fails(tmp_path, monkeypatch):
     runs.mkdir(parents=True)
     shutil.copy(MODEL, runs / "latest.npz")
     monkeypatch.setattr(Slow, "run", lambda self, raw, known=None: 1 / 0)
-    monkeypatch.setattr(Analyses, "_factory", lambda self, game: Slow)
+    monkeypatch.setattr(Analyses, "_factory", lambda self, game, raw: Slow)
     ask(TestClient(create_app(logs, runs_dir=tmp_path / "runs")), "g.json", "off")
 
 

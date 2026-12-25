@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to play Catan · tabletop-rl</title>
+  <meta name="description" content="How to play Catan, base game: settling, rolling, trading, the robber and development cards, and how it works on this site.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700;800&display=swap">
+  <style>
+    body { margin: 0; background: #f3f7fb; color: #17274a; font: 500 19px/1.5 "Alegreya Sans", "Segoe UI", system-ui, sans-serif; font-variant-numeric: lining-nums; }
+    header { background: #17274a; color: #fff; padding: 20px max(24px, calc(50% - 380px)) 34px; }
+    header a { color: inherit; }
+    main { max-width: 760px; margin: 0 auto; padding: 4px 24px 64px; }
+    h1 { font-size: clamp(34px, 5vw, 50px); font-weight: 800; line-height: 1.1; margin: 26px 0 0; }
+    h2 { font-size: 27px; font-weight: 800; line-height: 1.25; margin: 34px 0 8px; }
+    p { margin: 0 0 12px; }
+    header p { margin: 12px 0 0; }
+    li { margin-bottom: 8px; }
+    table { border-collapse: collapse; width: 100%; margin: 8px 0 14px; }
+    th, td { padding: 8px 10px 8px 0; border-bottom: 1px solid #b6c4dc; text-align: left; vertical-align: top; }
+    :focus-visible { outline: 3px solid #2450c8; outline-offset: 2px; }
+    .ct-i { width: 24px; height: 24px; vertical-align: -6px; }
+    .cost { white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/games/catan">Back to Catan</a>
+    <h1>How to play Catan</h1>
+    <p>Three or four players settle the same island. Its hexes bring resources when their number is rolled, and nobody gets everything they need, so you trade. Be the first to ten points.</p>
+  </header>
+  <main>
+    <h2>The island</h2>
+    <p>There are 19 hexes: four each of forest, pasture and fields, three each of hills and mountains, and a desert. All but the desert have a number. The line under a number shows how often two dice give it, and the red ones, 6 and 8, come up most. The hexes and harbors are dealt anew in every game, and a 6 and an 8 are never next to each other.</p>
+    <p>Settlements go on corners, where up to three hexes meet. Roads go on the sides between hexes.</p>
+    <table id="land"><tbody></tbody></table>
+
+    <h2>Setup</h2>
+    <p>In turn, everyone places a settlement and a road next to it. Then everyone places a second pair, starting with the last player and going back to the first. The second settlement brings a card from each hex around it.</p>
+    <p>There is always at least one free corner between two settlements, also later and whoever they belong to.</p>
+
+    <h2>Your turn</h2>
+    <p><b>Roll the dice.</b> Every hex with that number pays everybody next to it: one card for a settlement, two for a city. If the bank runs short of a resource, nobody gets any of it, unless only one player is due some, who then gets what is left.</p>
+    <p><b>Then trade and build,</b> in any order and as often as you can pay for.</p>
+    <table id="costs"><tbody></tbody></table>
+
+    <h2>Trading</h2>
+    <ul>
+      <li><b>With the others.</b> Offer any cards for any others. It’s always a trade with the player whose turn it is. Nobody can give cards away, or swap a resource for the same one.</li>
+      <li><b>With the bank.</b> Four of the same for one of your choice. With a settlement or city at a 3 : 1 harbor, three of the same are enough, and at the harbor of a resource, two of that resource.</li>
+    </ul>
+
+    <h2>A seven, and the robber</h2>
+    <p>Nobody gets anything on a 7. Everyone with more than seven cards discards half of them, rounded down. Then you move the robber to another hex, and steal a random card from someone with a settlement or city next to it. A hex with the robber pays nothing. The robber starts in the desert.</p>
+
+    <h2>Development cards</h2>
+    <p>You can play one a turn, even before you roll, but not one that you bought in the same turn. The deck has 25.</p>
+    <table id="cards"><tbody></tbody></table>
+
+    <h2>Points</h2>
+    <ul>
+      <li>Settlement: 1. City: 2.</li>
+      <li>Victory point card: 1. They stay hidden until you win.</li>
+      <li>The longest road: 2. It needs five roads in a row at least, and forks don’t count. Someone else’s settlement breaks a road. You keep it until someone has a longer one.</li>
+      <li>The largest army: 2, for the most knights played, and at least three. You keep it until someone has played more.</li>
+    </ul>
+    <p>You win as soon as you have ten points in your own turn.</p>
+
+    <h2>On this site</h2>
+    <ul>
+      <li>Only the player whose turn it is makes offers, and not the same one twice in a turn. The others say yes or no. If more than one says yes, you pick.</li>
+      <li>Bots offer one or two cards at a time, and stop for the turn when everybody says no.</li>
+      <li>Nobody is asked for cards they don’t have: the site says no for them, and you can’t tell the difference.</li>
+      <li>After 300 turns, the game ends and the most points win. That hardly ever happens.</li>
+    </ul>
+    <p>Catan was designed by Klaus Teuber. This is an unofficial fan version, with its own words and drawings, and isn’t connected with Catan GmbH or Catan Studio.</p>
+  </main>
+  <script type="module">
+    import { icon, seatIcon } from "/static/games/catan_art.js";
+    const c = await (await fetch("/api/games/catan/reference")).json();
+    const cost = (x) => `<span class="cost">${x.map((n, r) => (n ? `${n} ${icon(r, c.resources[r])}` : "")).filter(Boolean).join(" ")}</span>`;
+    const rows = (id, list) => { document.querySelector(`#${id} tbody`).innerHTML = list.map((r) => `<tr>${r.map((x, i) => (i ? `<td>${x}</td>` : `<th>${x}</th>`)).join("")}</tr>`).join(""); };
+    rows("land", ["Hills", "Forest", "Pasture", "Fields", "Mountains"].map((n, r) => [n, `${icon(r)} ${c.resources[r]}`]));
+    rows("costs", [
+      [`${seatIcon(0, "road")} Road`, cost(c.road), "Next to a road, settlement or city of yours, but not past someone else’s settlement. You have 15."],
+      [`${seatIcon(0, "house")} Settlement`, cost(c.settlement), "At a road of yours, with a free corner to the next one. You have 5."],
+      [`${seatIcon(0, "town")} City`, cost(c.city), "In place of a settlement of yours, which you can build again. You have 4."],
+      ["Development card", cost(c.dev), "The top one of the deck. Nobody else sees it."],
+    ]);
+    const does = ["Move the robber and steal a card, as with a seven, but nobody discards.", "Build two roads for free.", "Take any two cards from the bank.",
+      "Name a resource. Everybody gives you all they have of it.", "A point."];
+    rows("cards", c.devs.map((n, k) => [n, `${c.dev_cards[k]}`, does[k]]));
+  </script>
+</body>
+</html>

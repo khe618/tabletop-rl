@@ -5,7 +5,7 @@
 
 import { esc } from "./common.js";
 
-const color = (i) => `var(--seat-${(i % 6) + 1})`;
+const color = (i) => `var(--seat-${(i % 7) + 1})`;
 export const percent = (p) => (p > 0 && p < 0.01 ? "<1%" : p < 1 && p > 0.99 ? ">99%" : `${Math.round(p * 100)}%`);
 const L = 34, R = 8, T = 8, B = 20;
 

@@ -12,9 +12,9 @@ import splendor_core as _sc
 from tabletop_rl.rl.env import EnvSpec
 
 from .engine import N_ACTIONS
-from .env import MARGIN_CLIP, MARGIN_COEF, N, OBS_DIM, SplendorEnv, game_log
+from .env import LAYOUTS, MARGIN_CLIP, MARGIN_COEF, N, SplendorEnv, game_log
 
-if (_sc.OBS_DIM, _sc.N_ACTIONS) != (OBS_DIM, N_ACTIONS):
+if not hasattr(_sc, "obs_dim") or _sc.N_ACTIONS != N_ACTIONS or any(_sc.obs_dim(n) != x.dim for n, x in LAYOUTS.items()):
     raise ImportError("splendor_core is out of date: rebuild it (rust/splendor_core/README.md)")
 
 
@@ -27,12 +27,10 @@ class SplendorVecEnv:
 
     def __init__(self, n_envs: int, seed: int = 0, margin_coef: float = MARGIN_COEF,
                  margin_clip: float = MARGIN_CLIP, n_players: int = N):
-        if n_players != N:
-            raise ValueError("this environment is for 3 players")
-        v = _sc.VecEnv(int(n_envs), int(seed), float(margin_coef), float(margin_clip))
+        v = _sc.VecEnv(int(n_envs), int(seed), float(margin_coef), float(margin_clip), int(n_players))
         self._v = v
         self.n_envs = int(n_envs)
-        self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, N)
+        self.spec = EnvSpec(self.name, LAYOUTS[n_players].dim, N_ACTIONS, int(n_players))
         # the hot-loop calls go straight to the extension
         self.to_act = v.to_act
         self.observe_into = v.observe_into
@@ -53,7 +51,7 @@ class SplendorVecEnv:
     def export_log(self, env_id: int, annotations: Mapping | None = None,
                    players: Sequence[str] | None = None) -> dict:
         v, e = self._v, int(env_id)
-        return game_log(v.seed(e), v.history(e), annotations, players, v.scores(e) if v.done([e])[0] else None)
+        return game_log(self.spec.n_players, v.seed(e), v.history(e), annotations, players, v.scores(e) if v.done([e])[0] else None)
 
 
 VEC_ENV_FACTORY = SplendorVecEnv

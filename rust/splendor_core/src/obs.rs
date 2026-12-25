@@ -2,13 +2,17 @@
 //! names the parts. They are written here in that order.
 
 use crate::data::{card, noble, GOLD, NC};
-use crate::state::{Phase, Seat, State, GOAL, HAND, N, N_BOARD, N_LEVELS, N_VISIBLE_NOBLES, PAIR_NEEDS, TOKEN_LIMIT};
+use crate::state::{Phase, Seat, State, GOAL, HAND, N_BOARD, N_LEVELS, MAX_SEATS, PAIR_NEEDS, TOKEN_LIMIT};
 
 /// here, level, color, points | still to pay after own cards, and after own gems | gold needed, can buy
 const CARD: usize = 1 + N_LEVELS + NC + 1 + NC + NC + 2;
 const SEAT: usize = NC + 1 + 1 + NC + 4;
-pub const OBS_DIM: usize = 4 + (NC + 1) + NC + NC + 1 + N_LEVELS + 1 + 1 + N + (NC + 1)
-    + N_VISIBLE_NOBLES * (1 + NC + N) + N * SEAT + N_BOARD * (CARD + 2) + HAND * CARD + 2 * HAND * (CARD + 1);
+
+/// How long an observation is with `n` players.
+pub const fn obs_dim(n: usize) -> usize {
+    4 + (NC + 1) + NC + NC + 1 + N_LEVELS + 1 + 1 + n + (NC + 1)
+        + (n + 1) * (1 + NC + n) + n * SEAT + N_BOARD * (CARD + n - 1) + HAND * CARD + (n - 1) * HAND * (CARD + 1)
+}
 
 const DECKS: [f32; N_LEVELS] = [36.0, 26.0, 16.0]; // after the board is dealt
 
@@ -63,7 +67,10 @@ impl Out<'_> {
 pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     row.fill(0.0);
     let mut o = Out { row, at: 0 };
-    let seats: [&Seat; N] = std::array::from_fn(|i| &s.seats[(p + i) % N]);
+    let n = s.n();
+    // the observer first, then in turn order
+    let around: [&Seat; MAX_SEATS] = std::array::from_fn(|i| &s.seats()[(p + i) % n]);
+    let seats = &around[..n];
     let me = seats[0];
 
     [Phase::Turn, Phase::Return, Phase::Noble, Phase::Pay].iter().for_each(|&f| o.flag(s.phase == f));
@@ -74,12 +81,12 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     (0..N_LEVELS).for_each(|i| o.put(f32::from(s.deck_len(i)) / DECKS[i]));
     o.put(f32::from(s.rounds.min(40)) / 30.0);
     o.flag(s.last_round);
-    o.one_hot(p, N);
+    o.one_hot(p, n);
     o.all(&s.paying.map_or([0; NC + 1], |x| x.1), 5.0);
 
-    for k in s.nobles {
+    for &k in s.nobles() {
         let Some(k) = k else {
-            o.skip(1 + NC + N);
+            o.skip(1 + NC + n);
             continue;
         };
         let need = |q: &Seat| -> [u8; NC] { std::array::from_fn(|c| noble(k)[c].saturating_sub(q.bonus[c])) };
@@ -98,8 +105,7 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     }
     for c in s.board {
         o.card(c, me);
-        o.need(c, seats[1]);
-        o.need(c, seats[2]);
+        seats[1..].iter().for_each(|q| o.need(c, q));
     }
     (0..HAND).for_each(|i| o.card(me.hand().get(i).map(|r| r.card), me));
     for q in &seats[1..] {
@@ -115,5 +121,5 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
             }
         }
     }
-    debug_assert_eq!(o.at, OBS_DIM);
+    debug_assert_eq!(o.at, obs_dim(n));
 }

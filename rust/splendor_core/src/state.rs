@@ -1,18 +1,18 @@
 //! The rules, as in `tabletop_rl/games/splendor/engine.py`, which explains them, for
-//! three players. The state is plain numbers, so a copy is cheap.
+//! 2 to 4 players. The state is plain numbers, so a copy is cheap.
 
 use crate::bots::Rng;
 use crate::data::{card, noble, GOLD, N_CARDS, NC};
 use crate::rng::PyRandom;
 
-pub const N: usize = 3;
+pub const MAX_SEATS: usize = 4;
 pub const N_LEVELS: usize = 3;
 const N_FACE_UP: usize = 4;
 pub const N_BOARD: usize = N_LEVELS * N_FACE_UP;
 pub const HAND: usize = 3;
 pub const N_PLACES: usize = N_BOARD + HAND;
-pub const N_VISIBLE_NOBLES: usize = N + 1;
-const GEMS: u8 = 5;
+const MAX_NOBLES: usize = MAX_SEATS + 1; // one more than there are players
+const GEMS: [u8; MAX_SEATS + 1] = [0, 0, 4, 5, 7]; // of each color, by the number of players
 const N_GOLD: u8 = 5;
 pub const TOKEN_LIMIT: u8 = 10;
 pub const PAIR_NEEDS: u8 = 4;
@@ -30,7 +30,7 @@ pub const BUY: usize = RESERVE_DECK + N_LEVELS;
 const BUY_CHOOSE: usize = BUY + N_PLACES;
 pub const GIVE: usize = BUY_CHOOSE + N_PLACES;
 const VISIT: usize = GIVE + NC + 1;
-const SWAP: usize = VISIT + 5; // 5 nobles with four players
+const SWAP: usize = VISIT + MAX_NOBLES;
 pub const PAID: usize = SWAP + NC;
 const PASS: usize = PAID + 1;
 pub const N_ACTIONS: usize = PASS + 1;
@@ -126,11 +126,13 @@ impl Deck {
 
 #[derive(Clone)]
 pub struct State {
+    /// Players: seats and nobles past the first `n` and `n + 1` stay empty.
+    n: u8,
     decks: [Deck; N_LEVELS],
     pub board: [Option<u8>; N_BOARD],
-    pub nobles: [Option<u8>; N_VISIBLE_NOBLES],
+    nobles: [Option<u8>; MAX_NOBLES],
     pub bank: Tokens,
-    pub seats: [Seat; N],
+    seats: [Seat; MAX_SEATS],
     pub turn: usize,
     pub phase: Phase,
     pub rounds: u16,
@@ -141,7 +143,8 @@ pub struct State {
 }
 
 impl State {
-    pub fn deal(seed: u64) -> Self {
+    pub fn deal(seed: u64, n: usize) -> Self {
+        assert!((2..=MAX_SEATS).contains(&n), "2 to 4 players");
         let mut rng = PyRandom::new(seed);
         let mut decks: [Deck; N_LEVELS] = std::array::from_fn(|lv| {
             let mut d = Deck { cards: [0; 40], n: 0 };
@@ -152,11 +155,14 @@ impl State {
             rng.shuffle(&mut d.cards[..d.n as usize]);
             d
         });
-        let mut bank = [GEMS; NC + 1];
+        let mut bank = [GEMS[n]; NC + 1];
         bank[GOLD] = N_GOLD;
+        // the first few of a longer sample are what Python's shorter one gives
+        let nobles = rng.sample::<MAX_NOBLES>(crate::data::N_NOBLES);
         State {
+            n: n as u8,
             board: std::array::from_fn(|i| decks[i / N_FACE_UP].pop()),
-            nobles: rng.sample::<N_VISIBLE_NOBLES>(crate::data::N_NOBLES).map(Some),
+            nobles: std::array::from_fn(|i| (i <= n).then_some(nobles[i])),
             decks,
             bank,
             seats: Default::default(),
@@ -170,6 +176,19 @@ impl State {
     }
 
     // ---- reading
+    pub fn n(&self) -> usize {
+        self.n as usize
+    }
+
+    pub fn seats(&self) -> &[Seat] {
+        &self.seats[..self.n()]
+    }
+
+    /// What lies in each noble's place.
+    pub fn nobles(&self) -> &[Option<u8>] {
+        &self.nobles[..=self.n()]
+    }
+
     pub fn is_over(&self) -> bool {
         self.phase == Phase::Over
     }
@@ -190,7 +209,7 @@ impl State {
     fn visitors(&self, p: usize) -> u8 {
         let b = &self.seats[p].bonus;
         let comes = |k: u8| noble(k).iter().zip(b).all(|(need, have)| have >= need);
-        (0..N_VISIBLE_NOBLES).filter(|&i| self.nobles[i].is_some_and(comes)).fold(0, |m, i| m | 1 << i)
+        (0..MAX_NOBLES).filter(|&i| self.nobles[i].is_some_and(comes)).fold(0, |m, i| m | 1 << i)
     }
 
     /// The legal actions of the seat to act.
@@ -240,24 +259,26 @@ impl State {
     }
 
     /// +1 / 0 / -1 by place (shared places share), plus `coef * clip(own - best other)`.
-    pub fn rewards(&self, coef: f64, clip: f64) -> [f32; N] {
+    pub fn rewards(&self, coef: f64, clip: f64) -> Vec<f32> {
         let key = |p: usize| (self.seats[p].points, -(self.seats[p].bought as i32));
-        std::array::from_fn(|p| {
-            let others = || (0..N).filter(move |&q| q != p);
+        let one = |p: usize| {
+            let others = || (0..self.n()).filter(move |&q| q != p);
             let above = others().filter(|&q| key(q) > key(p)).count() as f64;
             let below = others().filter(|&q| key(q) < key(p)).count() as f64;
             let best = others().map(|q| self.seats[q].points).max().unwrap() as f64;
             let margin = (self.seats[p].points as f64 - best).clamp(-clip, clip);
-            ((below - above) / (N - 1) as f64) as f32 + (coef * margin) as f32
-        })
+            ((below - above) / (self.n() - 1) as f64) as f32 + (coef * margin) as f32
+        };
+        (0..self.n()).map(one).collect()
     }
 
     /// Redeal at random what `p` can't know: the order of each deck, and the cards
     /// the others drew from it into their hands (only their level is public).
     pub fn redeal(&mut self, p: usize, rng: &mut Rng) {
+        let seats = self.n();
         for (lv, deck) in self.decks.iter_mut().enumerate() {
             let hidden = |r: &Reserved| !r.seen && card(r.card).level == lv;
-            let others = || (0..N).filter(move |&q| q != p);
+            let others = || (0..seats).filter(move |&q| q != p);
             let (mut pool, mut n) = ([0u8; 40], deck.n as usize);
             pool[..n].copy_from_slice(&deck.cards[..n]);
             for r in others().flat_map(|q| self.seats[q].hand()).filter(|r| hidden(r)) {
@@ -401,10 +422,10 @@ impl State {
     fn next(&mut self) {
         self.phase = Phase::Turn;
         self.last_round |= self.seats[self.turn].points >= GOAL;
-        self.turn = (self.turn + 1) % N;
+        self.turn = (self.turn + 1) % self.n();
         let round_over = self.turn == 0;
         self.rounds += u16::from(round_over);
-        if (round_over && self.last_round) || self.passes as usize >= N || self.rounds >= MAX_ROUNDS {
+        if (round_over && self.last_round) || self.passes >= self.n || self.rounds >= MAX_ROUNDS {
             self.phase = Phase::Over;
         }
     }

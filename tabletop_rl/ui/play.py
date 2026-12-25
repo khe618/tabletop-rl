@@ -53,6 +53,10 @@ Reviews. The game's default trained agent also looks at every decision a
 person makes, from that seat's view (without thinking ahead), and its move probabilities are saved with
 the log (``review.py``). Nobody sees them before the game is over: the status
 only says which seats have a review once it is.
+
+Player counts. A game may be set up for several (``GameEnv.player_counts``): the
+number of seats says which, or a room's ``n_players`` option. A trained bot sits
+only at tables of a size it was trained for (``bot_counts``).
 """
 
 from __future__ import annotations
@@ -74,6 +78,7 @@ import threading
 import time
 import uuid
 import zlib
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -81,7 +86,7 @@ from typing import Any
 import numpy as np
 
 from tabletop_rl.rl.agents import PolicyAgent, arrays_to_params
-from tabletop_rl.rl.env import GAMES_PACKAGE, make_env
+from tabletop_rl.rl.env import GAMES_PACKAGE, make_env, player_counts
 
 from .review import review_of
 from .saved import SavedGames, Unavailable
@@ -155,6 +160,19 @@ def _game_attr(game: str | None, attr: str) -> Any:
     return getattr(importlib.import_module(mod), name)
 
 
+def bot_counts(meta: dict, usual: int) -> tuple[int, ...]:
+    """The player counts a checkpoint can play: its meta's ``players`` (a list, for a
+    bot that knows several), else the ``n_players`` its environment was trained with,
+    else the game's ``usual`` count."""
+    many = meta.get("players")
+    return tuple(many) if many else ((meta.get("env_kwargs") or {}).get("n_players") or usual,)
+
+
+def table_size(raw: dict, usual: int) -> int:
+    """How many played a saved game. Logs from before games had several counts may not say."""
+    return raw.get("n_players") or len(raw.get("seats") or raw.get("players") or ()) or usual
+
+
 class AgentCatalog:
     """Checkpoints under ``runs_dir``: ``<run>/latest.npz`` and each run's
     newest ``ckpt_*.npz``. Loaded agents are cached by (path, mtime)."""
@@ -185,9 +203,11 @@ class AgentCatalog:
             self._meta[path] = hit
         return hit[1]
 
-    def listing(self, game: str) -> list[dict]:
-        """``[{id, label, kind: "agent", iteration, run, mtime}]``, newest run first."""
+    def listing(self, game: str, players: int | None = None) -> list[dict]:
+        """``[{id, label, kind: "agent", iteration, run, mtime, players}]``, newest run
+        first: the bots for ``players`` seats (None: the game's usual number)."""
         out = []
+        usual = make_env(game).spec.n_players
         if not self.root.is_dir():
             return out
         for run in self.root.iterdir():
@@ -207,10 +227,13 @@ class AgentCatalog:
                     continue
                 if meta.get("game") not in (None, game):
                     continue
+                counts = bot_counts(meta, usual)
+                if (players or usual) not in counts:
+                    continue
                 it = meta.get("iteration")
                 rel = f.relative_to(self.root).as_posix()
                 out.append({"id": AGENT_PREFIX + rel, "kind": "agent", "run": run.name,
-                            "file": f.stem, "iteration": it, "mtime": f.stat().st_mtime,
+                            "file": f.stem, "iteration": it, "mtime": f.stat().st_mtime, "players": list(counts),
                             "label": f"{run.name} · {f.stem}" + (f" (it {it})" if it is not None else "")})
         # newest run first; within a run latest before the newest checkpoint
         newest: dict[str, float] = {}
@@ -332,6 +355,16 @@ def _annotation(move: dict, mask) -> dict:
     return {"probs": {a: float(p) for a, p in probs.items()}, "value": max(-1.0, min(1.0, float(value)))}
 
 
+def number_bots(seats: list[Seat]) -> None:
+    """Tell bots with the same name apart: "Bot v2 1", "Bot v2 2"."""
+    names = Counter(x.name for x in seats if x.kind == "bot")
+    seen: Counter = Counter()
+    for x in seats:
+        if x.kind == "bot" and names[x.name] > 1:
+            seen[x.name] += 1
+            x.name = f"{x.name} {seen[x.name]}"
+
+
 class PlayManager:
     def __init__(self, registry, logs_dir: Path, runs_dir: Path, saved: SavedGames | None = None):
         self.registry = registry
@@ -369,12 +402,32 @@ class PlayManager:
         for p in sorted(self.registry.plugins, key=featured, reverse=True):    # the form starts with the first
             if hasattr(p, "play_view"):
                 try:
-                    n = make_env(p.name).spec.n_players
+                    env = make_env(p.name)
                 except ValueError:   # a plugin without a GameEnv cannot be played
                     continue
-                out.append({"name": p.name, "title": p.title, "n_players": n,
+                out.append({"name": p.name, "title": p.title, "n_players": env.spec.n_players,
+                            "player_counts": list(player_counts(env)),
                             **({"choices": p.play_choices} if getattr(p, "play_choices", None) else {})})
         return out
+
+    def table(self, game: str, options: dict | None = None, players: int | None = None) -> tuple[Any, dict]:
+        """A new environment for ``players`` seats (None: what ``options`` say, else the
+        game's usual number), and the options that make another like it."""
+        title, options = self._plugin(game).title, dict(options or {})
+        usual = make_env(game)
+        counts = player_counts(usual)
+        asked = options.pop("n_players", None)
+        n = next((x for x in (asked, players) if x is not None), usual.spec.n_players)
+        if isinstance(n, bool) or n not in counts:
+            raise PlayError(f"{title} is for {' or '.join(map(str, counts))} players, not {n}")
+        if players is not None and players != n:
+            raise PlayError(f"{title} for {n} players needs exactly {n} seats")
+        if len(counts) > 1:
+            options["n_players"] = int(n)
+        try:
+            return make_env(game, **options), options
+        except (TypeError, ValueError) as e:
+            raise PlayError(f"bad options: {e}") from None
 
     def _plugin(self, game: str):
         p = self.registry.by_name.get(game)
@@ -382,10 +435,11 @@ class PlayManager:
             raise PlayError(f"game {game!r} has no play mode")
         return p
 
-    def bots(self, game: str) -> list[dict]:
-        self._plugin(game)
-        env = make_env(game)
-        out = self.agents.listing(game)
+    def bots(self, game: str, players: int | None = None) -> list[dict]:
+        """Who can fill a seat at a table for ``players`` (None: the usual number), the
+        default bot first."""
+        env, _ = self.table(game, players=players)
+        out = self.agents.listing(game, env.spec.n_players)
         first = getattr(self.registry.by_name[game], "first_bot", None)
         out += [{"id": n, "kind": "scripted", "label": f"{n} (scripted)"}
                 for n in sorted(env.scripted_names, key=lambda n: n != first)]
@@ -425,6 +479,9 @@ class PlayManager:
             agent, meta, _ = self.agents.agent(bot[len(AGENT_PREFIX):])
             if meta.get("game") not in (None, game):
                 raise PlayError(f"{bot} was trained on {meta.get('game')!r}, not {game!r}")
+            n, counts = env.spec.n_players, bot_counts(meta, make_env(game).spec.n_players)
+            if n not in counts:
+                raise PlayError(f"{bot} plays with {' or '.join(map(str, counts))} players, not {n}")
             net = meta.get("net") or {}
             if net.get("obs_dim") not in (None, env.spec.obs_dim) or \
                     net.get("action_dim") not in (None, env.spec.action_dim):
@@ -438,17 +495,6 @@ class PlayManager:
             return Seat("bot", name or bot, bot, env.scripted(bot), False, rng)
         raise PlayError(f"seat {i}: unknown bot {bot!r}")
 
-    @staticmethod
-    def _table(game: str, options: dict | None, n: int) -> Any:
-        """A new environment for ``n`` seats."""
-        try:
-            env = make_env(game, **(options or {}))
-        except (TypeError, ValueError) as e:
-            raise PlayError(f"bad options: {e}") from None
-        if env.spec.n_players != n:
-            raise PlayError(f"{game} needs exactly {env.spec.n_players} seats")
-        return env
-
     def new(self, game: str, seats: list[dict], seed: int | None = None,
             options: dict | None = None, register: bool = True, user: int | None = None,
             browser: bool = False) -> Session:
@@ -460,7 +506,7 @@ class PlayManager:
         player's page is ready to think for the bots."""
         plugin = self._plugin(game)
         options = {**getattr(plugin, "play_options", {}), **(options or {})}
-        env = self._table(game, options, len(seats))
+        env, _ = self.table(game, options, len(seats))
         n = len(seats)
         if seed is None:
             seed = random_seed()
@@ -478,7 +524,11 @@ class PlayManager:
         first = next((x for x in made if x.kind == "human"), None)
         if first is not None:
             first.user = user
-        env.reset(seed)
+        number_bots(made)
+        try:
+            env.reset(seed)
+        except ValueError as e:         # e.g. an option meant for another number of players
+            raise PlayError(f"bad options: {e}") from None
         s = Session(id=uuid.uuid4().hex[:12], game=game, plugin=plugin, env=env, seats=made,
                     seed=seed, options=dict(options or {}), browser=browser)
         s.reviewer = self._reviewer(game, env, seed)
@@ -543,7 +593,7 @@ class PlayManager:
 
     def _replay(self, d: dict, spectators: bool) -> Session:
         game, seed = d["game"], int(d["seed"])
-        env = self._table(game, d["options"], len(d["seats"]))
+        env, _ = self.table(game, d["options"], len(d["seats"]))
         env.reset(seed)
         seats = []
         for i, x in enumerate(d["seats"]):
@@ -553,7 +603,7 @@ class PlayManager:
                 try:
                     seat = self._bot_seat(game, env, seed, i, x["bot"], x["name"])
                 except PlayError:       # an update replaced it: the game's usual bot plays on
-                    seat = self._bot_seat(game, env, seed, i, self.bots(game)[0]["id"], x["name"])
+                    seat = self._bot_seat(game, env, seed, i, self.bots(game, len(d["seats"]))[0]["id"], x["name"])
                 seat.rng = random.Random(f"{seed} {i} {len(d['moves'])}")
             seat.user, seat.late = x["user"], x["late"]
             seats.append(seat)
@@ -596,7 +646,7 @@ class PlayManager:
     def _reviewer(self, game: str, env, seed: int) -> Seat | None:
         """The agent that reviews people's moves: the game's default one, if any."""
         try:
-            agents = self.agents.listing(game)
+            agents = self.agents.listing(game, env.spec.n_players)
             return self._bot_seat(game, env, seed, 0, agents[0]["id"], "", think=False) if agents else None
         except Exception:  # noqa: BLE001 - a game without a review is still a game
             log.exception("no reviewer for %s", game)
@@ -675,7 +725,8 @@ class PlayManager:
             s.browser = browser
             s.queued[seat] = [int(a) for a in then or []]
             s.chosen[seat] = int(index)
-            self._review(s, seat)
+            if not getattr(s.env, "wordy", lambda a: False)(index):     # part of a longer move, which bots don't know
+                self._review(s, seat)
             self._advance(s)
             s.undos = [u for u in s.undos if not s.env.done and s.env.can_undo(u["point"])]
 
@@ -786,6 +837,7 @@ class PlayManager:
     @staticmethod
     def _so_far(s: Session, names: list[str] | None = None) -> dict:
         d = s.env.export_log(annotations=s.annotations, players=names)
+        d.setdefault("n_players", len(s.seats))
         if s.reviewed:
             d["review"] = {"by": s.reviewer.bot, "steps": {str(p): list(v) for p, v in sorted(s.reviewed.items())}}
         return d

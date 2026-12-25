@@ -1,4 +1,4 @@
-"""``GameEnv`` adapter for 7 Wonders (3 players) over the rules engine.
+"""``GameEnv`` adapter for 7 Wonders (3 to 7 players) over the rules engine.
 
 Actions are the engine's flat indices (``ACTION_SIZE`` = 533: 4 kinds x 77
 card names, then 225 ``pay`` splits). Every engine decision (``pick``,
@@ -47,6 +47,14 @@ Private to ``p``:
 - ``pay_options`` (225): only in ``p``'s own ``pay`` decision, the legal
   splits (index ``left * 15 + right``, as in the action encoding).
 
+With four or more players the vector goes on (``obs_layout(n)``, ``obs_dim(n)``)
+with the seats that aren't neighbours, going left from the left neighbour's
+neighbour:
+- ``far2``, ``far3``, ... (71 each; the number is how many seats to the left):
+  the per-seat features without ``built``.
+- ``far_built`` (77): how many of those cities have each card.
+- ``track_far`` (77): as ``track_left``, over the hands they all hold.
+
 Nothing is read from other players' hands, held picks, the decks, ``removed``
 or the cards under wonders, except through ``p``'s own history (the tracking
 memory is updated on every ``step`` from what ``p`` saw).
@@ -59,12 +67,14 @@ best opponent total, -margin_clip, margin_clip)``.
 from __future__ import annotations
 
 import random
+from collections import Counter
+from functools import lru_cache
 from typing import Any, Mapping, Sequence
 
 import numpy as np
 
 from tabletop_rl.games.seven_wonders.bots import BOTS, make_bot
-from tabletop_rl.games.seven_wonders.engine.cards import COLORS, load_wonders
+from tabletop_rl.games.seven_wonders.engine.cards import COLORS, MAX_PLAYERS, MIN_PLAYERS, load_wonders
 from tabletop_rl.games.seven_wonders.engine.game import (
     ACTION_SIZE, CARD_NAMES, KIND_INDEX, NAME_INDEX, N_NAMES, PAY_BASE, PAY_K, TURNS_PER_AGE,
     action_index, held_action, index_action, legal_actions, legal_mask, new_game, step,
@@ -76,7 +86,8 @@ from tabletop_rl.games.seven_wonders.engine.state import CARDS, KINDS, State, _W
 from tabletop_rl.rl.env import EnvSpec, margin_rewards, placement_rewards
 from tabletop_rl.games.seven_wonders.sim import choose_wonders
 
-N_PLAYERS = 3
+N_PLAYERS = 3                       # unless another count is asked for
+PLAYER_COUNTS = tuple(range(MIN_PLAYERS, MAX_PLAYERS + 1))
 WONDER_IDS = tuple(w.id for w in load_wonders())
 WONDER_INDEX = {w: i for i, w in enumerate(WONDER_IDS)}
 POWERS = tuple(sorted(_WONDER_ONLY))
@@ -130,6 +141,27 @@ OBS_LAYOUT, SEAT_LAYOUT, OBS_DIM = _build_layout()
 SEAT_DIM = SEAT_LAYOUT["score"].stop
 _L = {k: v.start for k, v in OBS_LAYOUT.items()}
 _S = {k: v.start for k, v in SEAT_LAYOUT.items()}
+FAR_DIM = SEAT_DIM - N_NAMES        # a seat that isn't a neighbour: no ``built``
+
+
+@lru_cache(maxsize=None)
+def obs_layout(n_players: int) -> dict[str, slice]:
+    """``OBS_LAYOUT``, then the parts that are only there with more than three players."""
+    layout, off = dict(OBS_LAYOUT), OBS_DIM
+    for i in range(2, n_players - 1):
+        layout[f"far{i}"] = slice(off, off + FAR_DIM)
+        off += FAR_DIM
+    if n_players > MIN_PLAYERS:
+        for k in ("far_built", "track_far"):
+            layout[k] = slice(off, off + N_NAMES)
+            off += N_NAMES
+    return layout
+
+
+def obs_dim(n_players: int) -> int:
+    return max(sl.stop for sl in obs_layout(n_players).values())
+
+
 _SIDE_INDEX = {"day": 0, "night": 1}
 _COLOR_INDEX = {c: i for i, c in enumerate(COLORS)}
 
@@ -185,8 +217,16 @@ def _seat_block(s: State, q: int) -> np.ndarray:
     return b
 
 
+def _take(cards: Counter[str], c: str) -> None:
+    """One ``c`` fewer, if there is one."""
+    if cards[c] > 1:
+        cards[c] -= 1
+    else:
+        del cards[c]
+
+
 class SevenWondersEnv:
-    """3-player 7 Wonders as a ``tabletop_rl.rl.env.GameEnv``.
+    """7 Wonders for ``n_players`` as a ``tabletop_rl.rl.env.GameEnv``.
 
     ``wonders`` / ``sides``: fixed for every episode if given; otherwise drawn
     from the seed exactly like ``tabletop_rl.games.seven_wonders.sim`` games (``choose_wonders``).
@@ -195,14 +235,16 @@ class SevenWondersEnv:
     name = "seven_wonders"
     scripted_names = tuple(BOTS)
     eval_opponents = ("military", "greedy")   # the trainer's quick in-training eval
-    obs_layout = OBS_LAYOUT
+    player_counts = PLAYER_COUNTS
 
     def __init__(self, margin_coef: float = 0.01, margin_clip: float = 20.0,
                  wonders: Sequence[str] | None = None, sides: Sequence[str] | None = None,
                  n_players: int = N_PLAYERS):
-        if n_players != N_PLAYERS:
-            raise ValueError("SevenWondersEnv supports 3 players only")
-        self.spec = EnvSpec(self.name, OBS_DIM, ACTION_SIZE, N_PLAYERS)
+        if n_players not in PLAYER_COUNTS:
+            raise ValueError(f"7 Wonders is for {MIN_PLAYERS} to {MAX_PLAYERS} players")
+        self.n_players = int(n_players)
+        self.obs_layout = obs_layout(self.n_players)
+        self.spec = EnvSpec(self.name, obs_dim(self.n_players), ACTION_SIZE, self.n_players)
         self.margin_coef = float(margin_coef)
         self.margin_clip = float(margin_clip)
         self._fixed_wonders = list(wonders) if wonders is not None else None
@@ -212,17 +254,17 @@ class SevenWondersEnv:
 
     # ------------------------------------------------------------ episode
     def reset(self, seed: int) -> None:
-        w, sd = choose_wonders(seed, N_PLAYERS)
+        n = self.n_players
+        w, sd = choose_wonders(seed, n)
         w = self._fixed_wonders or w
         sd = self._fixed_sides or sd
         self.seed = seed
-        self.state = new_game(seed, n_players=N_PLAYERS, wonders=w, sides=sd)
-        n = N_PLAYERS
+        self.state = new_game(seed, n_players=n, wonders=w, sides=sd)
         self._actions: list[dict[int, Any]] = []
-        # _know[p][q]: card ids p believes are in the hand seat q holds now
-        self._know: list[list[set[str]]] = [[set() for _ in range(n)] for _ in range(n)]
-        self._gone: list[set[str]] = [set() for _ in range(n)]
-        self._own_disc: list[set[str]] = [set() for _ in range(n)]
+        # _know[p][q]: the cards (by id, with how many) p believes are in the hand seat q holds now
+        self._know: list[list[Counter[str]]] = [[Counter() for _ in range(n)] for _ in range(n)]
+        self._gone: list[Counter[str]] = [Counter() for _ in range(n)]
+        self._own_disc: list[Counter[str]] = [Counter() for _ in range(n)]
         self._seat_cache: dict[int, np.ndarray] = {}
         self._obs_cache: dict[int, np.ndarray] = {}
         self._mask_cache: dict[int, np.ndarray] = {}
@@ -256,61 +298,61 @@ class SevenWondersEnv:
     def rewards(self) -> np.ndarray:
         s = self.state
         sc = score(s)
-        totals = [sc[p].total for p in range(N_PLAYERS)]
-        keys = [(totals[p], s.coins[p]) for p in range(N_PLAYERS)]
+        totals = [sc[p].total for p in range(s.n_players)]
+        keys = [(totals[p], s.coins[p]) for p in range(s.n_players)]
         return placement_rewards(keys) + margin_rewards(totals, self.margin_coef, self.margin_clip)
 
     def score_breakdown(self) -> list[dict[str, int]]:
         """Points per scoring category (``CATEGORIES``) plus ``total``, per seat."""
         sc = score(self.state)
-        return [sc[p].to_dict() for p in range(N_PLAYERS)]
+        return [sc[p].to_dict() for p in range(self.n_players)]
 
     # ------------------------------------------------------------ tracking
     def _track(self, prev: State, new: State) -> None:
         """Update each player's card memory with what it saw in this step."""
         if not new.last:   # a pay decision was opened: nothing revealed yet
             return
-        n = N_PLAYERS
+        n = self.n_players
         know, gone, own = self._know, self._gone, self._own_disc
         resolved = prev.held_kind if prev.pending.kind == "pay" else prev.pending.kind
         for e in new.last:
             q, kind, c = e["player"], e["kind"], e["card"]
             if e.get("from_discard"):   # Halikarnassos: the card visibly leaves the pile
                 for p in range(n):
-                    gone[p].discard(c)
-                    own[p].discard(c)
+                    # (its own first: those are surely in the pile)
+                    _take(own[p] if own[p][c] else gone[p], c)
                 continue
             if kind == "discard":
-                own[q].add(c)
+                own[q][c] += 1
             elif kind in ("build", "build_free"):   # public: everyone sees c enter q's city
                 for p in range(n):
                     if p != q:
-                        know[p][q].discard(c)
+                        _take(know[p][q], c)
             # turn 6: the leftover card is discarded face down unless q plays it
             if (resolved == "pick" and prev.turn == TURNS_PER_AGE
                     and not has_power(new, q, "play_seventh_card")):
-                own[q].update(cid for cid in prev.hands[q] if cid != c)
+                own[q] += Counter(prev.hands[q]) - Counter([c])
         if new.is_terminal or new.age != prev.age:
             # end of the Age: every tracked card is now in the pile or under a wonder
             for p in range(n):
                 for q in range(n):
                     if q != p:
-                        gone[p] |= know[p][q]
-                        know[p][q] = set()
+                        gone[p] += know[p][q]
+                        know[p][q] = Counter()
         elif new.turn != prev.turn:
             d = -1 if prev.age == 2 else 1   # hands pass to seat p + d
             for p in range(n):
-                row = [set() for _ in range(n)]
+                row = [Counter() for _ in range(n)]
                 for q in range(n):
                     if q == p:
                         continue
                     dq = (q + d) % n
                     if dq == p:   # a tracked hand came back: what is missing left face down
-                        gone[p] |= know[p][q] - set(new.hands[p])
+                        gone[p] += know[p][q] - Counter(new.hands[p])
                     else:
                         row[dq] = know[p][q]
                 # what p passed on (its own hand after its pick)
-                row[(p + d) % n] = set(new.hands[(p + d) % n])
+                row[(p + d) % n] = Counter(new.hands[(p + d) % n])
                 know[p] = row
 
     # ------------------------------------------------------------ observation
@@ -326,7 +368,7 @@ class SevenWondersEnv:
         if o is not None:
             return o
         s = self.state
-        o = np.zeros(OBS_DIM, dtype=np.float32)
+        o = np.zeros(self.spec.obs_dim, dtype=np.float32)
         o[_L["age"] + s.age - 1] = 1.0
         o[_L["turn"] + s.turn - 1] = 1.0
         kind = s.pending.kind
@@ -344,8 +386,16 @@ class SevenWondersEnv:
                             ("track_right", self._know[p][s.right(p)]),
                             ("gone", self._gone[p]), ("own_discards", self._own_disc[p])):
             st = _L[part]
-            for cid in cards:
-                o[st + NI[cid]] += 1.0
+            for cid, k in cards.items():
+                o[st + NI[cid]] += k
+        cut = SEAT_LAYOUT["built"]
+        for i in range(2, self.n_players - 1):
+            q = (p + i) % self.n_players
+            block = self._seat(q)
+            o[self.obs_layout[f"far{i}"]] = np.delete(block, cut)
+            o[self.obs_layout["far_built"]] += block[cut]
+            for cid, k in self._know[p][q].items():
+                o[self.obs_layout["track_far"].start + NI[cid]] += k
         if p in s.pending.players:
             if kind == "discard_build":
                 st = _L["discard_options"]
@@ -378,8 +428,8 @@ class SevenWondersEnv:
         """The episode as a GameLog v2 dict (``"game": "seven_wonders"``), which
         the replay viewer opens. ``players``: who played each seat."""
         s = self.state
-        log = GameLog(seed=self.seed, n_players=N_PLAYERS, wonders=list(s.wonders),
-                      sides=list(s.sides), bots=list(players) if players else ["?"] * N_PLAYERS)
+        log = GameLog(seed=self.seed, n_players=self.n_players, wonders=list(s.wonders),
+                      sides=list(s.sides), bots=list(players) if players else ["?"] * self.n_players)
         for acts in self._actions:
             log.record(acts)
         if annotations:
@@ -402,4 +452,4 @@ def log_annotations(annotations: Mapping) -> dict:
 
 ENV_FACTORY = SevenWondersEnv
 
-__all__ = ["SevenWondersEnv", "ENV_FACTORY", "OBS_DIM", "OBS_LAYOUT", "SEAT_LAYOUT", "CARD_NAMES"]
+__all__ = ["SevenWondersEnv", "ENV_FACTORY", "OBS_DIM", "OBS_LAYOUT", "PLAYER_COUNTS", "obs_dim", "obs_layout", "SEAT_LAYOUT", "CARD_NAMES"]

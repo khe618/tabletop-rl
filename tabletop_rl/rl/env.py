@@ -11,6 +11,10 @@ way the replay viewer discovers ``PLUGIN`` (``tabletop_rl/ui/plugins.py``).
 - ``obs_layout: dict[str, slice]`` -- named parts of the observation vector
   (documentation / debugging; the trainer only needs ``obs_dim``).
 - ``scripted_names: tuple[str, ...]`` -- names accepted by ``scripted``.
+- ``player_counts: tuple[int, ...]`` (optional) -- every number of players the
+  game can be set up for, as ``ENV_FACTORY(n_players=k)``. ``spec`` is the one
+  for that many, so sizes may differ between counts; without ``n_players`` the
+  factory gives the game's usual count. Leave it out if there is only one.
 - ``reset(seed) -> None`` -- start a new episode, fully determined by ``seed``.
 - ``to_act() -> list[int]`` -- players who must decide now (empty when done).
   Decisions where only some players act (e.g. a follow-up choice) are ordinary
@@ -154,6 +158,11 @@ def make_env(name: str, package: str = GAMES_PACKAGE, **kw: Any) -> GameEnv:
     if f is None:
         raise ValueError(f"unknown game {name!r}; available: {sorted(available_envs(package))}")
     return f(**kw)
+
+
+def player_counts(env: GameEnv) -> tuple[int, ...]:
+    """How many can play ``env``'s game, fewest first (``GameEnv.player_counts``)."""
+    return tuple(sorted(getattr(env, "player_counts", None) or (env.spec.n_players,)))
 
 
 # --------------------------------------------------------------------------- #
