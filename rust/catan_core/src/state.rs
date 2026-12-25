@@ -80,11 +80,23 @@ pub const A_YES: usize = A_CANCEL + 1;
 pub const A_NO: usize = A_YES + 1;
 pub const A_PICK: usize = A_NO + 1;
 pub const A_END: usize = A_PICK + N - 1;
-pub const N_ACTIONS: usize = A_END + 1;
+/// The simplest offers in one go: a pair of resources, one for one, two for one, and one for two.
+/// Bots make only these (`State::for_bots`), as putting an offer together takes many decisions.
+pub const A_QUICK: usize = A_END + 1;
+pub const QUICK: [(u8, u8); 3] = [(1, 1), (2, 1), (1, 2)];
+pub const N_ACTIONS: usize = A_QUICK + QUICK.len() * PAIRS;
 
 pub fn pair(i: usize) -> (usize, usize) {
     let (give, get) = (i / (RES - 1), i % (RES - 1));
     (give, get + usize::from(get >= give))
+}
+/// What a quick offer gives and asks for.
+pub fn quick(a: usize) -> (Cards, Cards) {
+    let ((give, get), (n, m)) = (pair((a - A_QUICK) % PAIRS), QUICK[(a - A_QUICK) / PAIRS]);
+    let mut o = ([0; RES], [0; RES]);
+    o.0[give] = n;
+    o.1[get] = m;
+    o
 }
 pub fn pair_index(give: usize, get: usize) -> usize {
     give * (RES - 1) + get - usize::from(get > give)
@@ -423,6 +435,9 @@ impl State {
                     self.bank[get] > 0 && hand[give] >= 2 && hand[give] >= self.rate(p, give)
                 } else if (A_GIVE..A_GET).contains(&a) {
                     self.offers > 0 && hand[a - A_GIVE] > 0 && (0..self.n).any(|q| q != p && count(&self.hand[q]) > 0)
+                } else if a >= A_QUICK {
+                    let (give, get) = quick(a);
+                    self.offers > 0 && covers(hand, &give) && self.may_get(&get) && !self.made.contains(&(give, get))
                 } else {
                     a == A_END || self.can_play(a)
                 }
@@ -449,6 +464,14 @@ impl State {
             Phase::Answer => a == A_YES || a == A_NO,
             Phase::Pick => (A_PICK..A_END).contains(&a) && a - A_PICK < self.n - 1 && self.yes[(p + 1 + a - A_PICK) % self.n],
         }
+    }
+    /// Whether the others hold this much together, which everybody can work out.
+    fn may_get(&self, get: &Cards) -> bool {
+        (0..RES).all(|r| get[r] <= EACH - self.bank[r] - self.hand[self.actor][r])
+    }
+    /// What a bot may choose from: all legal actions but the long way to an offer.
+    pub fn for_bots(&self, a: usize) -> bool {
+        !(self.phase == Phase::Main && (A_GIVE..A_GET).contains(&a)) && self.is_legal(a)
     }
     pub fn legal(&self) -> Vec<usize> {
         (0..N_ACTIONS).filter(|&a| self.is_legal(a)).collect()
@@ -628,14 +651,7 @@ impl State {
                     self.offers -= 1;
                     self.phase = Phase::Main;
                 }
-                A_PROPOSE => {
-                    self.offers -= 1;
-                    self.made.push((self.give, self.get));
-                    self.show(p, self.give);
-                    self.yes = [false; N];
-                    self.tell(What::Offer, p, 0, 0, 0);
-                    self.ask_next();
-                }
+                A_PROPOSE => self.propose(p),
                 _ if a < A_GET => self.give[a - A_GIVE] += 1,
                 _ => self.get[a - A_GET] += 1,
             },
@@ -716,6 +732,9 @@ impl State {
             (self.give, self.get) = ([0; RES], [0; RES]);
             self.give[a - A_GIVE] = 1;
             self.phase = Phase::Offer;
+        } else if a >= A_QUICK {
+            (self.give, self.get) = quick(a);
+            self.propose(p);
         } else {
             for k in 0..DEVS {
                 self.dev[p][k] += std::mem::take(&mut self.fresh[k]);
@@ -835,6 +854,15 @@ impl State {
             [q] => self.swap(q),
             _ => self.phase = Phase::Pick,
         }
+    }
+
+    fn propose(&mut self, p: usize) {
+        self.offers -= 1;
+        self.made.push((self.give, self.get));
+        self.show(p, self.give);
+        self.yes = [false; N];
+        self.tell(What::Offer, p, 0, 0, 0);
+        self.ask_next();
     }
 
     fn swap(&mut self, q: usize) {

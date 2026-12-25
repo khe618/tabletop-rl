@@ -37,7 +37,7 @@ fn fits(shape: &[usize], rows: usize, cols: usize) -> PyResult<()> {
 struct Slot {
     g: State,
     seed: u64,
-    history: Vec<(u8, u8)>,
+    history: Vec<(u8, u16)>,
 }
 
 impl Slot {
@@ -148,7 +148,8 @@ impl VecEnv {
     }
 
     /// Write the legal mask of each (env, seat) into row i of `buf` (bool,
-    /// C-contiguous, shape (>= k, N_ACTIONS)): all False if that seat isn't to act.
+    /// C-contiguous, shape (>= k, N_ACTIONS)): all False if that seat isn't to act. These are the
+    /// moves for bots (`State::for_bots`); `legal` has them all.
     fn masks_into(&self, py: Python<'_>, mut buf: PyReadwriteArray2<'_, bool>, env_ids: &Bound<'_, PyAny>,
                   seats: &Bound<'_, PyAny>) -> PyResult<()> {
         let pairs = self.pairs(env_ids, seats)?;
@@ -158,7 +159,7 @@ impl VecEnv {
         py.detach(|| {
             for (row, &(e, p)) in out.chunks_exact_mut(N_ACTIONS).zip(&pairs) {
                 let g = &slots[e].g;
-                row.iter_mut().enumerate().for_each(|(a, x)| *x = p == g.actor && g.is_legal(a));
+                row.iter_mut().enumerate().for_each(|(a, x)| *x = p == g.actor && g.for_bots(a));
             }
         });
         Ok(())
@@ -182,11 +183,11 @@ impl VecEnv {
                     return Err(format!("env {e}: seat {p} is not to act"));
                 }
                 s.g.step(usize::try_from(a).unwrap_or(N_ACTIONS)).map_err(|m| format!("env {e}: {m}"))?;
-                s.history.push((p as u8, a as u8));
+                s.history.push((p as u8, a as u16));
                 while let Some(a) = s.g.only().filter(|_| hurry) {
                     let q = s.g.actor;
                     s.g.step(a)?;
-                    s.history.push((q as u8, a as u8));
+                    s.history.push((q as u8, a as u16));
                 }
                 if s.g.over {
                     finished.push(e as i64);
@@ -233,7 +234,7 @@ impl VecEnv {
     }
 
     /// Every (seat, action) so far.
-    fn history(&self, env_id: i64) -> PyResult<Vec<(u8, u8)>> {
+    fn history(&self, env_id: i64) -> PyResult<Vec<(u8, u16)>> {
         Ok(self.slot(env_id)?.history.clone())
     }
 
@@ -359,9 +360,10 @@ fn catan_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("N_ACTIONS", N_ACTIONS)?;
     for (name, at) in [("HOUSE", A_HOUSE), ("CITY", A_CITY), ("ROAD", A_ROAD), ("ROBBER", A_ROBBER), ("STEAL", A_STEAL),
         ("RES", A_RES), ("ROLL", A_ROLL), ("BUY", A_BUY), ("PLAY", A_PLAY), ("BANK", A_BANK), ("GIVE", A_GIVE), ("GET", A_GET),
-        ("PROPOSE", A_PROPOSE), ("CANCEL", A_CANCEL), ("YES", A_YES), ("NO", A_NO), ("PICK", A_PICK), ("END", A_END)] {
+        ("PROPOSE", A_PROPOSE), ("CANCEL", A_CANCEL), ("YES", A_YES), ("NO", A_NO), ("PICK", A_PICK), ("END", A_END), ("QUICK", A_QUICK)] {
         m.add(name, at)?;
     }
+    m.add("DEALS", QUICK.to_vec())?;
     m.add("BOT_NAMES", BOT_NAMES.to_vec())?;
     Ok(())
 }

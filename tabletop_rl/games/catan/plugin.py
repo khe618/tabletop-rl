@@ -13,8 +13,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
-from .env import (BANK, BUY, CANCEL, CITY, DEVS, END, GET, GIVE, HOUSE, ISLAND, LOG_VERSION, N_PLAYERS, NO, PICK, PLAY,
-                  PROPOSE, RES, RESOURCES, ROAD, ROBBER, ROLL, STEAL, YES, CatanEnv, pair)
+from .env import (BANK, BUY, CANCEL, CITY, DEALS, DEVS, END, GET, GIVE, HOUSE, ISLAND, LOG_VERSION, N_PLAYERS, NO, PICK, PLAY,
+                  PROPOSE, QUICK, RES, RESOURCES, ROAD, ROBBER, ROLL, STEAL, YES, CatanEnv, pair)
 
 MARKED = range(4, 80, 4)                     # rounds a replay can jump to
 TERRAIN = ("hills", "forest", "pasture", "fields", "mountains", "desert")      # in the order of the resources
@@ -197,6 +197,10 @@ class CatanPlugin:
         for start, kind, key in KINDS:           # from the last to the first
             if a >= start:
                 break
+        if kind == "quick":
+            deal, k = divmod(a - start, GIVE - BANK)
+            give, get = pair(k)
+            return {**d, "kind": kind, "give": give, "get": get, "gives": DEALS[deal][0], "gets": DEALS[deal][1]}
         if kind == "bank":
             give, get = pair(a - start)
             return {**d, "kind": kind, "give": give, "get": get}
@@ -282,6 +286,7 @@ class CatanPlugin:
             "bank": lambda: f"Bank: {one(m['give'], view['seats'][view['actor']]['rates'][m['give']])} for {one(m['get'])}",
             "give": lambda: f"Offer {'another ' if sum(view['give']) and view['phase'] == 'offer' else ''}{RESOURCES[m['res']].lower()}",
             "get": lambda: f"Ask for {RESOURCES[m['res']].lower()}",
+            "quick": lambda: f"Offer {one(m['give'], m['gives'])} for {one(m['get'], m['gets'])}",
             "propose": lambda: f"Propose {offer_text(view)}",
             "cancel": lambda: "Drop the offer",
             "yes": lambda: "Accept", "no": lambda: "Refuse",
@@ -330,7 +335,7 @@ class CatanPlugin:
 
 
 # where each kind of action starts, the last first, and what its number stands for
-KINDS = ((END, "end", None), (PICK, "pick", "seat"), (NO, "no", None), (YES, "yes", None), (CANCEL, "cancel", None),
+KINDS = ((QUICK, "quick", None), (END, "end", None), (PICK, "pick", "seat"), (NO, "no", None), (YES, "yes", None), (CANCEL, "cancel", None),
          (PROPOSE, "propose", None), (GET, "get", "res"), (GIVE, "give", "res"), (BANK, "bank", None), (PLAY, "play", "dev"),
          (BUY, "buy", None), (ROLL, "roll", None), (RES, "res", "res"), (STEAL, "steal", "seat"), (ROBBER, "robber", "hex"),
          (ROAD, "road", "edge"), (CITY, "city", "node"), (HOUSE, "house", "node"))

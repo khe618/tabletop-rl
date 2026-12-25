@@ -174,6 +174,10 @@ function offerMoves() {
   if (!sum(give) || !sum(get)) return "Pick at least a card on each side";
   if (view.made.some(sameOffer)) return "You made that offer already this turn";
   if (get.some((n, r) => n > 19 - view.bank[r] - hand[r])) return "The others don’t have that many together";
+  // one for one, two for one and one for two are a single move
+  const [g, h] = [give, get].map((x) => (x.filter(Boolean).length === 1 ? x.findIndex(Boolean) : -1));
+  const quick = g >= 0 && h >= 0 && find("quick", { give: g, get: h, gives: give[g], gets: get[h] });
+  if (quick) return [quick];
   const row = (kind, cards) => cards.flatMap((n, res) => Array.from({ length: n }, () => ({ kind, res })));
   return [...row("give", give), ...row("get", get), { kind: "propose" }];
 }
@@ -264,7 +268,7 @@ function send(index) {
 
 // The next move of an offer; if it can't be made after all, the offer is dropped.
 function sendNext() {
-  const { kind, res } = ui.queue.shift(), m = find(kind, res == null ? {} : { res }) || find("cancel");
+  const { kind, ...more } = ui.queue.shift(), m = find(kind, more) || find("cancel");
   if (!m || m.kind === "cancel") ui.queue = [];
   if (m) send(m.index);
 }

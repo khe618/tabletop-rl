@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from tabletop_rl.games.catan import PLUGIN, analysis  # noqa: E402
 from tabletop_rl.games.catan.env import (BANK, BUY, CANCEL, CITY, END, GET, GIVE, HOUSE, ISLAND, ITEMS, N_ACTIONS,  # noqa: E402
-                                         N_PLAYERS, NO, OBS_DIM, PICK, PLAY, PROPOSE, RES, ROAD, ROBBER, ROLL, STEAL,
+                                         N_PLAYERS, NO, OBS_DIM, PICK, PLAY, PROPOSE, QUICK, RES, ROAD, ROBBER, ROLL, STEAL,
                                          YES, CatanEnv, pair)
 from tabletop_rl.games.catan.lookahead import Lookahead  # noqa: E402
 from tabletop_rl.games.catan.search import match  # noqa: E402
@@ -59,6 +59,7 @@ def test_env():
         env.step({1: 0})
     with pytest.raises(ValueError):
         env.step({0: END})
+    assert (env.legal_mask(0) == env.bot_mask(0)).all()
     assert not env.legal_mask(1).any() and env.legal_mask(0).sum() == 54
 
 
@@ -178,6 +179,18 @@ def test_replay(tmp_path):
     assert [m["node"] for m in rows[0]["moves"]] == [1, 0] and rows[0]["moves"][0]["label"].startswith("Settlement at ")
 
 
+def test_only_people_put_offers_together_card_by_card():
+    env = played(2, 40)
+    rng, act = random.Random(1), env.scripted("trader")
+    while True:
+        p, = env.to_act()
+        long = env.legal_mask(p) & ~env.bot_mask(p)
+        if env.game.view(0)["phase"] == "main" and long.any():
+            break
+        env.step({p: act(env, p, rng)})
+    assert set(np.flatnonzero(long)) <= set(range(GIVE, GET)) and env.wordy(GIVE) and not env.wordy(YES)
+
+
 def test_events_and_labels_tell_what_happens():
     """Every kind of event and move turns up in a few games, and is told in words."""
     told, labels = set(), set()
@@ -231,10 +244,10 @@ def test_a_player_sees_only_their_own_cards():
 
 
 def test_moves_in_the_renderers_terms():
-    starts = (HOUSE, CITY, ROAD, ROBBER, STEAL, RES, ROLL, BUY, PLAY, BANK, GIVE, GET, PROPOSE, CANCEL, YES, NO, PICK, END)
+    starts = (HOUSE, CITY, ROAD, ROBBER, STEAL, RES, ROLL, BUY, PLAY, BANK, GIVE, GET, PROPOSE, CANCEL, YES, NO, PICK, END, QUICK)
     kinds = [PLUGIN._move(a, 1)["kind"] for a in starts]
     assert kinds == ["house", "city", "road", "robber", "steal", "res", "roll", "buy", "play", "bank", "give", "get", "propose", "cancel",
-                     "yes", "no", "pick", "end"]
+                     "yes", "no", "pick", "end", "quick"]
     assert PLUGIN._move(BANK + 4, 1) == {"index": BANK + 4, "kind": "bank", "give": 1, "get": 0}
     assert [PLUGIN._move(PICK + k, 2)["seat"] for k in range(3)] == [3, 0, 1]
 

@@ -12,9 +12,9 @@ from tabletop_rl.rl.env import EnvSpec
 from .env import MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, N_PLAYERS, OBS_DIM, CatanEnv, game_log
 
 
-# Asking costs nothing in the rules, so self-play learned to make every offer it could, 150 a game, and
-# hardly any was taken. This small cost, in training only, keeps the bot from pestering people.
-VAIN_COST = 0.004
+# Asking costs nothing in the rules, so self-play learned to make every offer it could, 150 a game, of
+# which one in five was taken. This small cost, in training only, keeps the bot from pestering people.
+VAIN_COST = 0.006
 
 
 class CatanVecEnv:

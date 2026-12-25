@@ -166,14 +166,9 @@ fn day(bot: usize, s: &State, p: usize) -> usize {
             }
         }
         if bot == 2 {
-            let mut one = ([0; RES], [0; RES]);
-            one.1[want] = 1;
-            for &give in &gives {
-                one.0 = [0; RES];
-                one.0[give] = 1;
-                if s.is_legal(A_GIVE + give) && !s.made.contains(&one) {
-                    return A_GIVE + give;
-                }
+            let quick = |give: usize| A_QUICK + pair_index(give, want);
+            if let Some(&give) = gives.iter().find(|&&give| s.is_legal(quick(give))) {
+                return quick(give);
             }
         }
     }

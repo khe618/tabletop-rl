@@ -77,7 +77,6 @@ fn the_island() {
     let coast = |e: usize| (0..HEXES).filter(|&h| g.hex_nodes[h].contains(&g.edge[e].0) && g.hex_nodes[h].contains(&g.edge[e].1)).count() == 1;
     assert!(g.harbor.iter().all(|&e| coast(e)));
     assert!((0..PAIRS).all(|k| pair_index(pair(k).0, pair(k).1) == k && pair(k).0 != pair(k).1));
-    assert!(N_ACTIONS <= 256);
 }
 
 #[test]
@@ -324,6 +323,23 @@ fn offers() {
     assert!(!t.is_legal(A_PROPOSE)); // the same again
     go(&mut t, &[A_GET + 2, A_PROPOSE, A_YES]); // two wool: only seat 2, and with one yes it's done
     assert_eq!((t.hand[2], t.phase, t.turn), ([2, 1, 0, 0, 0], Phase::Main, 0));
+}
+
+#[test]
+fn quick_offers() {
+    let mut s = table();
+    give(&mut s, 0, [2, 0, 0, 0, 0]);
+    give(&mut s, 1, [0, 0, 1, 0, 0]);
+    let k = pair_index(0, 2);
+    assert!(s.is_legal(A_GIVE) && !s.for_bots(A_GIVE));
+    assert!(!s.is_legal(A_QUICK + 2 * PAIRS + k)); // nobody has two
+    let mut long = s.clone();
+    go(&mut long, &[A_GIVE, A_GIVE, A_GET + 2, A_PROPOSE, A_NO]);
+    go(&mut s, &[A_QUICK + PAIRS + k, A_NO]); // the same offer
+    assert_eq!((s.made.clone(), s.offers, s.vain), (long.made, long.offers, long.vain));
+    assert!(!s.is_legal(A_QUICK + PAIRS + k));
+    go(&mut s, &[A_QUICK + k, A_YES]);
+    assert_eq!((s.hand[0], s.hand[1], s.phase), ([1, 0, 1, 0, 0], [1, 0, 0, 0, 0], Phase::Main));
 }
 
 #[test]

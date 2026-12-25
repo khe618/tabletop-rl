@@ -3,7 +3,8 @@
 **Actions** (``rust/catan_core/src/state.rs``): a settlement or city on each corner, a road on each
 side, the robber to each hex, who to steal from, a resource (to discard, take or name), roll, buy or
 play a development card, swap each pair of resources with the bank, put an offer together card by
-card and propose it, answer one, pick who to trade with, and end the turn.
+card and propose it, answer one, pick who to trade with, end the turn, and the simplest offers in one go.
+Bots make only those last ones (``bot_mask``).
 
 **Observation** (float32, about 0 to 1): facts about the table, then six sets of like things
 (corners, sides, hexes, pairs of resources, resources, the other players), each described by the
@@ -32,6 +33,7 @@ DEVS: list[str] = ISLAND["devs"]
 HOUSE, CITY, ROAD, ROBBER, STEAL, RES = _cc.HOUSE, _cc.CITY, _cc.ROAD, _cc.ROBBER, _cc.STEAL, _cc.RES
 ROLL, BUY, PLAY, BANK, GIVE, GET = _cc.ROLL, _cc.BUY, _cc.PLAY, _cc.BANK, _cc.GIVE, _cc.GET
 PROPOSE, CANCEL, YES, NO, PICK, END = _cc.PROPOSE, _cc.CANCEL, _cc.YES, _cc.NO, _cc.PICK, _cc.END
+QUICK, DEALS = _cc.QUICK, _cc.DEALS      # offers in one go: pairs of resources, for each of these amounts
 BOTS: tuple[str, ...] = tuple(_cc.BOT_NAMES)
 OBS_DIM, N_ACTIONS = _cc.OBS_DIM, _cc.N_ACTIONS
 # for ``policy.PolicyNet(items=...)``: where each set starts, how many things, numbers for each,
@@ -82,6 +84,18 @@ class CatanEnv:
         return out[0]
 
     def legal_mask(self, p: int) -> np.ndarray:
+        out = np.zeros(N_ACTIONS, dtype=bool)
+        if p in self.to_act():
+            out[self.game.legal(0)] = True
+        return out
+
+    @staticmethod
+    def wordy(a: int) -> bool:
+        """Whether the action only helps to put an offer together."""
+        return GIVE <= a < YES
+
+    def bot_mask(self, p: int) -> np.ndarray:
+        """The legal moves without the long way to an offer."""
         out = np.zeros((1, N_ACTIONS), dtype=bool)
         if p in self.to_act():
             self.game.masks_into(out, [0], [p])

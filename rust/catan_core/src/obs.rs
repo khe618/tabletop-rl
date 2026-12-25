@@ -15,7 +15,7 @@ pub const NODE_ITEM: usize = 1 + N + 1 + RES + 2 + 6 + 3 + 3 + 2;
 const END: usize = 4 + RES + 4;
 pub const EDGE_ITEM: usize = 1 + N + 4 + 2 * END + 1;
 pub const HEX_ITEM: usize = 6 + 2 + N + 2;
-pub const PAIR_ITEM: usize = 2 * RES + 3 + 4 + 1;
+pub const PAIR_ITEM: usize = 2 * RES + 3 + 4 + 1 + 4 + N - 1 + 3;
 pub const RES_ITEM: usize = RES + 4 + 3 + 4 + 4 + 4 + 3;
 pub const SEAT_ITEM: usize = 6 + RES + 2;
 
@@ -29,7 +29,7 @@ pub const SETS: [(usize, usize, usize, &[usize]); 6] = [
     (REST, NODES, NODE_ITEM, &[A_HOUSE, A_CITY]),
     (AT_EDGES, EDGES, EDGE_ITEM, &[A_ROAD]),
     (AT_HEXES, HEXES, HEX_ITEM, &[A_ROBBER]),
-    (AT_PAIRS, PAIRS, PAIR_ITEM, &[A_BANK]),
+    (AT_PAIRS, PAIRS, PAIR_ITEM, &[A_BANK, A_QUICK, A_QUICK + PAIRS, A_QUICK + 2 * PAIRS]),
     (AT_RES, RES, RES_ITEM, &[A_RES, A_GIVE, A_GET]),
     (AT_SEATS, N - 1, SEAT_ITEM, &[A_STEAL, A_PICK]),
 ];
@@ -265,7 +265,7 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     }
     debug_assert_eq!(o.at, AT_PAIRS);
 
-    // ---- pairs of resources: a swap with the bank
+    // ---- pairs of resources: a swap with the bank or the others
     for k in 0..PAIRS {
         let (give, get) = pair(k);
         o.one_of(give, RES);
@@ -280,6 +280,15 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
             o.put(f32::from(missing(have, c)) - f32::from(missing(&then, c)));
         }
         o.flag(legal(A_BANK + k));
+        // the same with one card for one, from another player
+        let mut then = *have;
+        then[give] = then[give].saturating_sub(1);
+        then[get] += 1;
+        for c in &COSTS {
+            o.put(f32::from(missing(have, c)) - f32::from(missing(&then, c)));
+        }
+        (1..N).for_each(|k| o.put(seat(k).map_or(0.0, |q| hands[q][get] / 4.0)));
+        (0..3).for_each(|d| o.flag(legal(A_QUICK + d * PAIRS + k)));
     }
     debug_assert_eq!(o.at, AT_RES);
 

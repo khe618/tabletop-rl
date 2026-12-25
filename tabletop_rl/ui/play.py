@@ -441,7 +441,8 @@ class PlayManager:
             if not (0 <= index < len(mask)) or not mask[index]:
                 raise PlayError(f"action {index} is not legal for seat {seat}")
             s.chosen[seat] = int(index)
-            self._review(s, seat)
+            if not getattr(s.env, "wordy", lambda a: False)(index):     # part of a longer move, which bots don't know
+                self._review(s, seat)
             self._advance(s)
 
     def set_seat_bot(self, s: Session, seat: int, bot: str) -> None:
