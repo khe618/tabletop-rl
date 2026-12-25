@@ -83,7 +83,7 @@ impl Net {
             && head[0].n_in == G + token[1].n_out + place[1].n_out && head[1].n_in == head[0].n_out && head[2].n_in == head[1].n_out
             && head[2].n_out == 2
             && token.iter().chain(&place).chain(&head).all(|x| x.w.len() == x.n_in * x.n_out && x.b.len() == x.n_out);
-        if ok { Ok(Net { token, place, head }) } else { Err("these weights don't fit the Townlands network".into()) }
+        if ok { Ok(Net { token, place, head }) } else { Err("these weights don't fit the Carcassonne network".into()) }
     }
 
     /// (placing, margin) for one position.

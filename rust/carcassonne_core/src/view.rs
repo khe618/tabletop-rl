@@ -4,9 +4,9 @@
 use serde_json::{json, Value};
 
 use crate::state::{Event, Phase, Place, State, CATEGORIES};
-use crate::tiles::{tables, COUNTS, LANE, MAX_SEGS, MEADOW, MILL, TOWN};
+use crate::tiles::{tables, COUNTS, ROAD, MAX_SEGS, FIELD, MONASTERY, CITY};
 
-const KIND: [&str; 4] = ["meadow", "lane", "town", "mill"];
+const KIND: [&str; 4] = ["field", "road", "city", "monastery"];
 /// Tiles are numbered from the first one, which lies at 0, 0; y grows southwards.
 const O: i32 = 73;
 
@@ -25,7 +25,7 @@ pub fn kinds() -> Value {
     let one = |k: usize| {
         let parts: Vec<Value> = t.tile[k][0].parts().iter()
             .map(|g| json!({"kind": KIND[g.kind as usize], "sides": bits(g.sides), "halves": bits(g.halves),
-                            "market": g.market, "towns": bits(g.towns)}))
+                            "pennant": g.pennant, "cities": bits(g.cities)}))
             .collect();
         json!({"parts": parts, "count": COUNTS[k], "turns": t.turns[k]})
     };
@@ -50,11 +50,11 @@ pub fn view(s: &State, choices: bool) -> Value {
             json!([t.x as i32 - O, t.y as i32 - O, t.kind, t.turn])
         })
         .collect();
-    let folk: Vec<Value> =
-        s.folk.iter().map(|m| json!([m.seat, m.node as usize / MAX_SEGS, m.node as usize % MAX_SEGS])).collect();
+    let meeples: Vec<Value> =
+        s.meeples.iter().map(|m| json!([m.seat, m.node as usize / MAX_SEGS, m.node as usize % MAX_SEGS])).collect();
     let mut seen: Vec<usize> = Vec::new();
     let mut held = Vec::new();
-    for m in &s.folk {
+    for m in &s.meeples {
         let r = s.find(m.node as usize);
         if seen.contains(&r) {
             continue;
@@ -65,7 +65,7 @@ pub fn view(s: &State, choices: bool) -> Value {
             .flat_map(|i| (0..s.shape(i).n).map(move |g| (i, g)))
             .filter(|&(i, g)| s.root(i, g) == r).map(|(i, g)| json!([i, g])).collect();
         held.push(json!({"kind": KIND[f.kind as usize], "worth": s.worth(r), "tiles": f.size(),
-            "folk": &f.folk[..s.n], "leads": (0..s.n).filter(|&p| f.leads(p)).collect::<Vec<_>>(), "parts": parts}));
+            "meeples": &f.meeples[..s.n], "leads": (0..s.n).filter(|&p| f.leads(p)).collect::<Vec<_>>(), "parts": parts}));
     }
     let players: Vec<Value> = (0..s.n)
         .map(|p| {
@@ -75,7 +75,7 @@ pub fn view(s: &State, choices: bool) -> Value {
         })
         .collect();
     let mut v = json!({
-        "tiles": tiles, "folk": folk, "held": held, "players": players, "left": s.tiles_left(),
+        "tiles": tiles, "meeples": meeples, "held": held, "players": players, "left": s.tiles_left(),
         "left_by_kind": s.left, "aside": s.aside, "turn": s.turn,
         "phase": match s.phase { Phase::Lay => "lay", Phase::Settle => "settle", Phase::Over => "over" },
         "now": (s.phase == Phase::Lay).then_some(s.now),
@@ -91,4 +91,4 @@ pub fn view(s: &State, choices: bool) -> Value {
     v
 }
 
-const _: () = assert!(MEADOW == 0 && LANE == 1 && TOWN == 2 && MILL == 3);
+const _: () = assert!(FIELD == 0 && ROAD == 1 && CITY == 2 && MONASTERY == 3);

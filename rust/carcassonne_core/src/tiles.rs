@@ -1,22 +1,22 @@
 //! The 24 kinds of land tile and the tables made from them.
 //!
 //! Sides are 0 north, 1 east, 2 south, 3 west. A side has two halves, numbered
-//! clockwise from the north-west corner: side `s` has `2s` and `2s + 1`. Meadows are
-//! told apart by halves, because a lane that leaves a side splits its meadow in two.
+//! clockwise from the north-west corner: side `s` has `2s` and `2s + 1`. Fields are
+//! told apart by halves, because a road that leaves a side splits its field in two.
 
 use std::sync::OnceLock;
 
 pub const N_KINDS: usize = 24;
 pub const N_TILES: usize = 72;
-/// The most parts a tile has (a crossroads: four lanes, four meadows).
+/// The most parts a tile has (a crossroads: four roads, four fields).
 pub const MAX_SEGS: usize = 8;
 /// The kind that starts on the table.
 pub const START: u8 = 3;
 
-pub const MEADOW: u8 = 0;
-pub const LANE: u8 = 1;
-pub const TOWN: u8 = 2;
-pub const MILL: u8 = 3;
+pub const FIELD: u8 = 0;
+pub const ROAD: u8 = 1;
+pub const CITY: u8 = 2;
+pub const MONASTERY: u8 = 3;
 /// In a pattern: nothing beside this side yet.
 pub const OPEN: u8 = 3;
 pub const NO_SEG: u8 = 255;
@@ -24,8 +24,8 @@ pub const NO_SEG: u8 = 255;
 /// Copies of each kind, the starting tile included.
 pub const COUNTS: [u8; N_KINDS] = [2, 4, 1, 4, 5, 2, 1, 3, 2, 3, 3, 3, 2, 3, 2, 3, 1, 3, 2, 1, 8, 9, 4, 1];
 
-/// Parts of a tile: `T` town (sides), `M` town with a market, `L` lane (sides),
-/// `F` meadow (halves, then after `/` the town parts it touches), `W` mill.
+/// Parts of a tile: `T` city (sides), `M` city with a pennant, `L` road (sides),
+/// `F` field (halves, then after `/` the city parts it touches), `W` monastery.
 const LAYOUT: [&str; N_KINDS] = [
     "W L2 F01234567",
     "W F01234567",
@@ -56,13 +56,13 @@ const LAYOUT: [&str; N_KINDS] = [
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Seg {
     pub kind: u8,
-    /// Bit `s`: a town or lane that leaves by side `s`.
+    /// Bit `s`: a city or road that leaves by side `s`.
     pub sides: u8,
-    /// Bit `h`: a meadow that reaches half side `h`.
+    /// Bit `h`: a field that reaches half side `h`.
     pub halves: u8,
-    pub market: bool,
-    /// Bit `i`: a meadow that touches town part `i` of the same tile.
-    pub towns: u8,
+    pub pennant: bool,
+    /// Bit `i`: a field that touches city part `i` of the same tile.
+    pub cities: u8,
 }
 
 /// A kind of tile, turned.
@@ -71,9 +71,9 @@ pub struct Tile {
     pub edge: [u8; 4],
     pub n: usize,
     pub segs: [Seg; MAX_SEGS],
-    /// The town or lane part at each side.
+    /// The city or road part at each side.
     pub at_side: [u8; 4],
-    /// The meadow part at each half side.
+    /// The field part at each half side.
     pub at_half: [u8; 8],
 }
 
@@ -83,17 +83,17 @@ impl Tile {
     }
 
     fn parse(text: &str, turn: u8) -> Tile {
-        let mut t = Tile { edge: [MEADOW; 4], n: 0, segs: [Seg::default(); MAX_SEGS], at_side: [NO_SEG; 4],
+        let mut t = Tile { edge: [FIELD; 4], n: 0, segs: [Seg::default(); MAX_SEGS], at_side: [NO_SEG; 4],
                            at_half: [NO_SEG; 8] };
         for word in text.split(' ') {
-            let (body, towns) = word[1..].split_once('/').unwrap_or((&word[1..], ""));
+            let (body, cities) = word[1..].split_once('/').unwrap_or((&word[1..], ""));
             let bits = |s: &str, by: u8, of: u8| s.bytes().fold(0u8, |m, c| m | 1 << ((c - b'0' + by) % of));
-            let mut g = Seg { towns: bits(towns, 0, 8), ..Seg::default() };
+            let mut g = Seg { cities: bits(cities, 0, 8), ..Seg::default() };
             match &word[..1] {
-                "W" => g.kind = MILL,
-                "F" => (g.kind, g.halves) = (MEADOW, bits(body, 2 * turn, 8)),
-                "L" => (g.kind, g.sides) = (LANE, bits(body, turn, 4)),
-                k => (g.kind, g.sides, g.market) = (TOWN, bits(body, turn, 4), k == "M"),
+                "W" => g.kind = MONASTERY,
+                "F" => (g.kind, g.halves) = (FIELD, bits(body, 2 * turn, 8)),
+                "L" => (g.kind, g.sides) = (ROAD, bits(body, turn, 4)),
+                k => (g.kind, g.sides, g.pennant) = (CITY, bits(body, turn, 4), k == "M"),
             }
             for s in (0..4).filter(|s| g.sides >> s & 1 == 1) {
                 t.edge[s] = g.kind;
@@ -111,7 +111,7 @@ impl Tile {
     /// The same land, whatever order its parts are listed in.
     fn same(&self, o: &Tile) -> bool {
         let key = |t: &Tile| {
-            let mut v: Vec<_> = t.parts().iter().map(|g| (g.kind, g.sides, g.halves, g.market)).collect();
+            let mut v: Vec<_> = t.parts().iter().map(|g| (g.kind, g.sides, g.halves, g.pennant)).collect();
             v.sort_unstable();
             v
         };
@@ -134,7 +134,7 @@ pub struct Tables {
     pub turns: Vec<Vec<u8>>,
     /// By pattern: the kinds that fit there some way round (a bit each).
     pub fit: Vec<u32>,
-    /// By pattern and side: the kinds that fit there so that the town or lane coming
+    /// By pattern and side: the kinds that fit there so that the city or road coming
     /// in by that side goes nowhere new.
     pub close: Vec<[u32; 4]>,
 }

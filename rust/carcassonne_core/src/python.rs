@@ -25,7 +25,7 @@ fn bot(name: &str) -> PyResult<Bot> {
     Bot::parse(name).ok_or_else(|| verr(format!("unknown bot {name:?}; choose from {BOT_NAMES:?}")))
 }
 
-#[pyclass(module = "townlands_core")]
+#[pyclass(module = "carcassonne_core")]
 #[derive(Clone)]
 pub struct Game {
     s: Box<State>,
@@ -122,7 +122,7 @@ impl Game {
 }
 
 /// The trained network. `layers`: (weights, biases) pairs, inputs along the first axis.
-#[pyclass(module = "townlands_core", frozen)]
+#[pyclass(module = "carcassonne_core", frozen)]
 pub struct Net {
     w: Weights,
 }
@@ -261,7 +261,7 @@ fn kinds() -> String {
 }
 
 #[pymodule]
-fn townlands_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn carcassonne_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Game>()?;
     m.add_class::<Net>()?;
     m.add_function(wrap_pyfunction!(lessons, m)?)?;

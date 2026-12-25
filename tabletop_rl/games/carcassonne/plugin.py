@@ -1,5 +1,5 @@
-"""Townlands on the site: replays, play mode and the bot's odds (contracts:
-``tabletop_rl/ui/plugins.py``; renderer: ``ui/static/games/townlands.js``).
+"""Carcassonne on the site: replays, play mode and the bot's odds (contracts:
+``tabletop_rl/ui/plugins.py``; renderer: ``ui/static/games/carcassonne.js``).
 
 A log is the seed and the actions, so everything shown is worked out by playing it again.
 Nothing on the table is secret, so every seat and spectator gets the same view; the order
@@ -12,13 +12,13 @@ import json
 from pathlib import Path
 from typing import Any
 
-import townlands_core as tc
+import carcassonne_core as tc
 
-from .env import KINDS, LOG_VERSION, N_PLAYERS as N, TownlandsEnv
+from .env import KINDS, LOG_VERSION, N_PLAYERS as N, CarcassonneEnv
 
 TURNED = ("", ", turned right", ", upside down", ", turned left")
 SIDES = ("north", "east", "south", "west")
-WHERE = {"town": "in the town", "lane": "on the lane", "mill": "at the mill", "meadow": "in the meadow"}
+WHERE = {"city": "in the city", "road": "on the road", "monastery": "at the monastery", "field": "in the field"}
 CATEGORIES = tuple(tc.CATEGORIES)
 
 
@@ -37,7 +37,7 @@ def spot(x: int, y: int) -> str:
 
 
 def part_label(kind: int, turn: int, part: int) -> str:
-    """A part of a turned tile, told apart from the others: "in the meadow (north-east)"."""
+    """A part of a turned tile, told apart from the others: "in the field (north-east)"."""
     g = KINDS[kind]["parts"][part]
     if sum(q["kind"] == g["kind"] for q in KINDS[kind]["parts"]) == 1:
         return WHERE[g["kind"]]
@@ -58,23 +58,23 @@ def part_label(kind: int, turn: int, part: int) -> str:
     return f"{WHERE[g['kind']]} ({sides})"
 
 
-class TownlandsPlugin:
-    name = "townlands"
-    title = "Townlands"
-    renderer = "games/townlands.js"
-    stylesheet = "games/townlands.css"
-    rules_page = "games/townlands_rules.html"
+class CarcassonnePlugin:
+    name = "carcassonne"
+    title = "Carcassonne"
+    renderer = "games/carcassonne.js"
+    stylesheet = "games/carcassonne.css"
+    rules_page = "games/carcassonne_rules.html"
     about: dict[str, Any] = {
-        "tagline": "Lay a tile, grow towns, lanes and meadows, and settle your folk where they will score.",
+        "tagline": "Lay a tile, grow cities, roads and fields, and place your meeples where they will score.",
         "players": "3 players",
         "length": "about 24 turns each",
-        "image": "/static/games/townlands.jpg",
-        "sample": "@samples/townlands/townlands-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py
+        "image": "/static/games/carcassonne.jpg",
+        "sample": "@samples/carcassonne/carcassonne-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py
         "learned": ("It first copied a simple scripted player, then played about 100,000 games against itself. Before "
                     "it lays a tile, it follows its likeliest moves a round further a few times, guessing which tiles "
                     "come next."),
         "bot": {
-            "name": "townlands-v1",
+            "name": "carcassonne-v1",
             "trained_games": 108600,
             "wins": [                   # without thinking ahead, one seat against two
                 {"vs": "planner bots", "rate": 0.863},
@@ -84,9 +84,8 @@ class TownlandsPlugin:
             "avg_score": 85.5,          # against planner bots
             "opp_avg_score": 66.2,
         },
-        "credit": ("Townlands is an original game with its own name, artwork and wording, built on the rules of the "
-                   "tile-laying classic Carcassonne by Klaus-Jürgen Wrede. It is not connected with that game's "
-                   "publishers."),
+        "credit": ("Carcassonne is a game by Klaus-Jürgen Wrede, published by Hans im Glück. This is an unofficial fan project "
+                   "with its own artwork; the name and the game belong to their owners."),
     }
 
     # ------------------------------------------------------------- logs
@@ -96,7 +95,7 @@ class TownlandsPlugin:
     def load_log(self, path: str | Path) -> dict:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
         if not self.matches(raw) or raw.get("version") != LOG_VERSION:
-            raise ValueError("not a Townlands log of this version")
+            raise ValueError("not a Carcassonne log of this version")
         return raw
 
     def rename(self, raw: dict, names: list[str]) -> None:
@@ -109,7 +108,7 @@ class TownlandsPlugin:
     @staticmethod
     def _replay(log: dict):
         """The game before every step, then finished. Always the same env object."""
-        env = TownlandsEnv()
+        env = CarcassonneEnv()
         env.reset(log["seed"])
         yield env
         for p, a in log["actions"]:
@@ -134,7 +133,7 @@ class TownlandsPlugin:
         if not env.done:
             return {"players": self._names(log), "rows": [], "placing": []}
         scores = env.score_breakdown()
-        rows = [{"label": k.capitalize(), "values": [x[k] for x in scores]} for k in ("towns", "lanes", "mills", "meadows")]
+        rows = [{"label": k.capitalize(), "values": [x[k] for x in scores]} for k in ("cities", "roads", "monasteries", "fields")]
         rows.append({"label": "Total", "values": [x["total"] for x in scores], "total": True})
         return {"players": self._names(log), "placing": self._placing(scores), "rows": rows}
 
@@ -162,9 +161,9 @@ class TownlandsPlugin:
             q = v["places"][a]
             return f"Tile {spot(q['x'], q['y'])}{TURNED[q['turn']]}"
         if a == 0:
-            return "Settle nobody"
+            return "Place no meeple"
         _, _, kind, turn = v["tiles"][-1]
-        return f"Settle {part_label(kind, turn, a - 1)}"
+        return f"Place a meeple {part_label(kind, turn, a - 1)}"
 
     @staticmethod
     def event_text(e: dict, v: dict) -> str:
@@ -174,8 +173,8 @@ class TownlandsPlugin:
         if e["what"] == "laid":
             return f"laid a tile {spot(x, y)}"
         if e["what"] == "settled":
-            return f"settled {part_label(kind, turn, e['part'])}"
-        what = {"town": "a town", "lane": "a lane", "mill": "a mill", "meadow": "a meadow"}[e["kind"]]
+            return f"placed a meeple {part_label(kind, turn, e['part'])}"
+        what = {"city": "a city", "road": "a road", "monastery": "a monastery", "field": "a field"}[e["kind"]]
         return f"scored {_count(e['points'], 'point')} for {what}{' at the end' if e['end'] else ''}"
 
     # ------------------------------------------------------------- views
@@ -196,13 +195,13 @@ class TownlandsPlugin:
             out.append(v)
         return out
 
-    def _view(self, env: TownlandsEnv, step: int) -> dict[str, Any]:
+    def _view(self, env: CarcassonneEnv, step: int) -> dict[str, Any]:
         s = env.view()
         v = {k: x for k, x in s.items() if k not in ("places", "parts", "events")}
         who = seat_label(s["turn"])
         v |= {
             "step": step, "to_act": env.to_act(), "events": self._events(env),
-            "title": "Game over" if env.done else f"{who} {'lays a tile' if s['phase'] == 'lay' else 'may settle'}",
+            "title": "Game over" if env.done else f"{who} {'lays a tile' if s['phase'] == 'lay' else 'may place a meeple'}",
         }
         for p, q in enumerate(v["players"]):
             did = env.recent(p)
@@ -211,14 +210,14 @@ class TownlandsPlugin:
                 q["recent"].append(f"scored {_count(late, 'point')} at the end")
         return v
 
-    def _events(self, env: TownlandsEnv) -> list[str]:
+    def _events(self, env: CarcassonneEnv) -> list[str]:
         if not env.events:
             return ["The first tile is on the table"]
         v = env.view()
         out = [f"{seat_label(e['seat'])} {self.event_text(e, v)}" if "seat" in e else self.event_text(e, v)
                for e in env.events[-1] if not (e.get("end") and e["points"] == 0)]
         if not env.events[-1]:
-            out = [f"{seat_label(env.history[-1][0])} settled nobody"]
+            out = [f"{seat_label(env.history[-1][0])} placed no meeple"]
         return out + (["Game over"] if env.done else [])
 
     # ------------------------------------------------------------- the bot's odds
@@ -245,16 +244,16 @@ class TownlandsPlugin:
         return out
 
     # ------------------------------------------------------------- play mode
-    def play_snapshot(self, env: TownlandsEnv) -> int:
+    def play_snapshot(self, env: CarcassonneEnv) -> int:
         return len(env.history)                  # what a step did is in ``env.events``
 
-    def play_context(self, env: TownlandsEnv, names: list[str]) -> dict[str, Any]:
+    def play_context(self, env: CarcassonneEnv, names: list[str]) -> dict[str, Any]:
         return self._context(names)
 
-    def play_events(self, prev: int | None, env: TownlandsEnv, seat: int | None) -> list[str]:
+    def play_events(self, prev: int | None, env: CarcassonneEnv, seat: int | None) -> list[str]:
         return self._events(env)
 
-    def play_view(self, env: TownlandsEnv, seat: int | None, prev: int | None, step: int) -> dict[str, Any]:
+    def play_view(self, env: CarcassonneEnv, seat: int | None, prev: int | None, step: int) -> dict[str, Any]:
         v = self._view(env, step)
         v["you"] = seat
         if seat is not None and seat in env.to_act():
@@ -262,4 +261,4 @@ class TownlandsPlugin:
         return v
 
 
-PLUGIN = TownlandsPlugin()
+PLUGIN = CarcassonnePlugin()

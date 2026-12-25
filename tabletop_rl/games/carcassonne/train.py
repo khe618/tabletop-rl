@@ -1,11 +1,11 @@
-"""Train the Townlands bot: it learns what a position is worth.
+"""Train the Carcassonne bot: it learns what a position is worth.
 
-    python -m tabletop_rl.games.townlands.train --run-dir runs/townlands --minutes 30 [--resume]
+    python -m tabletop_rl.games.carcassonne.train --run-dir runs/carcassonne --minutes 30 [--resume]
 
 A turn here can end in a hundred different positions, and which ones changes with every
 tile, so there is no fixed list of moves for the shared trainer's network to choose from.
 This bot looks at each position it could leave and plays the one it values most. The
-network (``rust/townlands_core/src/net.rs`` runs it, ``Values`` here trains it) says how
+network (``rust/carcassonne_core/src/net.rs`` runs it, ``Values`` here trains it) says how
 the seat that just moved will place and by what margin.
 
 It starts from games of the scripted planner, then learns from its own: the target for a
@@ -30,7 +30,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-import townlands_core as tc
+import carcassonne_core as tc
 from torch import nn
 
 from .agent import save, strength

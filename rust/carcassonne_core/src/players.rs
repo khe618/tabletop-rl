@@ -5,7 +5,7 @@ use crate::net::{Cache, Net};
 use crate::obs::{encode, Encoded};
 use crate::rng::Rng;
 use crate::state::{Phase, State};
-use crate::tiles::{MAX_SEGS, MEADOW, N_TILES};
+use crate::tiles::{MAX_SEGS, FIELD, N_TILES};
 
 pub const BOT_NAMES: [&str; 3] = ["planner", "greedy", "random"];
 /// How much the margin counts beside the placing when moves are compared.
@@ -75,15 +75,15 @@ pub fn total(v: (f32, f32)) -> f32 {
     v.0 + MARGIN * v.1
 }
 
-/// The planner's estimate: expected points against the others', what folk in hand are
-/// worth, and what a meadow costs early on, since folk there never come home. The
+/// The planner's estimate: expected points against the others', what meeples in hand are
+/// worth, and what a field costs early on, since meeples there never come home. The
 /// numbers are from a small random search against the greedy bot.
 fn plan(e: &Encoded, s: &State, p: usize) -> f32 {
     let left = s.tiles_left() as f32 / N_TILES as f32;
     let shape = |d: usize| {
         let q = (p + d) % 3;
         let hand = 10.0 * (1.0 - (-0.39 * s.supply[q] as f32).exp()) * (2.0 * left).min(1.0);
-        let grazing = s.folk.iter().filter(|m| m.seat as usize == q && s.feat(m.node as usize).kind == MEADOW);
+        let grazing = s.meeples.iter().filter(|m| m.seat as usize == q && s.feat(m.node as usize).kind == FIELD);
         e.expect[d] + hand - 10.5 * left * grazing.count() as f32
     };
     shape(0) + 0.2 * s.score[p] as f32 - 0.35 * (shape(1) + shape(2))
@@ -102,7 +102,7 @@ pub fn bot_move(bot: Bot, s: &State, ms: &[Move], rng: &mut Rng) -> usize {
         Bot::Random => rng.below(ms.len()),
         // points now and if the game ended here
         Bot::Greedy => by(&|t| {
-            let held: i32 = t.folk.iter().filter(|m| m.seat as usize == p)
+            let held: i32 = t.meeples.iter().filter(|m| m.seat as usize == p)
                 .map(|m| { let r = t.find(m.node as usize); if t.feat(r).leads(p) { t.worth(r) } else { 0 } }).sum();
             (t.score[p] + held) as f32 + 0.5 * t.supply[p] as f32
         }),

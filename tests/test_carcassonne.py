@@ -1,5 +1,5 @@
-"""Townlands: the environment, its bot and what the site shows. The rules themselves are
-tested in Rust (``cargo test`` in ``rust/townlands_core``)."""
+"""Carcassonne: the environment, its bot and what the site shows. The rules themselves are
+tested in Rust (``cargo test`` in ``rust/carcassonne_core``)."""
 
 from __future__ import annotations
 
@@ -9,16 +9,16 @@ import random
 import numpy as np
 import pytest
 
-tc = pytest.importorskip("townlands_core", reason="townlands_core is not built (see rust/townlands_core/README.md)")
+tc = pytest.importorskip("carcassonne_core", reason="carcassonne_core is not built (see rust/carcassonne_core/README.md)")
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from tabletop_rl.games.townlands import PLUGIN, agent as ag  # noqa: E402
-from tabletop_rl.games.townlands.env import KINDS, OBS_DIM  # noqa: E402
+from tabletop_rl.games.carcassonne import PLUGIN, agent as ag  # noqa: E402
+from tabletop_rl.games.carcassonne.env import KINDS, OBS_DIM  # noqa: E402
 from tabletop_rl.rl.env import GameEnv, make_env, random_rollout  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 
-GAME = "townlands"
+GAME = "carcassonne"
 
 
 def layers(seed: int = 0) -> list[tuple[np.ndarray, np.ndarray]]:
@@ -90,7 +90,7 @@ def test_the_view_does_not_tell_the_draw_order():
 # ------------------------------------------------------------------ the bot
 def test_the_network_plays_as_torch_trains_it():
     torch = pytest.importorskip("torch")
-    from tabletop_rl.games.townlands.train import Config, Games, Values, batch
+    from tabletop_rl.games.carcassonne.train import Config, Games, Values, batch
     net = Values(Config(token=8, place=6, head=(12, 8)))
     torch.nn.init.normal_(net.head[2].weight)
     env, rng, player = make_env(GAME), random.Random(0), tc.Net(net.layers())
@@ -108,7 +108,7 @@ def test_the_network_plays_as_torch_trains_it():
 @pytest.mark.parametrize("ahead", [0.0, 0.2])
 def test_training_runs_and_resumes(tmp_path, ahead):
     pytest.importorskip("torch")
-    from tabletop_rl.games.townlands.train import Config, Run
+    from tabletop_rl.games.carcassonne.train import Config, Run
     c = Config(token=8, place=6, head=(12, 8), start_games=4, games=2, batch=64, test_every=1000, threads=2, ahead=ahead, sims=2, top=3)
     run = Run(tmp_path, c, resume=False)
     assert run.round()["games"] == 4
@@ -193,7 +193,7 @@ def test_a_game_on_the_site(tmp_path):
             r = client.post(f"/api/play/{sid}/act", json={"seat": 0, "action_index": d["view"]["legal"][-1]["index"]}, headers=auth)
             assert r.status_code == 200, r.text
     log = client.get(f"/api/logs/{d['status']['log_path']}").json()
-    assert log["renderer"].endswith("townlands.js") and log["review"]["players"][0]["name"].endswith("Ann")
+    assert log["renderer"].endswith("carcassonne.js") and log["review"]["players"][0]["name"].endswith("Ann")
     rows = [r for rs in log["annotations"].values() for r in rs]
     assert {r["seat"] for r in rows} == {0, 1}
     assert all(sum(m["chosen"] for m in r["moves"]) == 1 for r in rows)

@@ -4,13 +4,13 @@
 //! a tile: which features meet there, whose they are and what filling it would finish.
 //! Three players.
 
-use crate::state::{State, FOLK};
-use crate::tiles::{tables, COUNTS, LANE, MAX_SEGS, MEADOW, MILL, N_KINDS, N_TILES, OPEN, TOWN};
+use crate::state::{State, MEEPLES};
+use crate::tiles::{tables, COUNTS, ROAD, MAX_SEGS, FIELD, MONASTERY, N_KINDS, N_TILES, OPEN, CITY};
 
 pub const N: usize = 3;
 pub const F: usize = 36;
 pub const H: usize = 48;
-pub const G: usize = 2 + N + 2 + N * (FOLK as usize + 1) + 3 * N + 2 * N + N_KINDS + 2;
+pub const G: usize = 2 + N + 2 + N * (MEEPLES as usize + 1) + 3 * N + 2 * N + N_KINDS + 2;
 
 /// One feature while it is being described.
 #[derive(Clone, Copy, Default)]
@@ -22,8 +22,8 @@ struct Row {
     /// Chance that all its holes get filled, by anyone, and shut, by one player's draws.
     p_fill: f32,
     p_shut: f32,
-    rival_folk: u8,
-    own_folk: u8,
+    rival_meeples: u8,
+    own_meeples: u8,
     rival_worth: i32,
     free_worth: i32,
     rivals: [bool; 2],
@@ -63,29 +63,29 @@ pub fn encode(s: &State, p: usize) -> Encoded {
     let mut rows: Vec<Row> = Vec::with_capacity(64);
     let mut worth: Vec<i32> = Vec::with_capacity(64);
 
-    // meadows: finished towns, and unfinished ones by root, for each
-    let mut towns: Vec<(usize, usize)> = Vec::with_capacity(96);
+    // fields: finished cities, and unfinished ones by root, for each
+    let mut cities: Vec<(usize, usize)> = Vec::with_capacity(96);
     for i in 0..s.n_tiles {
         for (g, seg) in s.shape(i).parts().iter().enumerate() {
             let r = s.root(i, g);
             if row_of[r] == u16::MAX {
                 let f = s.feat(r);
-                if !f.empty() || (f.open > 0 && f.kind != MILL) || f.kind == MEADOW {
+                if !f.empty() || (f.open > 0 && f.kind != MONASTERY) || f.kind == FIELD {
                     row_of[r] = rows.len() as u16;
                     rows.push(Row { root: r, min_fit: 99, min_close: 99, p_fill: 1.0, p_shut: 1.0, ..Row::default() });
-                    worth.push(if f.kind == MEADOW { 0 } else { s.worth(r) });
+                    worth.push(if f.kind == FIELD { 0 } else { s.worth(r) });
                 }
             }
-            if seg.towns != 0 {
-                for c in (0..MAX_SEGS).filter(|c| seg.towns >> c & 1 == 1) {
-                    towns.push((r, s.root(i, c)));
+            if seg.cities != 0 {
+                for c in (0..MAX_SEGS).filter(|c| seg.cities >> c & 1 == 1) {
+                    cities.push((r, s.root(i, c)));
                 }
             }
         }
     }
-    towns.sort_unstable();
-    towns.dedup();
-    for &(r, c) in &towns {
+    cities.sort_unstable();
+    cities.dedup();
+    for &(r, c) in &cities {
         if s.feat(c).open == 0 {
             worth[row_of[r] as usize] += 3;
         }
@@ -104,15 +104,15 @@ pub fn encode(s: &State, p: usize) -> Encoded {
             let (a, b) = State::beside(x, y, side);
             let j = s.tile_at(a, b).unwrap();
             let (u, o) = (s.shape(j), (side + 2) % 4);
-            if u.edge[o] == TOWN || u.edge[o] == LANE {
+            if u.edge[o] == CITY || u.edge[o] == ROAD {
                 let r = row_of[s.root(j, u.at_side[o] as usize)];
                 here.push((r, copies(t.close[pat as usize][side], &s.left), u.edge[o]));
             }
-            if u.edge[o] != TOWN {
+            if u.edge[o] != CITY {
                 for h in 0..2 {
                     let r = row_of[s.root(j, u.at_half[2 * o + h] as usize)];
                     if !here.iter().any(|q| q.0 == r) {
-                        here.push((r, fit, MEADOW));
+                        here.push((r, fit, FIELD));
                     }
                 }
             }
@@ -138,12 +138,12 @@ pub fn encode(s: &State, p: usize) -> Encoded {
                 if f.empty() {
                     w.free_worth = w.free_worth.max(v);
                 }
-                w.own_folk = w.own_folk.max(f.folk[p]);
+                w.own_meeples = w.own_meeples.max(f.meeples[p]);
                 for d in 1..N {
-                    let c = f.folk[(p + d) % N];
+                    let c = f.meeples[(p + d) % N];
                     if c > 0 {
                         w.rivals[d - 1] = true;
-                        w.rival_folk = w.rival_folk.max(c);
+                        w.rival_meeples = w.rival_meeples.max(c);
                         w.rival_worth = w.rival_worth.max(v);
                     }
                 }
@@ -151,9 +151,9 @@ pub fn encode(s: &State, p: usize) -> Encoded {
         }
         spans.push((meet.len(), fit, (0..4).filter(|q| pat >> (2 * q) & 3 == OPEN).count() as u8));
     }
-    // mills: every missing neighbour is a hole
+    // monasteries: every missing neighbour is a hole
     for w in rows.iter_mut() {
-        if s.feat(w.root).kind == MILL {
+        if s.feat(w.root).kind == MONASTERY {
             let c = s.tiles[w.root / MAX_SEGS];
             let near = |q: &&(u8, u8)| q.0.abs_diff(c.x) <= 1 && q.1.abs_diff(c.y) <= 1;
             w.holes = 8 - s.around(c.x, c.y) as u8;
@@ -176,11 +176,11 @@ pub fn encode(s: &State, p: usize) -> Encoded {
         let v = worth[i] as f32;
         let (mut done, mut near, mut coming, mut full) = (0, 0, 0.0, v);
         match f.kind {
-            TOWN => full = 2.0 * v,
-            MILL => full = 9.0,
-            MEADOW => {
-                let from = towns.partition_point(|q| q.0 < w.root);
-                for &(_, c) in towns[from..].iter().take_while(|q| q.0 == w.root) {
+            CITY => full = 2.0 * v,
+            MONASTERY => full = 9.0,
+            FIELD => {
+                let from = cities.partition_point(|q| q.0 < w.root);
+                for &(_, c) in cities[from..].iter().take_while(|q| q.0 == w.root) {
                     if s.feat(c).open == 0 {
                         done += 1;
                     } else {
@@ -192,26 +192,26 @@ pub fn encode(s: &State, p: usize) -> Encoded {
             }
             _ => {}
         }
-        let sure_of = if f.kind == MEADOW { full } else { v + w.p_shut * (full - v) };
+        let sure_of = if f.kind == FIELD { full } else { v + w.p_shut * (full - v) };
         for d in 0..N {
             if f.leads((p + d) % N) {
                 sure[d] += v;
                 e.expect[d] += sure_of;
             }
         }
-        if f.empty() && f.kind == MEADOW && w.holes == 0 {
+        if f.empty() && f.kind == FIELD && w.holes == 0 {
             continue;       // closed in, and nobody there: it can't matter any more
         }
         let mut o = [0.0f32; F];
         o[f.kind as usize] = 1.0;
         for d in 0..N {
             let q = (p + d) % N;
-            o[4 + d] = f.folk[q] as f32 / 2.0;
+            o[4 + d] = f.meeples[q] as f32 / 2.0;
             o[7 + d] = f.leads(q) as u8 as f32;
         }
         o[10] = f.empty() as u8 as f32;
         o[11] = f.size() as f32 / 8.0;
-        o[12] = f.markets as f32 / 3.0;
+        o[12] = f.pennants as f32 / 3.0;
         o[13] = v / 10.0;
         o[14] = full / 10.0;
         o[15] = f.open as f32 / 4.0;
@@ -227,8 +227,8 @@ pub fn encode(s: &State, p: usize) -> Encoded {
         o[25] = done as f32 / 4.0;
         o[26] = coming / 4.0;
         o[27] = near as f32 / 4.0;
-        o[28] = w.rival_folk as f32 / 2.0;
-        o[29] = w.own_folk as f32 / 2.0;
+        o[28] = w.rival_meeples as f32 / 2.0;
+        o[29] = w.own_meeples as f32 / 2.0;
         o[30] = w.rival_worth as f32 / 10.0;
         o[31] = w.free_worth as f32 / 10.0;
         o[32] = w.rivals[0] as u8 as f32;
@@ -238,10 +238,10 @@ pub fn encode(s: &State, p: usize) -> Encoded {
         e.tokens.push(o);
     }
 
-    let mills: Vec<(u8, u8, usize, u8)> = rows.iter().filter(|w| s.feat(w.root).kind == MILL)
+    let monasteries: Vec<(u8, u8, usize, u8)> = rows.iter().filter(|w| s.feat(w.root).kind == MONASTERY)
         .map(|w| {
             let (t, f) = (s.tiles[w.root / MAX_SEGS], s.feat(w.root));
-            (t.x, t.y, (0..N).find(|&d| f.folk[(p + d) % N] > 0).unwrap_or(0), w.holes)
+            (t.x, t.y, (0..N).find(|&d| f.meeples[(p + d) % N] > 0).unwrap_or(0), w.holes)
         }).collect();
     let mut from = 0;
     for (&(end, fit, open), &(x, y)) in spans.iter().zip(&s.edge) {
@@ -254,7 +254,7 @@ pub fn encode(s: &State, p: usize) -> Encoded {
         for &(r, shut) in &meet[from..end] {
             let (w, v) = (&rows[r as usize], worth[r as usize] as f32 / 10.0);
             let f = s.feat(w.root);
-            let kind = match f.kind { TOWN => 0, LANE => 1, _ => 2 };
+            let kind = match f.kind { CITY => 0, ROAD => 1, _ => 2 };
             if f.empty() {
                 o[5 + kind] += v;
                 o[8 + kind] += 0.5;
@@ -263,7 +263,7 @@ pub fn encode(s: &State, p: usize) -> Encoded {
             for d in 0..N {
                 let q = (p + d) % N;
                 let at = 11 + 3 * d + kind;
-                o[at] += f.folk[q] as f32 / 2.0;
+                o[at] += f.meeples[q] as f32 / 2.0;
                 if f.leads(q) {
                     o[at + 9] += v;
                     if kind < 2 && w.holes == 1 {
@@ -271,13 +271,13 @@ pub fn encode(s: &State, p: usize) -> Encoded {
                         o[29 + 4 * d] += v;
                         o[30 + 4 * d] += shut as f32 / 10.0;
                         o[31 + 4 * d] += chance(shut, left, own);
-                        o[32 + 4 * d] += f.folk[q] as f32 / 2.0;
+                        o[32 + 4 * d] += f.meeples[q] as f32 / 2.0;
                     }
                 }
             }
         }
         from = end;
-        for &(a, b, d, holes) in &mills {
+        for &(a, b, d, holes) in &monasteries {
             if a.abs_diff(x) <= 1 && b.abs_diff(y) <= 1 {
                 o[41 + d] += 0.5;
                 o[44 + d] += (holes <= 2) as u8 as f32;
@@ -300,7 +300,7 @@ pub fn encode(s: &State, p: usize) -> Encoded {
     (0..N).for_each(|d| put(score[d] / 50.0));
     (1..N).for_each(|d| put((score[0] - score[d]) / 20.0));
     for d in 0..N {
-        (0..=FOLK).for_each(|c| put((s.supply[seat(d)] == c) as u8 as f32));
+        (0..=MEEPLES).for_each(|c| put((s.supply[seat(d)] == c) as u8 as f32));
     }
     for d in 0..N {
         e.expect[d] += score[d];

@@ -1,4 +1,4 @@
-//! `townlands_core`: Townlands, a tile-laying game, for 2 to 5 players. This is the only
+//! `carcassonne_core`: Carcassonne, a tile-laying game, for 2 to 5 players. This is the only
 //! copy of the rules: the site and the trainer both play through it.
 
 pub mod net;

@@ -1,14 +1,14 @@
-"""``GameEnv`` for three-player Townlands, over one ``townlands_core.Game``.
+"""``GameEnv`` for three-player Carcassonne, over one ``carcassonne_core.Game``.
 
 **Actions.** A turn is one or two decisions. First where the drawn tile goes: action ``i``
 is the ``i``-th place in ``view()["places"]`` (reading order, then quarter turns
-clockwise). Then, if any part of the tile is free and the seat has folk left, who settles:
-0 for nobody, ``1 + part`` for that part of the tile. ``N_ACTIONS`` is more places than 72
+clockwise). Then, if any part of the tile is free and the seat has meeples left, where one goes:
+0 for nowhere, ``1 + part`` for that part of the tile. ``N_ACTIONS`` is more places than 72
 tiles can ever offer, so no legal move is left out.
 
 **Observation** (float32). The drawn tile and which decision it is, the numbers about the
 whole game, and up to ``ROWS`` features of the map and as many empty places beside tiles, a row of numbers each
-(``rust/townlands_core/src/obs.rs``). It is for trainers that want a fixed vector; the
+(``rust/carcassonne_core/src/obs.rs``). It is for trainers that want a fixed vector; the
 site's bot values the positions it could move to instead (``agent.py``).
 
 **Reward**, at the end: +1 / 0 / -1 by place (level players share) plus
@@ -22,7 +22,7 @@ import random
 from typing import Any, Mapping, Sequence
 
 import numpy as np
-import townlands_core as tc
+import carcassonne_core as tc
 
 from tabletop_rl.rl.env import EnvSpec, margin_rewards
 
@@ -37,8 +37,8 @@ MARGIN_COEF, MARGIN_CLIP = 0.005, 40.0
 LOG_VERSION = 1
 
 
-class TownlandsEnv:
-    name = "townlands"
+class CarcassonneEnv:
+    name = "carcassonne"
     scripted_names = tuple(tc.BOT_NAMES)
     eval_opponents = ("planner", "greedy")
     obs_layout = OBS_LAYOUT
@@ -120,7 +120,7 @@ class TownlandsEnv:
         if name not in self.scripted_names:
             raise ValueError(f"unknown scripted policy {name!r}; choose from {self.scripted_names}")
 
-        def policy(env: "TownlandsEnv", p: int, rng: random.Random) -> int:
+        def policy(env: "CarcassonneEnv", p: int, rng: random.Random) -> int:
             return env.game.bot_act(name, rng.getrandbits(64))
         policy.__name__ = f"scripted_{name}"
         return policy
@@ -141,4 +141,4 @@ class TownlandsEnv:
         return d
 
 
-ENV_FACTORY = TownlandsEnv
+ENV_FACTORY = CarcassonneEnv

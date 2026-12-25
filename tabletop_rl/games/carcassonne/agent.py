@@ -1,10 +1,10 @@
-"""The trained Townlands bot as a player, and how strong it is.
+"""The trained Carcassonne bot as a player, and how strong it is.
 
-The network values positions (``rust/townlands_core/src/net.rs``), so an action's
+The network values positions (``rust/carcassonne_core/src/net.rs``), so an action's
 probability here is a softmax of what the actions are worth. ``Agent`` has what play mode
 asks of ``tabletop_rl.rl.agents.PolicyAgent``: ``act`` and ``act_annotated``.
 
-    python -m tabletop_rl.games.townlands.agent models/townlands-v1/latest.npz --games 3000
+    python -m tabletop_rl.games.carcassonne.agent models/carcassonne-v1/latest.npz --games 3000
 """
 
 from __future__ import annotations
@@ -17,13 +17,13 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import townlands_core as tc
+import carcassonne_core as tc
 
 TEMPERATURE = 0.03     # of the odds shown: values this far apart are played 1 : e
 
 
 def save(path: Path, layers: list[tuple[np.ndarray, np.ndarray]], games: int) -> None:
-    meta = {"game": "townlands", "total_games": games, "net": {}}
+    meta = {"game": "carcassonne", "total_games": games, "net": {}}
     tmp = Path(path).with_suffix(".tmp")
     with open(tmp, "wb") as f:
         np.savez(f, meta=np.array(json.dumps(meta)), **{f"W{i}": w for i, (w, _) in enumerate(layers)},
@@ -46,7 +46,7 @@ class Agent:
     """``sims`` futures are followed for each of the likeliest moves (0: none), for up to
     ``seconds`` a move."""
 
-    def __init__(self, net: tc.Net, name: str = "townlands", sims: int = 0, seconds: float = 1.5):
+    def __init__(self, net: tc.Net, name: str = "carcassonne", sims: int = 0, seconds: float = 1.5):
         self.net, self.name, self.sims, self.seconds = net, name, int(sims), float(seconds)
         self.moves, self.total, self.longest = 0, 0.0, 0.0
 

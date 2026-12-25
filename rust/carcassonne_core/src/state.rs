@@ -1,24 +1,24 @@
 //! The rules.
 //!
 //! A turn: draw a tile and lay it so that every side matches its neighbours; if you
-//! like, put one of your folk on a part of that tile whose whole feature has nobody on
-//! it yet; then whatever the tile finished scores and its folk go home. A tile that fits
+//! like, put one of your meeples on a part of that tile whose whole feature has nobody on
+//! it yet; then whatever the tile finished scores and its meeples go home. A tile that fits
 //! nowhere is set aside and another is drawn. When the last tile is down, everything
 //! still occupied scores.
 
 use crate::rng::Rng;
-use crate::tiles::{tables, Tile, COUNTS, LANE, MAX_SEGS, MEADOW, MILL, NO_SEG, N_KINDS, N_TILES, OPEN, START, TOWN};
+use crate::tiles::{tables, Tile, COUNTS, ROAD, MAX_SEGS, FIELD, MONASTERY, NO_SEG, N_KINDS, N_TILES, OPEN, START, CITY};
 
 pub const MAX_PLAYERS: usize = 5;
-pub const FOLK: u8 = 7;
+pub const MEEPLES: u8 = 7;
 /// Room for all tiles in one line, in any direction from the start.
 pub const W: usize = 147;
 const CENTER: u8 = 73;
 const NODES: usize = N_TILES * MAX_SEGS;
 /// Places round 72 tiles, times four ways round: more than there can ever be.
 pub const N_ACTIONS: usize = 600;
-/// Points by kind: meadows, lanes, towns, mills.
-pub const CATEGORIES: [&str; 4] = ["meadows", "lanes", "towns", "mills"];
+/// Points by kind: fields, roads, cities, monasteries.
+pub const CATEGORIES: [&str; 4] = ["fields", "roads", "cities", "monasteries"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
@@ -40,14 +40,14 @@ pub struct Laid {
 pub struct Feat {
     /// A bit per tile: two parts of one tile can belong to the same feature.
     pub tiles: u128,
-    /// Sides still without a neighbour (towns and lanes).
+    /// Sides still without a neighbour (cities and roads).
     pub open: u8,
-    pub markets: u8,
+    pub pennants: u8,
     pub kind: u8,
-    pub folk: [u8; MAX_PLAYERS],
+    pub meeples: [u8; MAX_PLAYERS],
 }
 
-const NO_FEAT: Feat = Feat { tiles: 0, open: 0, markets: 0, kind: 0, folk: [0; MAX_PLAYERS] };
+const NO_FEAT: Feat = Feat { tiles: 0, open: 0, pennants: 0, kind: 0, meeples: [0; MAX_PLAYERS] };
 
 impl Feat {
     pub fn size(&self) -> i32 {
@@ -55,17 +55,17 @@ impl Feat {
     }
 
     pub fn empty(&self) -> bool {
-        self.folk == [0; MAX_PLAYERS]
+        self.meeples == [0; MAX_PLAYERS]
     }
 
-    /// Whether seat `p` has the most folk here, alone or tied.
+    /// Whether seat `p` has the most meeples here, alone or tied.
     pub fn leads(&self, p: usize) -> bool {
-        self.folk[p] > 0 && self.folk[p] == *self.folk.iter().max().unwrap()
+        self.meeples[p] > 0 && self.meeples[p] == *self.meeples.iter().max().unwrap()
     }
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Folk {
+pub struct Meeple {
     pub seat: u8,
     pub node: u16,
 }
@@ -96,7 +96,7 @@ pub struct State {
     feat: [Feat; NODES],
     /// Empty places beside a tile, in reading order.
     pub edge: Vec<(u8, u8)>,
-    pub folk: Vec<Folk>,
+    pub meeples: Vec<Meeple>,
     pub supply: [u8; MAX_PLAYERS],
     pub score: [i32; MAX_PLAYERS],
     pub by_kind: [[i32; 4]; MAX_PLAYERS],
@@ -137,11 +137,11 @@ impl State {
         let mut left = [0u8; N_KINDS];
         order.iter().for_each(|&k| left[k as usize] += 1);
         let mut supply = [0; MAX_PLAYERS];
-        supply[..n].fill(FOLK);
+        supply[..n].fill(MEEPLES);
         let mut s = State {
             n, grid: [0; W * W], tiles: [Laid { x: 0, y: 0, kind: 0, turn: 0 }; N_TILES], n_tiles: 0,
             parent: std::array::from_fn(|i| i as u16), feat: [NO_FEAT; NODES], edge: Vec::with_capacity(96),
-            folk: Vec::with_capacity(FOLK as usize * n), supply, score: [0; MAX_PLAYERS],
+            meeples: Vec::with_capacity(MEEPLES as usize * n), supply, score: [0; MAX_PLAYERS],
             by_kind: [[0; 4]; MAX_PLAYERS], bag, drawn: 0, bag_len: order.len(), left, now: START, turn: 0,
             phase: Phase::Lay, aside: Vec::new(), events: Vec::new(), record: false,
         };
@@ -289,9 +289,9 @@ impl State {
         let i = self.n_tiles - 1;
         if let Some(g) = seg {
             let r = self.root(i, g);
-            self.feat[r].folk[self.turn] += 1;
+            self.feat[r].meeples[self.turn] += 1;
             self.supply[self.turn] -= 1;
-            self.folk.push(Folk { seat: self.turn as u8, node: (i * MAX_SEGS + g) as u16 });
+            self.meeples.push(Meeple { seat: self.turn as u8, node: (i * MAX_SEGS + g) as u16 });
             if self.record {
                 self.events.push(Event::Settled { seat: self.turn as u8, tile: i as u8, seg: g as u8 });
             }
@@ -299,15 +299,15 @@ impl State {
         for g in 0..self.shape(i).n {
             let r = self.root(i, g);
             let f = self.feat[r];
-            if (f.kind == TOWN || f.kind == LANE) && f.open == 0 && !f.empty() {
-                self.pay(r, if f.kind == TOWN { 2 * (f.size() + f.markets as i32) } else { f.size() }, false);
+            if (f.kind == CITY || f.kind == ROAD) && f.open == 0 && !f.empty() {
+                self.pay(r, if f.kind == CITY { 2 * (f.size() + f.pennants as i32) } else { f.size() }, false);
             }
         }
         let Laid { x, y, .. } = self.tiles[i];
-        for k in (0..self.folk.len()).rev() {
-            let Some(&Folk { node, .. }) = self.folk.get(k) else { continue };
+        for k in (0..self.meeples.len()).rev() {
+            let Some(&Meeple { node, .. }) = self.meeples.get(k) else { continue };
             let t = self.tiles[node as usize / MAX_SEGS];
-            if self.feat[node as usize].kind == MILL && t.x.abs_diff(x) <= 1 && t.y.abs_diff(y) <= 1
+            if self.feat[node as usize].kind == MONASTERY && t.x.abs_diff(x) <= 1 && t.y.abs_diff(y) <= 1
                 && self.around(t.x, t.y) == 8
             {
                 self.pay(node as usize, 9, false);
@@ -337,7 +337,7 @@ impl State {
 
     /// Score everything still occupied.
     fn finish(&mut self) {
-        while let Some(&Folk { node, .. }) = self.folk.first() {
+        while let Some(&Meeple { node, .. }) = self.meeples.first() {
             let r = self.find(node as usize);
             self.pay(r, self.worth(r), true);
         }
@@ -348,25 +348,25 @@ impl State {
     pub fn worth(&self, r: usize) -> i32 {
         let f = &self.feat[r];
         match f.kind {
-            TOWN => f.size() + f.markets as i32,
-            LANE => f.size(),
-            MILL => {
+            CITY => f.size() + f.pennants as i32,
+            ROAD => f.size(),
+            MONASTERY => {
                 let t = self.tiles[r / MAX_SEGS];
                 1 + self.around(t.x, t.y)
             }
-            _ => 3 * self.towns_by(r).iter().filter(|&&c| self.feat[c].open == 0).count() as i32,
+            _ => 3 * self.cities_by(r).iter().filter(|&&c| self.feat[c].open == 0).count() as i32,
         }
     }
 
-    /// The towns that touch meadow `r`, each once.
-    pub fn towns_by(&self, r: usize) -> Vec<usize> {
+    /// The cities that touch field `r`, each once.
+    pub fn cities_by(&self, r: usize) -> Vec<usize> {
         let (mut out, mut tiles) = (Vec::new(), self.feat[r].tiles);
         while tiles != 0 {
             let i = tiles.trailing_zeros() as usize;
             tiles &= tiles - 1;
             for (g, seg) in self.shape(i).parts().iter().enumerate() {
-                if seg.towns != 0 && self.root(i, g) == r {
-                    for c in (0..MAX_SEGS).filter(|c| seg.towns >> c & 1 == 1) {
+                if seg.cities != 0 && self.root(i, g) == r {
+                    for c in (0..MAX_SEGS).filter(|c| seg.cities >> c & 1 == 1) {
                         let c = self.root(i, c);
                         if !out.contains(&c) {
                             out.push(c);
@@ -378,24 +378,24 @@ impl State {
         out
     }
 
-    /// Points to whoever has the most folk on `r` (all of them if tied); its folk go home.
+    /// Points to whoever has the most meeples on `r` (all of them if tied); its meeples go home.
     fn pay(&mut self, r: usize, points: i32, end: bool) {
         let f = self.feat[r];
         for p in (0..self.n).filter(|&p| f.leads(p)) {
             self.score[p] += points;
             self.by_kind[p][f.kind as usize] += points;
             if self.record {
-                let at = self.folk.iter().find(|m| m.seat as usize == p && self.find(m.node as usize) == r).unwrap();
+                let at = self.meeples.iter().find(|m| m.seat as usize == p && self.find(m.node as usize) == r).unwrap();
                 self.events.push(Event::Scored { seat: p as u8, kind: f.kind, points, end,
                     tile: (at.node as usize / MAX_SEGS) as u8, seg: (at.node as usize % MAX_SEGS) as u8 });
             }
         }
         for p in 0..self.n {
-            self.supply[p] += f.folk[p];
+            self.supply[p] += f.meeples[p];
         }
-        self.feat[r].folk = [0; MAX_PLAYERS];
+        self.feat[r].meeples = [0; MAX_PLAYERS];
         let parent = &self.parent;
-        self.folk.retain(|m| {
+        self.meeples.retain(|m| {
             let mut a = m.node as usize;
             while parent[a] as usize != a {
                 a = parent[a] as usize;
@@ -413,7 +413,7 @@ impl State {
         let t = self.shape(i);
         for (g, seg) in t.parts().iter().enumerate() {
             self.feat[i * MAX_SEGS + g] = Feat { tiles: 1 << i, open: seg.sides.count_ones() as u8,
-                markets: seg.market as u8, kind: seg.kind, folk: [0; MAX_PLAYERS] };
+                pennants: seg.pennant as u8, kind: seg.kind, meeples: [0; MAX_PLAYERS] };
         }
         let at = |v: &[(u8, u8)], p: (u8, u8)| v.binary_search_by_key(&(p.1, p.0), |q| (q.1, q.0));
         if let Ok(k) = at(&self.edge, (x, y)) {
@@ -433,7 +433,7 @@ impl State {
                 let r = self.join(i * MAX_SEGS + t.at_side[s] as usize, j * MAX_SEGS + u.at_side[o] as usize);
                 self.feat[r].open -= 2;
             }
-            if t.edge[s] == MEADOW || t.edge[s] == LANE {
+            if t.edge[s] == FIELD || t.edge[s] == ROAD {
                 for h in 0..2 {
                     self.join(i * MAX_SEGS + t.at_half[2 * s + h] as usize,
                               j * MAX_SEGS + u.at_half[2 * o + 1 - h] as usize);
@@ -454,8 +454,8 @@ impl State {
         let g = &mut self.feat[a];
         g.tiles |= f.tiles;
         g.open += f.open;
-        g.markets += f.markets;
-        (0..MAX_PLAYERS).for_each(|p| g.folk[p] += f.folk[p]);
+        g.pennants += f.pennants;
+        (0..MAX_PLAYERS).for_each(|p| g.meeples[p] += f.meeples[p]);
         self.parent[b] = a as u16;
         a
     }

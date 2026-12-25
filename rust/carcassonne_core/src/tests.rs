@@ -5,16 +5,16 @@ use std::collections::{HashMap, HashSet};
 use crate::obs::encode;
 use crate::players::{bot_move, moves, play, Bot};
 use crate::rng::Rng;
-use crate::state::{Event, Phase, Place, State, FOLK};
-use crate::tiles::{tables, COUNTS, LANE, MAX_SEGS, MEADOW, MILL, NO_SEG, N_TILES, TOWN};
+use crate::state::{Event, Phase, Place, State, MEEPLES};
+use crate::tiles::{tables, COUNTS, ROAD, MAX_SEGS, FIELD, MONASTERY, NO_SEG, N_TILES, CITY};
 
 // tile kinds by what is on them
-const MILL_ONLY: u8 = 1;
-const TOWN_CAP: u8 = 4;         // town on the north side
-const STRAIGHT: u8 = 20;        // lane north to south
-const CURVE: u8 = 21;           // lane south to west
+const MONASTERY_ONLY: u8 = 1;
+const CITY_CAP: u8 = 4;         // city on the north side
+const STRAIGHT: u8 = 20;        // road north to south
+const CURVE: u8 = 21;           // road south to west
 const CROSSING: u8 = 23;
-const FULL_TOWN: u8 = 2;
+const FULL_CITY: u8 = 2;
 
 fn put(s: &mut State, x: i32, y: i32, turn: u8, part: Option<usize>) {
     let want = Place { x: (73 + x) as u8, y: (73 + y) as u8, turn };
@@ -33,37 +33,37 @@ fn the_tiles_are_sound() {
     assert_eq!(COUNTS.iter().map(|&c| c as usize).sum::<usize>(), N_TILES);
     for v in t.tile.iter().flatten() {
         for s in 0..4 {
-            assert_eq!(v.at_side[s] != NO_SEG, v.edge[s] != MEADOW);
+            assert_eq!(v.at_side[s] != NO_SEG, v.edge[s] != FIELD);
             for h in [2 * s, 2 * s + 1] {
-                assert_eq!(v.at_half[h] == NO_SEG, v.edge[s] == TOWN, "{v:?}");
+                assert_eq!(v.at_half[h] == NO_SEG, v.edge[s] == CITY, "{v:?}");
             }
-            if v.edge[s] == MEADOW {
+            if v.edge[s] == FIELD {
                 assert_eq!(v.at_half[2 * s], v.at_half[2 * s + 1]);
             }
         }
         for g in v.parts() {
-            assert!((0..8).all(|c| g.towns >> c & 1 == 0 || v.segs[c].kind == TOWN));
+            assert!((0..8).all(|c| g.cities >> c & 1 == 0 || v.segs[c].kind == CITY));
         }
     }
     let ways: Vec<usize> = t.turns.iter().map(|r| r.len()).collect();
-    assert_eq!((ways[1], ways[FULL_TOWN as usize], ways[CROSSING as usize], ways[STRAIGHT as usize], ways[5], ways[7]),
+    assert_eq!((ways[1], ways[FULL_CITY as usize], ways[CROSSING as usize], ways[STRAIGHT as usize], ways[5], ways[7]),
                (1, 1, 1, 2, 2, 2));
     assert_eq!(ways[CURVE as usize], 4);
 }
 
 #[test]
-fn a_town_of_two_tiles() {
-    // the first tile has a town to the north: a cap turned round shuts it
-    let mut s = State::with_bag(&[TOWN_CAP, MILL_ONLY], 3);
+fn a_city_of_two_tiles() {
+    // the first tile has a city to the north: a cap turned round shuts it
+    let mut s = State::with_bag(&[CITY_CAP, MONASTERY_ONLY], 3);
     put(&mut s, 0, -1, 2, Some(0));
     assert_eq!(s.score[0], 4);
-    assert_eq!(s.supply[0], FOLK);          // and home again the same turn
-    assert!(s.folk.is_empty());
+    assert_eq!(s.supply[0], MEEPLES);          // and home again the same turn
+    assert!(s.meeples.is_empty());
 }
 
 #[test]
-fn an_unfinished_town_counts_half_at_the_end() {
-    // a town through (kind 6) turned to run north from the first tile
+fn an_unfinished_city_counts_half_at_the_end() {
+    // a city through (kind 6) turned to run north from the first tile
     let mut s = State::with_bag(&[6], 2);
     put(&mut s, 0, -1, 1, Some(0));
     assert!(s.is_over());
@@ -71,10 +71,10 @@ fn an_unfinished_town_counts_half_at_the_end() {
 }
 
 #[test]
-fn a_meadow_scores_three_for_each_finished_town() {
-    let mut s = State::with_bag(&[TOWN_CAP, STRAIGHT], 2);
+fn a_field_scores_three_for_each_finished_city() {
+    let mut s = State::with_bag(&[CITY_CAP, STRAIGHT], 2);
     put(&mut s, 0, -1, 2, None);
-    // the lane tile to the west: its northern meadow is the one that touches the town
+    // the road tile to the west: its northern field is the one that touches the city
     let north = tables().tile[STRAIGHT as usize][1].at_half[0] as usize;
     put(&mut s, -1, 0, 1, Some(north));
     assert_eq!(s.score[..2], [0, 3]);
@@ -82,8 +82,8 @@ fn a_meadow_scores_three_for_each_finished_town() {
 }
 
 #[test]
-fn lanes_score_a_point_a_tile() {
-    // the first tile's lane runs west to east
+fn roads_score_a_point_a_tile() {
+    // the first tile's road runs west to east
     let mut s = State::with_bag(&[STRAIGHT, STRAIGHT], 2);
     put(&mut s, 1, 0, 1, Some(0));
     put(&mut s, 2, 0, 1, None);
@@ -104,25 +104,25 @@ fn nobody_joins_an_occupied_feature_directly() {
 
 #[test]
 fn a_tile_that_fits_nowhere_is_set_aside() {
-    // a tile that is all town needs a side where nothing or a town shows
-    let mut s = State::with_bag(&[TOWN_CAP, FULL_TOWN, MILL_ONLY], 2);
-    put(&mut s, 0, -1, 2, None);            // the only open town side is gone
-    assert_eq!(s.aside, vec![FULL_TOWN]);
-    assert_eq!(s.now, MILL_ONLY);
+    // a tile that is all city needs a side where nothing or a city shows
+    let mut s = State::with_bag(&[CITY_CAP, FULL_CITY, MONASTERY_ONLY], 2);
+    put(&mut s, 0, -1, 2, None);            // the only open city side is gone
+    assert_eq!(s.aside, vec![FULL_CITY]);
+    assert_eq!(s.now, MONASTERY_ONLY);
     assert_eq!(s.turn, 1);
 }
 
 #[test]
-fn a_mill_scores_when_surrounded() {
-    let mut s = State::with_bag(&[MILL_ONLY; 9], 2);
+fn a_monastery_scores_when_surrounded() {
+    let mut s = State::with_bag(&[MONASTERY_ONLY; 9], 2);
     put(&mut s, 0, 1, 0, Some(0));
     for (x, y) in [(1, 1), (-1, 1), (0, 2), (1, 2), (-1, 2)] {
         put(&mut s, x, y, 0, None);
     }
     assert_eq!(s.score[0], 0);
     assert_eq!(s.around(73, 74), 6);
-    assert_eq!(s.supply[0], FOLK - 1);
-    let worth = s.worth(s.folk[0].node as usize);
+    assert_eq!(s.supply[0], MEEPLES - 1);
+    let worth = s.worth(s.meeples[0].node as usize);
     assert_eq!(worth, 7);
 }
 
@@ -141,7 +141,7 @@ fn walk(s: &State) -> Vec<(u8, HashSet<(usize, usize)>, usize)> {
                 let (t, l) = (s.shape(i), s.tiles[i]);
                 for h in 0..8usize {
                     let side = h / 2;
-                    let on = if kind == MEADOW { t.at_half[h] == g as u8 } else { h % 2 == 0 && t.at_side[side] == g as u8 };
+                    let on = if kind == FIELD { t.at_half[h] == g as u8 } else { h % 2 == 0 && t.at_side[side] == g as u8 };
                     if !on {
                         continue;
                     }
@@ -151,7 +151,7 @@ fn walk(s: &State) -> Vec<(u8, HashSet<(usize, usize)>, usize)> {
                         continue;
                     };
                     let (u, o) = (s.shape(j), (side + 2) % 4);
-                    let k = if kind == MEADOW { u.at_half[2 * o + 1 - h % 2] } else { u.at_side[o] } as usize;
+                    let k = if kind == FIELD { u.at_half[2 * o + 1 - h % 2] } else { u.at_side[o] } as usize;
                     assert_eq!(u.segs[k].kind, kind);
                     if all.insert((j, k)) {
                         todo.push((j, k));
@@ -170,8 +170,8 @@ fn check(s: &State) {
     let whole: HashMap<(usize, usize), usize> =
         features.iter().enumerate().flat_map(|(k, f)| f.1.iter().map(move |&n| (n, k))).collect();
     let mut hands = [0u8; 5];
-    s.folk.iter().for_each(|m| hands[m.seat as usize] += 1);
-    (0..s.n).for_each(|p| assert_eq!(hands[p] + s.supply[p], FOLK));
+    s.meeples.iter().for_each(|m| hands[m.seat as usize] += 1);
+    (0..s.n).for_each(|p| assert_eq!(hands[p] + s.supply[p], MEEPLES));
     for (kind, nodes, open) in &features {
         let &(i, g) = nodes.iter().next().unwrap();
         let r = s.root(i, g);
@@ -180,22 +180,22 @@ fn check(s: &State) {
         let tiles: HashSet<usize> = nodes.iter().map(|n| n.0).collect();
         assert_eq!(f.size() as usize, tiles.len());
         for p in 0..s.n {
-            let c = s.folk.iter().filter(|m| m.seat as usize == p
+            let c = s.meeples.iter().filter(|m| m.seat as usize == p
                 && nodes.contains(&(m.node as usize / MAX_SEGS, m.node as usize % MAX_SEGS))).count();
-            assert_eq!(f.folk[p] as usize, c);
+            assert_eq!(f.meeples[p] as usize, c);
         }
-        if *kind == TOWN || *kind == LANE {
+        if *kind == CITY || *kind == ROAD {
             assert_eq!(f.open as usize, *open);
-            assert!(*open > 0 || f.empty(), "a finished feature still has folk on it");
+            assert!(*open > 0 || f.empty(), "a finished feature still has meeples on it");
         }
-        let markets = nodes.iter().filter(|&&(i, g)| s.shape(i).segs[g].market).count() as i32;
+        let pennants = nodes.iter().filter(|&&(i, g)| s.shape(i).segs[g].pennant).count() as i32;
         let worth = match *kind {
-            TOWN => tiles.len() as i32 + markets,
-            LANE => tiles.len() as i32,
-            MILL => 1 + s.around(s.tiles[i].x, s.tiles[i].y),
+            CITY => tiles.len() as i32 + pennants,
+            ROAD => tiles.len() as i32,
+            MONASTERY => 1 + s.around(s.tiles[i].x, s.tiles[i].y),
             _ => {
                 let near: HashSet<usize> = nodes.iter()
-                    .flat_map(|&(i, g)| (0..8).filter(move |c| s.shape(i).segs[g].towns >> c & 1 == 1).map(move |c| (i, c)))
+                    .flat_map(|&(i, g)| (0..8).filter(move |c| s.shape(i).segs[g].cities >> c & 1 == 1).map(move |c| (i, c)))
                     .map(|n| whole[&n]).filter(|&k| features[k].2 == 0).collect();
                 3 * near.len() as i32
             }
@@ -225,7 +225,7 @@ fn random_games_hold_together() {
             }
         }
         assert_eq!(paid, s.score);
-        assert!(s.folk.is_empty());
+        assert!(s.meeples.is_empty());
         assert_eq!(s.n_tiles + s.aside.len(), N_TILES);
         for p in 0..s.n {
             assert_eq!(s.by_kind[p].iter().sum::<i32>(), s.score[p]);

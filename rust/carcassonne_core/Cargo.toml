@@ -1,12 +1,12 @@
 [package]
-name = "townlands_core"
+name = "carcassonne_core"
 version = "0.1.0"
 edition = "2021"
-description = "Townlands, a tile-laying game for 2 to 5 players: rules, bots and self-play, exposed to Python via PyO3"
+description = "Carcassonne, a tile-laying game for 2 to 5 players: rules, bots and self-play, exposed to Python via PyO3"
 publish = false
 
 [lib]
-name = "townlands_core"
+name = "carcassonne_core"
 crate-type = ["cdylib", "rlib"]
 
 [features]
