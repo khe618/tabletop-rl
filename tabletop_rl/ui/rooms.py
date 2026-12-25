@@ -553,27 +553,39 @@ class RoomManager:
             room.seats[seat] = RoomSeat("bot", name, bot=bot, replaced_by_bot=True)
             self._after_step(room)
 
-    def act(self, room: Room, token: str | None, index: int, step: int | None = None) -> int:
+    def act(self, room: Room, token: str | None, index: int, then: list[int] | None = None,
+            step: int | None = None) -> int:
         """The move ``index`` by the seat whose token is ``token``; returns that seat."""
         with room.lock:
             seat = self.require_seat(room, token)
             if room.state != "playing":
                 raise PlayError("there is no game in progress", 409)
             self._seen(room, seat)
-            self.play.act(room.session, seat, index, step)
+            self.play.act(room.session, seat, index, then, step)
             self._after_step(room)
             return seat
 
-    def view(self, room: Room, token: str | None) -> dict:
+    def undo(self, room: Room, token: str | None, step: int | None = None) -> int:
+        """Take back the last move of the seat whose token is ``token``."""
+        with room.lock:
+            seat = self.require_seat(room, token)
+            if room.state != "playing":
+                raise PlayError("there is no game in progress", 409)
+            self._seen(room, seat)
+            self.play.undo(room.session, seat, step)
+            self._after_step(room)
+            return seat
+
+    def view(self, room: Room, token: str | None, since: int | None = None) -> dict:
         """The view of the seat whose token is ``token`` (a wrong token is
-        refused), or with no token a spectator's."""
+        refused), or with no token a spectator's (``since`` as in ``PlayManager.view``)."""
         with room.lock:
             seat = self.require_seat(room, token) if token else None
             if room.session is None:
                 raise PlayError("the game has not started", 409)
             if seat is not None:
                 self._seen(room, seat)
-            out = self.play.view(room.session, seat)
+            out = self.play.view(room.session, seat, since)
             out["status"] = self._status(room)
             out["you"] = seat
             out["version"] = room.version
@@ -645,6 +657,7 @@ class RoomManager:
                 "renderer": f"/static/{plugin.renderer}",
                 "stylesheet": f"/static/{plugin.stylesheet}" if plugin.stylesheet else None,
                 "n_players": room.n_players, "options": room.options,
+                "chosen": [c["on"] for c in getattr(plugin, "play_choices", ()) if room.options.get(c["option"])],
                 # the seed determines every hand: shown to everyone once the game is over
                 "seed": room.session.seed if room.state == "over" else None,
                 "state": room.state, "version": room.version, "seats": seats,

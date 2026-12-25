@@ -37,7 +37,7 @@ async function main() {
           <a class="s-act big" href="${esc(friendsHref(game))}">Play with friends</a>
         </div>
         <p class="g-links">
-          ${game.rules ? `<a href="${esc(game.rules)}">Rules and card reference</a>` : ""}
+          ${game.rules ? (game.rules.startsWith("/") ? `<a href="${esc(game.rules)}">Rules and card reference</a>` : `<a href="${esc(game.rules)}" target="_blank" rel="noopener">Official rules</a>`) : ""}
         </p>
     </section>
 

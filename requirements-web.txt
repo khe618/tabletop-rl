@@ -14,3 +14,5 @@ psycopg[binary]>=3.2
 ./rust/wheels/azul_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
 # Catan: its rules are only in Rust (see rust/catan_core/README.md)
 ./rust/wheels/catan_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
+# Wingspan: its rules are only in Rust (see rust/wingspan_core/README.md)
+./rust/wheels/wingspan_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
