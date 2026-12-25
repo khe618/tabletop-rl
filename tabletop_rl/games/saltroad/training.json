@@ -1,0 +1,17 @@
+{
+  "game": "saltroad",
+  "env_kwargs": {"varied": 0.5},
+  "workers": 4,
+  "envs_per_worker": 128,
+  "games_per_iter": 512,
+  "items": [[34, 26, 51, [0, 26, 52, 78]]],
+  "item_width": 64,
+  "hidden": [256, 256],
+  "lr": 0.001,
+  "minibatch": 4096,
+  "epochs": 2,
+  "ent_coef": 0.03,
+  "ent_coef_final": 0.006,
+  "ent_anneal_iters": 500,
+  "ckpt_every": 100
+}

@@ -388,7 +388,7 @@ impl State {
                 self.earn(1);
                 self.draw(p, 1);
             }
-            DAWN_SINGER if self.count == 1 => self.draw(p, 1),
+            DAWN_SINGER if self.count == 1 => self.draw(p, 2),
             PATHFINDER => {
                 for _ in 0..3 {
                     if let Some(b) = self.next_card(p) {
@@ -405,24 +405,24 @@ impl State {
                     self.phase = Phase::Stow;
                 }
             }
-            WATER_SELLER => self.earn(self.count),
+            WATER_SELLER => self.earn(1 + self.count),
             RELIC_BEARER => {
                 let relics: u8 = (0..KINDS).filter(|&b| is(b, Type::Relic)).map(|b| self.seats[p].hand[b]).sum();
-                self.earn(1 + 2 * relics);
+                self.earn(2 + 2 * relics);
             }
             SAND_SWEEPER => {
-                self.earn(1);
                 if size(&self.seats[p].hand) > 0 {
                     (self.phase, self.sweeps) = (Phase::Sweep, 2);
                 }
             }
             PILGRIM => {
+                self.earn(1);
                 if (0..KINDS).any(|b| self.seats[p].hand[b] > 0 && self.can_trade(b)) {
                     self.phase = Phase::Trade;
                 }
             }
             RAIDER => {
-                self.earn(2);
+                self.earn(1);
                 if self.seats[other].bag[WATCHDOG] > 0 {
                     self.say(What::Guarded, other, None, 1, false);
                 } else if size(&self.seats[other].bag) > 0 {
@@ -445,11 +445,12 @@ impl State {
                 }
             }
             QUARTERMASTER => {
+                self.earn(1);
                 self.room += 1;
                 self.draw(p, 1);
             }
             RECRUITER => {
-                self.earn(1);
+                self.earn(2);
                 self.cheaper = true;
                 self.say(What::Cheaper, p, None, 2, false);
             }
@@ -459,7 +460,6 @@ impl State {
                     self.seats[p].hand[SACK] += 1;
                     self.say(What::Gain, p, Some(SACK), 1, false);
                 }
-                self.gain(p, SAND);
             }
             GLASSBLOWER => {
                 let n = std::mem::take(&mut self.seats[p].hand[SAND]);
@@ -469,15 +469,15 @@ impl State {
                 }
             }
             BACKTRACKER if size(&self.seats[p].discard) > 0 => self.phase = Phase::Recover,
-            CARAVAN_MASTER => self.draw(p, usize::from(self.count.min(4))),
+            CARAVAN_MASTER => self.draw(p, usize::from(self.count.clamp(2, 4))),
             SMUGGLER => {
-                self.earn(4);
+                self.earn(5);
                 self.gain(p, SAND);
             }
             CHRONICLER => self.draw(p, 2),
             _ => {
                 if k == WATCHDOG {
-                    self.earn(1);
+                    self.draw(p, 1);
                 }
             }
         }

@@ -62,13 +62,13 @@ fn a_day_ends_by_itself_when_nothing_can_be_bought() {
 
 #[test]
 fn daylight() {
-    let mut s = table(&[DAWN_SINGER, DAWN_SINGER, SMUGGLER, SMUGGLER, SMUGGLER], &[PINCH]);
+    let mut s = table(&[DAWN_SINGER, DAWN_SINGER, SMUGGLER, SMUGGLER, SMUGGLER], &[PINCH, PINCH, PINCH]);
     go(&mut s, &[PLAY + DAWN_SINGER]);
-    assert_eq!((s.light, s.seats[0].hand[PINCH]), (3, 1));
+    assert_eq!((s.light, s.seats[0].hand[PINCH]), (3, 2));
     go(&mut s, &[PLAY + DAWN_SINGER]);
     assert_eq!(s.light, 3);
     go(&mut s, &[PLAY + SMUGGLER, PLAY + SMUGGLER, PLAY + SMUGGLER]);
-    assert_eq!((s.light, s.salt, s.seats[0].discard[SAND]), (0, 12, 3));
+    assert_eq!((s.light, s.salt, s.seats[0].discard[SAND]), (0, 15, 3));
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn choices() {
     let mut s = table(&[SAND_SWEEPER, SAND, PINCH, PINCH], &[]);
     let before = total(&s);
     go(&mut s, &[PLAY + SAND_SWEEPER, CHOOSE + SAND, CHOOSE + PINCH]);
-    assert_eq!((s.phase, s.salt, total(&s)), (Phase::Road, 1, before - 2));
+    assert_eq!((s.phase, s.salt, total(&s)), (Phase::Road, 0, before - 2));
 
     let mut s = table(&[PILGRIM, SAND, IDOL], &[]);
     go(&mut s, &[PLAY + PILGRIM]);
@@ -105,15 +105,15 @@ fn choices() {
 fn what_company_pays() {
     let mut s = table(&[WATCHDOG, WATER_SELLER, RELIC_BEARER, IDOL, TRINKET], &[]);
     go(&mut s, &[PLAY + WATCHDOG, PLAY + WATER_SELLER, PLAY + RELIC_BEARER]);
-    assert_eq!(s.salt, 1 + 2 + 5);
+    assert_eq!(s.salt, 3 + 6);
 
     let mut s = table(&[GLASSBLOWER, SAND, SAND, SALT_DIGGER], &[]);
     go(&mut s, &[PLAY + GLASSBLOWER, PLAY + SALT_DIGGER]);
-    assert_eq!((s.salt, s.seats[0].hand[SACK], s.seats[0].discard[SAND]), (4, 1, 1));
+    assert_eq!((s.salt, s.seats[0].hand[SACK], s.seats[0].discard[SAND]), (4, 1, 0));
 
     let mut s = table(&[RECRUITER, RECRUITER, SLAB], &[]);
     go(&mut s, &[PLAY + RECRUITER, PLAY + RECRUITER, DONE]);
-    assert_eq!((s.salt, s.cost(WATCHDOG), s.cost(PILGRIM), s.cost(IDOL)), (6, 1, 3, 6));
+    assert_eq!((s.salt, s.cost(WATCHDOG), s.cost(PILGRIM), s.cost(IDOL)), (8, 1, 3, 6));
 
     let mut s = table(&[QUARTERMASTER, CARAVAN_MASTER, SACK, IDOL], &[SAND, SAND, PINCH, PINCH]);
     go(&mut s, &[PLAY + QUARTERMASTER, PLAY + CARAVAN_MASTER]);
@@ -189,7 +189,7 @@ fn varied_deals_are_even() {
 #[test]
 fn a_redeal_changes_only_what_is_hidden() {
     let (mut s, mut rng) = (State::deal(8), Rng(1));
-    (0..60).for_each(|_| {
+    (0..50).for_each(|_| {
         let a = bots::act(2, &s, &mut rng);
         s.step(a).unwrap();
     });

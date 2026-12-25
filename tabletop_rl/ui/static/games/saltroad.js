@@ -78,7 +78,7 @@ function nowHtml(s) {
   const { ctx, view, legal } = s, done = legal.find((m) => m.kind === "done");
   if (view.over) {
     const w = view.leader;
-    return `<div class="sr-now"><p class="sr-ask">${esc(ctx.seats[w].name)} wins with ${view.seats[w].prestige} prestige to ${view.seats[1 - w].prestige}.</p></div>`;
+    return `<div class="sr-now"><p class="sr-ask">${ctx.seats[w].name === "You" ? "You win" : `${esc(ctx.seats[w].name)} wins`} with ${view.seats[w].prestige} prestige to ${view.seats[1 - w].prestige}.</p></div>`;
   }
   const p = view.to_act[0], who = esc(ctx.seats[p].name), mine = legal.length > 0, road = view.phase === "road", ask = ASKS[view.phase];
   let words, label = "";
