@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 import inspect
+import json
 import re
 import sys
 from pathlib import Path
@@ -125,6 +126,26 @@ def test_landing_names_no_game_or_bot(client):
         low = text.lower()
         for word in ("wonders", "seven_wonders", "v2/latest", "million"):
             assert word not in low
+
+
+def test_home_highlights_and_insights(client):
+    """A few games are highlighted, and findings are there for games that aren't on the site yet too."""
+    from tabletop_rl.ui.app import HIGHLIGHTS
+    games = {g["name"]: g["about"] for g in client.get("/api/games").json() if g.get("about")}
+    places = {n: a["highlight"] for n, a in games.items() if "highlight" in a}
+    assert places == {n: i for i, n in enumerate(HIGHLIGHTS) if n in games} and len(places) >= 3
+    for n, about in games.items():
+        if "insight" in about:
+            assert client.get(about["insight"]).json()["title"], n
+    assert "insight" in games["seven_wonders"] and "insight" in games["wingspan"]
+    static = ROOT / "tabletop_rl" / "ui" / "static"
+    kinds = set(re.search(r"const KINDS = {(.*?)}", (static / "insights.js").read_text(encoding="utf-8"))[1].replace(" ", "").split(","))
+    for f in (static / "games").glob("*_insight.json"):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        assert d["kind"] in kinds and d["note"] and d["measure"] and d["games"] >= 1000 and d["players"] > 1, f.name
+        for r in d["rows"] if d["kind"] == "bars" else ():
+            assert r["value"] >= 0 and (not d.get("percent") or r["value"] <= 1), f.name
+            assert "pic" not in r or client.get(r["pic"]).status_code == 200, r["name"]
 
 
 def test_home_example_review(client):
