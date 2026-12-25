@@ -123,13 +123,18 @@ UPSERT = """
 INSERT INTO saved_games (path, game, shared, log) VALUES (%s, %s, %s, %s)
 ON CONFLICT (path) DO UPDATE SET shared = EXCLUDED.shared, log = EXCLUDED.log
 """
-# no row comes back if another server has it by now
+# (a new game's; no row comes back if another server has it by now)
 KEEP = """
 INSERT INTO live_games (key, game, owner, expires_at, users, state)
 VALUES (%s, %s, %s, now() + make_interval(secs => %s), %s::bigint[], %s)
 ON CONFLICT (key) DO UPDATE SET saved_at = now(), expires_at = EXCLUDED.expires_at,
     users = EXCLUDED.users, state = EXCLUDED.state WHERE live_games.owner = EXCLUDED.owner
 RETURNING key
+"""
+# Later on a missing row stays missing: another server finished the game, or it ran out.
+KEEP_ON = """
+UPDATE live_games SET saved_at = now(), expires_at = now() + make_interval(secs => %s), users = %s::bigint[], state = %s
+WHERE key = %s AND owner = %s
 """
 
 
@@ -151,6 +156,7 @@ class SavedGames:
         self._waiting: OrderedDict[str, tuple[str, bool, bytes, list[dict]]] = OrderedDict()
         # by key: (game, users, seconds to keep it, JSON), or None to remove the row
         self._live: OrderedDict[str, tuple[str, list[int], float, bytes] | None] = OrderedDict()
+        self._written: set[str] = set()     # keys that this server has had a row for
         self._tidied: float | None = None
         self.owner = secrets.token_hex(8)
         self.on_lost: Callable[[str], None] | None = None      # called with the key of a game another server took over
@@ -247,6 +253,7 @@ class SavedGames:
                     if self._waiting.get(path) is item:     # not replaced meanwhile
                         del self._waiting[path]
                 for key, item in live.items():
+                    (self._written.discard if item is None else self._written.add)(key)
                     if key in self._live and self._live[key] is item:
                         del self._live[key]
                 self._cv.notify_all()                       # ``settle`` may be waiting
@@ -268,7 +275,11 @@ class SavedGames:
                 con.execute("DELETE FROM live_games WHERE key = %s AND owner = %s", (key, self.owner))
                 continue
             game, users, seconds, text = item
-            if con.execute(KEEP, (key, game, self.owner, seconds, users, gzip.compress(text))).fetchone() is None:
+            if key in self._written:
+                if con.execute(KEEP_ON, (seconds, users, gzip.compress(text), key, self.owner)).rowcount == 0 and \
+                        con.execute("SELECT 1 FROM live_games WHERE key = %s", (key,)).fetchone():
+                    lost.append(key)
+            elif con.execute(KEEP, (key, game, self.owner, seconds, users, gzip.compress(text))).fetchone() is None:
                 lost.append(key)
         now = time.monotonic()
         if live and (self._tidied is None or now - self._tidied >= TIDY_EVERY):
@@ -325,7 +336,11 @@ class SavedGames:
                 return json.loads(item[3]) if item else None
         rows = self._read("UPDATE live_games SET owner = %s WHERE key = %s AND expires_at > now() RETURNING state",
                           (self.owner, key))
-        return json.loads(gzip.decompress(bytes(rows[0][0]))) if rows else None
+        if not rows:
+            return None
+        with self._cv:
+            self._written.add(key)
+        return json.loads(gzip.decompress(bytes(rows[0][0])))
 
     def taken(self, keys: list[str]) -> list[str]:
         """Those of ``keys`` that belong to another server by now."""

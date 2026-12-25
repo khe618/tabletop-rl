@@ -148,6 +148,18 @@ def test_two_servers_during_a_deploy(servers, pg):  # noqa: F811
     assert b.db.take(f"game:{sid}")["session"]["moves"] and len(b.db.take(f"game:{sid}")["session"]["moves"]) == 1
 
 
+def test_a_late_write_does_not_bring_back_a_finished_game(servers, pg):  # noqa: F811
+    old, new = servers().db, servers().db
+    old.keep("game:x", GAME, {"n": 1}, [], 900)
+    assert until(lambda: old.live_waiting == 0)
+    assert new.take("game:x") == {"n": 1}
+    new.forget("game:x")
+    assert until(lambda: new.live_waiting == 0)
+    old.keep("game:x", GAME, {"n": 2}, [], 900)
+    assert until(lambda: old.live_waiting == 0)
+    assert rows(pg) == []
+
+
 def test_a_game_that_an_update_changed(servers, monkeypatch):
     a = servers()
     sid, url, h = new_solo(a, moves=2)
