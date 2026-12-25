@@ -117,7 +117,7 @@ def main(argv=None) -> int:
     part = max(1, a.games // (2 * a.workers))
     buf = []
     with one_thread_pool(a.workers) as pool:
-        begin = time.time()                # not counting the workers' start
+        begin = time.time()         # starting the workers does not count, so a short run still gets a round
         while time.time() - begin < a.minutes * 60:
             t0 = time.time()
             params = state_dict_to_params(model.state_dict())

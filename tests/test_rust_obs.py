@@ -5,7 +5,7 @@ information rule, and the ``VecEnv`` stepping contract.
 Each trajectory starts from the same deal in both (a Python deal loaded into
 Rust with ``set_state``, or a Rust deal loaded into Python), then both receive
 the same actions. At every decision every seat's observation and mask must be
-identical. The default run plays 500 trajectories; ``WONDERS_RUST_FULL=1``
+identical. A third of the games are for four to seven players. The default run plays 500 trajectories; ``WONDERS_RUST_FULL=1``
 plays 2,000.
 """
 
@@ -25,7 +25,7 @@ wc = pytest.importorskip(
 from tabletop_rl.games.seven_wonders.engine.cards import load_wonders  # noqa: E402
 from tabletop_rl.games.seven_wonders.engine.game import ACTION_SIZE, index_action, step as engine_step  # noqa: E402
 from tabletop_rl.games.seven_wonders.engine.state import State  # noqa: E402
-from tabletop_rl.games.seven_wonders.env import OBS_DIM, OBS_LAYOUT, SevenWondersEnv  # noqa: E402
+from tabletop_rl.games.seven_wonders.env import OBS_DIM, OBS_LAYOUT, SevenWondersEnv, obs_layout  # noqa: E402
 from tabletop_rl.games.seven_wonders.sim import choose_wonders  # noqa: E402
 
 FULL = os.environ.get("WONDERS_RUST_FULL") == "1"
@@ -38,20 +38,21 @@ REWARD_KW = [dict(), dict(margin_coef=0.05, margin_clip=5.0), dict(margin_coef=0
 
 def setup_for(i: int):
     """(wonders, sides, rust_deal, env kwargs) of trajectory ``i``: half force
-    one or two power wonders, a sixth are dealt by Rust."""
+    one or two power wonders, a sixth are dealt by Rust, a third seat four to seven."""
     rng = random.Random(f"obs-setup:{i}")
+    n = 4 + i // 3 % 4 if i % 3 == 2 else 3
     if i % 2 == 1:
         forced = rng.sample(POWER_SIDES, rng.randint(1, 2))
         if len({w for w, _ in forced}) < len(forced):
             forced = forced[:1]
         others = [w for w in WONDER_IDS if w not in {f[0] for f in forced}]
-        rest = rng.sample(others, 3 - len(forced))
+        rest = rng.sample(others, n - len(forced))
         seats = forced + [(w, rng.choice(("day", "night"))) for w in rest]
         rng.shuffle(seats)
         w, s = [w for w, _ in seats], [s for _, s in seats]
     else:
-        w, s = choose_wonders(i, 3)
-    return w, s, i % 6 == 5, REWARD_KW[i % len(REWARD_KW)]
+        w, s = choose_wonders(i, n)
+    return w, s, i % 12 in (5, 6), {"n_players": n, **REWARD_KW[i // 3 % len(REWARD_KW)]}
 
 
 def choose(rng: random.Random, env: SevenWondersEnv, p: int, build_heavy: bool) -> int:
@@ -86,11 +87,11 @@ def compare_all(env, venv, where: str, stats: dict) -> None:
     s = env.state
     e, seats = venv.to_act()
     assert list(seats) == env.to_act() and all(e == 0), where
-    for p in range(3):
+    for p in range(s.n_players):
         po = env.observe(p)
         ro = venv.observe(0, p)
         if not np.array_equal(po, ro):
-            bad = [k for k, sl in OBS_LAYOUT.items() if "." in k or k in (
+            bad = [k for k, sl in env.obs_layout.items() if "." in k or "far" in k or k in (
                 "hand", "track_left", "track_right", "gone", "own_discards", "discard_options",
                 "held_kind", "held_card", "pay_options", "age", "turn", "decision", "progress",
                 "discard_count") if not np.array_equal(po[sl], ro[sl])]
@@ -103,10 +104,10 @@ def compare_all(env, venv, where: str, stats: dict) -> None:
 
 def test_observations_rewards_and_masks_match_python():
     stats = {"obs": 0}
-    buf = np.zeros((3, OBS_DIM), np.float32)
-    mbuf = np.zeros((3, ACTION_SIZE), bool)
+    mbuf = np.zeros((7, ACTION_SIZE), bool)
     for i in range(N_TRAJ):
         env, venv = start_pair(i)
+        buf = np.zeros((7, env.spec.obs_dim), np.float32)
         rng = random.Random(i * 31 + 7)
         build_heavy = i % 4 != 3
         k = 0
@@ -131,6 +132,7 @@ def test_observations_rewards_and_masks_match_python():
         pr, rr = env.rewards(), venv.rewards(0)
         assert rr.dtype == np.float32 and np.array_equal(pr, rr), (i, pr, rr)
         assert venv.scores(0) == env.score_breakdown()
+        assert wc.obs_layout(env.n_players) == [(k, sl.start, sl.stop) for k, sl in obs_layout(env.n_players).items()]
         stats["games"] = stats.get("games", 0) + 1
     print(f"\nobs parity: {stats}")
     for kind in ("pick", "pay", "discard_build", "seventh"):
@@ -262,5 +264,7 @@ def test_vecenv_rejects_bad_input():
     with pytest.raises(ValueError):
         venv.observe_into(np.zeros((1, OBS_DIM), np.float32), [0, 1], [0, 0])
     with pytest.raises(ValueError):
-        wc.VecEnv(1, n_players=4)
+        wc.VecEnv(1, n_players=8)
+    with pytest.raises(ValueError):
+        venv.fork(wc.VecEnv(1, n_players=4), 0, 0, [0], [0])
     assert venv.game(0).decisions == 0

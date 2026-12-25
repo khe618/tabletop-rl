@@ -157,7 +157,7 @@ def bot_counts(meta: dict, usual: int) -> tuple[int, ...]:
 
 def table_size(raw: dict, usual: int) -> int:
     """How many played a saved game. Logs from before games had several counts may not say."""
-    return raw.get("n_players") or len(raw.get("seats") or ()) or usual
+    return raw.get("n_players") or len(raw.get("seats") or raw.get("players") or ()) or usual
 
 
 class AgentCatalog:

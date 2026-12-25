@@ -109,8 +109,8 @@ impl VecEnv {
                         margin_coef = 0.01, margin_clip = 20.0))]
     fn new(n_envs: usize, seed: u64, n_players: usize, wonders: Option<Vec<String>>,
            sides: Option<Vec<String>>, margin_coef: f64, margin_clip: f64) -> PyResult<Self> {
-        if n_players != 3 {
-            return Err(verr("VecEnv supports 3 players only (the observation is 3-seat)"));
+        if !(game::MIN_PLAYERS..=game::MAX_PLAYERS).contains(&n_players) {
+            return Err(verr("n_players out of range"));
         }
         let d = data();
         let wonders = match wonders {
@@ -146,7 +146,7 @@ impl VecEnv {
     }
     #[getter]
     fn obs_dim(&self) -> usize {
-        obs::obs_dim()
+        obs::obs_dim(self.n)
     }
     #[getter]
     fn action_dim(&self) -> usize {
@@ -169,6 +169,9 @@ impl VecEnv {
     fn set_state(&mut self, env_id: i64, state: &Bound<'_, PyDict>, keep_tracking: bool) -> PyResult<()> {
         self.slot(env_id)?;
         let g = Game::from_state_dict(state)?.g;
+        if g.n != self.n {
+            return Err(verr(format!("a game for {} players in a VecEnv for {}", g.n, self.n)));
+        }
         let seed = g.seed.unwrap_or(0) as u64;
         let s = &mut self.slots[env_id as usize];
         if keep_tracking {
@@ -188,6 +191,9 @@ impl VecEnv {
         let (ids, seeds) = (idx_vec(env_ids)?, idx_vec(seeds)?);
         if ids.len() != seeds.len() || seat >= self.n {
             return Err(verr("env_ids and seeds differ in length, or the seat is out of range"));
+        }
+        if src.n != self.n {
+            return Err(verr("the two VecEnvs differ in their number of players"));
         }
         let from = src.slot(src_env)?;
         for (&e, &sd) in ids.iter().zip(&seeds) {
@@ -222,7 +228,7 @@ impl VecEnv {
         let envs = idx_vec(env_ids)?;
         let seats = idx_vec(seats)?;
         self.check_pairs(&envs, &seats)?;
-        let dim = obs::obs_dim();
+        let dim = obs::obs_dim(self.n);
         let shape = buf.shape().to_vec();
         if shape[1] != dim || shape[0] < envs.len() {
             return Err(verr(format!("buffer shape {shape:?}, need ({}+, {dim})", envs.len())));
@@ -285,7 +291,7 @@ impl VecEnv {
     /// Observation of one seat (a new float32 array; for tests and tools).
     fn observe<'py>(&mut self, py: Python<'py>, env_id: i64, seat: usize) -> PyResult<Bound<'py, PyArray1<f32>>> {
         self.check_pairs(&[env_id], &[seat as i64])?;
-        let mut out = vec![0f32; obs::obs_dim()];
+        let mut out = vec![0f32; obs::obs_dim(self.n)];
         let s = &self.slots[env_id as usize];
         obs::observe(&s.g, &s.trk, seat, &mut out, &mut self.mask_buf);
         Ok(PyArray1::from_vec(py, out))
