@@ -72,6 +72,21 @@ class AzulPlugin:
         "players": "2 players",
         "length": "5 rounds, about 25 turns each",
         "image": "/static/games/azul.jpg",
+        "sample": "@samples/azul/azul-v1-agent-selfplay_seed5.json",     # scripts/make_play_sample.py
+        "learned": ("It began knowing only the rules and played about 780,000 games against itself, thinking ahead in "
+                    "each and learning from what it found. Before each move it looks at up to 800 ways the rest of the "
+                    "round could go."),
+        "bot": {     # thinking ahead as on the site, 400 games against each
+            "name": "azul-v1",
+            "trained_games": 782080,
+            "wins": [
+                {"vs": "planner bots", "rate": 1.0},
+                {"vs": "simple bots", "rate": 1.0},
+                {"vs": "random bots", "rate": 1.0},
+            ],
+            "avg_score": 72.4,          # against planner bots
+            "opp_avg_score": 34.4,
+        },
         "credit": ("Azul is a game by Michael Kiesling, published by Next Move Games. This is an unofficial fan project "
                    "with its own artwork; the name and the game belong to their owners."),
         "official_rules": "https://cdn.svc.asmodee.net/production-nextmove/uploads/sites/4/2024/06/EN-Azul-Mini-Rule-Book_LOW_RES.pdf",
