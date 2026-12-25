@@ -17,6 +17,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 from test_saved import GAME, first_move, pg, until  # noqa: E402, F401
 
 from tabletop_rl.ui.accounts import SESSION_COOKIE, SIGNIN_COOKIE, Accounts, safe_next  # noqa: E402
+from tabletop_rl.ui import app as app_module  # noqa: E402
+from tabletop_rl.ui.analysis import VERSION as ANALYSIS, fingerprint  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 from tabletop_rl.ui.saved import SavedGames  # noqa: E402
 
@@ -212,6 +214,93 @@ def test_games_follow_the_account(app, google, pg):  # noqa: F811
                           "numbers": {"played": 0, "won": 0, "agreed": 0, "decisions": 0}}
 
 
+def profile(c):
+    r = c.get("/api/me/profile")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    return r.json()
+
+
+def test_a_profile_is_the_accounts_own(app, google, pg, tmp_path, monkeypatch):  # noqa: F811
+    assert browser(app).get("/api/me/profile").status_code == 401
+    zed, ann = sign_in(app, google, name="Zed"), sign_in(app, google, "g-2", "Ann")
+    link = profile(zed)["link"]
+    assert profile(zed) == {"name": "Zed", "since": time.strftime("%Y-%m-%d", time.gmtime()), "link": link, "pending": 0, "games": []}
+    paths = [play_solo(zed), play_solo(zed)]
+    play_solo(browser(app), "Zed")                                # a guest's
+    assert until(lambda: app.state.db.waiting == 0)
+    assert profile(ann)["games"] == []
+    for p in paths:                                               # only the database has them now
+        (tmp_path / p).unlink()
+    monkeypatch.setattr(app_module, "FACTS_SECONDS", 0)           # one game a visit
+    assert [profile(zed)["pending"], profile(zed)["pending"]] == [1, 0]
+    monkeypatch.setattr(app_module, "facts_of", lambda *a: pytest.fail("worked out again"))
+    (g,) = profile(zed)["games"]
+    assert (g["name"], g["played"], sum(g["places"]), g["even"]) == (GAME, 2, 2, .667)
+    assert g["against"] == [{"who": "scripted", "played": 2, "won": g["won"], "even": .667}]
+    assert g["score"]["path"] in paths and sum(p["mine"] for p in g["parts"]) == pytest.approx(g["score"]["average"], abs=.5)
+    assert zed.post("/api/me/delete", json={"confirm": True}, headers=ORIGIN).status_code == 200
+    assert zed.get("/api/me/profile").status_code == 401
+
+
+def test_anyone_can_see_a_public_profile(app, google, pg):  # noqa: F811
+    zed, visitor = sign_in(app, google, name="Zed"), browser(app)
+    listed, unlisted, claimed = play_solo(zed), play_solo(zed), play_solo(visitor, "Ann")
+    assert until(lambda: app.state.db.waiting == 0)
+    with psycopg.connect(pg) as con:
+        con.execute("UPDATE saved_games SET shared = false WHERE path = %s", (unlisted,))
+        con.execute("INSERT INTO user_games (user_id, path, played) SELECT user_id, %s, false FROM user_games WHERE path = %s", (claimed, listed))
+    link = profile(zed)["link"]
+    assert visitor.get(link).status_code == 200
+    d = visitor.get(f"/api{link}").json()
+    assert set(d) == {"name", "since", "link", "pending", "games"} and d["name"] == "Zed"
+    assert d["games"][0]["played"] == 1 and profile(zed)["games"][0]["played"] == 2
+    mine = visitor.get(f"/api{link}/games").json()
+    assert [g["path"] for g in mine["games"]] == [listed] and "numbers" not in mine
+    assert unlisted not in json.dumps([d, mine]) and "g-1" not in json.dumps([d, mine])
+    who = [visitor.get("/api/players", params={"log": p}).json()["players"] for p in (listed, unlisted, claimed, "nope")]
+    assert who == [[{"seat": 0, "id": link.rsplit("/", 1)[1]}], [], [], []]
+    nameless = sign_in(app, google, "g-3")                        # nothing to show until they choose a name
+    for gone in (profile(nameless)["link"], "/players/" + "0" * 12, "/players/1"):
+        assert visitor.get(f"/api{gone}").status_code == visitor.get(f"/api{gone}/games").status_code == 404
+    assert zed.post("/api/me/delete", json={"confirm": True}, headers=ORIGIN).status_code == 200
+    assert visitor.get(f"/api{link}").status_code == 404
+    assert visitor.get("/api/players", params={"log": listed}).json() == {"players": []}
+
+
+def test_a_database_from_before_profiles_gets_them(app, google, pg):  # noqa: F811
+    sign_in(app, google, name="Zed"), sign_in(app, google, "g-2", "Ann")
+    with psycopg.connect(pg) as con:
+        con.execute("ALTER TABLE users DROP COLUMN public_id")
+        con.execute("ALTER TABLE user_games DROP COLUMN facts")
+    db = SavedGames(pg)
+    assert until(lambda: db.ready)
+    db.close()
+    with psycopg.connect(pg) as con:
+        assert con.execute("SELECT count(DISTINCT public_id) FROM users").fetchone() == (2,)
+        con.execute("SELECT facts FROM user_games")
+
+
+def test_a_profile_catches_up(app, google, pg, tmp_path):  # noqa: F811
+    """With an analysis finished later, facts of an older version and a game that can't be read."""
+    zed = sign_in(app, google, name="Zed")
+    a, b = play_solo(zed), play_solo(zed)
+    assert until(lambda: app.state.db.waiting == 0)
+    assert profile(zed)["pending"] == 0
+    with psycopg.connect(pg) as con:
+        assert [f["analysed"] for f, in con.execute("SELECT facts FROM user_games")] == [False, False]
+        con.execute("UPDATE user_games SET facts = '{\"v\": 0}' WHERE path = %s", (b,))
+    raw = json.loads((tmp_path / a).read_text())
+    app.state.db.put_analysis(a, json.dumps({"v": ANALYSIS, "of": fingerprint(raw), "wins": {}, "moves": {}}))
+    assert profile(zed)["games"][0]["played"] == 2
+    with psycopg.connect(pg) as con:
+        assert dict(con.execute("SELECT path, facts->>'analysed' FROM user_games").fetchall()) == {a: "true", b: "false"}
+        assert "Zed" not in str(con.execute("SELECT facts FROM user_games").fetchall())
+        con.execute("UPDATE user_games SET facts = NULL WHERE path = %s", (b,))
+    (tmp_path / b).write_text(json.dumps({"game": GAME}))
+    d = profile(zed)
+    assert d["pending"] == 1 and d["games"][0]["played"] == 1
+
+
 def test_rooms_link_each_seat_to_its_account(app, google, pg):  # noqa: F811
     zed, ann, late = sign_in(app, google, "z", "Zed"), sign_in(app, google, "a", "Ann"), sign_in(app, google, "l", "Lee")
     d = zed.post("/api/rooms", json={"game": GAME, "name": "Zed"}).json()
@@ -363,5 +452,6 @@ def test_with_the_database_down_people_play_as_guests(app, google, monkeypatch):
 def test_no_accounts_unless_configured(tmp_path):
     c = TestClient(create_app(tmp_path, runs_dir=tmp_path / "none", public=True))
     assert c.get("/api/me").json() == {"available": False, "user": None}
-    for path in ("/auth/google", "/auth/google/callback", "/api/me/games"):
+    for path in ("/auth/google", "/auth/google/callback", "/api/me/games", "/api/me/profile", "/api/players/" + "0" * 12):
         assert c.get(path).status_code == 404
+    assert c.get("/api/players", params={"log": "x"}).json() == {"players": []}
