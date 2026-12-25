@@ -49,7 +49,7 @@
       <div class="overlay-head"><b>Details</b><button class="icon-btn overlay-close" id="close-drawer" aria-label="Close details">✕</button></div>
       <section id="wins-section" class="dsec" hidden>
         <h2 class="dsec-h">Chance to win <button class="ask" id="wins-how" aria-expanded="false" aria-controls="wins-note" title="How this is worked out">?</button></h2>
-        <p id="wins-note" class="hint" hidden>The bot plays the rest of the game many times from each position, with the hidden cards dealt again, and counts who wins. A move's cost is how much less often you win after it than after the best move tried. Differences small enough to be luck show as ≈.</p>
+        <p id="wins-note" class="hint" hidden>The bot plays the rest of the game many times from each position, with the hidden cards dealt again, and counts who wins. Where whole games would take too long, it plays on for one round and judges each player's chance from there. A move's cost is how much less often you win after it than after the best move tried. Differences small enough to be luck show as ≈.</p>
         <div id="wins-wait" class="wait" hidden><span></span><i><i></i></i></div>
         <div id="wins"></div>
       </section>
@@ -57,7 +57,7 @@
         <h2 class="dsec-h">Each player's outlook</h2>
         <div id="outlook-names"></div>
         <div id="outlook"></div>
-        <p class="hint">+1: expected to finish first. −1: last.</p>
+        <p class="hint">The bot's estimate: +1 means it expects the player to finish first, −1 last. The lead in points counts a little too, so it can go slightly past either.</p>
       </section>
       <p id="profiles" class="hint" hidden></p>
       <section class="dsec">
