@@ -101,12 +101,12 @@ class TicketToRidePlugin:
             "name": "ttr3",
             "trained_games": 1198080,
             "wins": [
-                {"vs": "builder bots", "rate": 0.941},
-                {"vs": "sprinter bots", "rate": 0.992},
+                {"vs": "builder bots", "rate": 0.937},
+                {"vs": "sprinter bots", "rate": 0.993},
                 {"vs": "random bots", "rate": 1.0},
             ],
-            "avg_score": 112.9,         # against the builders, the strongest of them
-            "opp_avg_score": 47.3,
+            "avg_score": 112.7,         # against the builders, the strongest of them
+            "opp_avg_score": 47.4,
         },
         "learned": ("It began by copying a simple scripted bot that builds for its tickets, and then learned by "
                     "playing, mostly against itself. It sees what you would see in its seat: its own cards and "
