@@ -339,3 +339,31 @@
   :where(.game-wingspan) .hand-l .foods { gap: 2px; }
   :where(.game-wingspan) .hand-l .fd { width: 20px; height: 20px; }
 }
+
+/* what is happening: a layer over the table (wingspan_motion.js) and the words for it */
+:where(.game-wingspan).ws-mv { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; }
+:where(.game-wingspan) .mv { position: absolute; transform: translate(-50%, -50%); will-change: transform; }
+:where(.game-wingspan) .mv-food .fd { display: block; width: 30px; height: 30px; box-shadow: 0 0 0 2px #fff, 0 4px 10px rgba(16, 35, 29, .4); }
+:where(.game-wingspan) .mv-egg svg { display: block; width: 22px; height: 26px; overflow: visible; fill: var(--egg); stroke: #3d7a80; stroke-width: 1.4; filter: drop-shadow(0 3px 4px rgba(16, 35, 29, .35)); }
+:where(.game-wingspan) .mv-bird { width: 92px; height: 70px; padding: 5px; border-radius: 8px; background: var(--card); box-shadow: 0 6px 16px rgba(16, 35, 29, .35); }
+:where(.game-wingspan) .mv-back { width: 44px; height: 60px; border-radius: 6px; background: var(--ink); border: 3px solid #fff; box-shadow: 0 5px 13px rgba(16, 35, 29, .4); }
+:where(.game-wingspan) .mv-show { filter: drop-shadow(0 14px 34px rgba(16, 35, 29, .5)); }
+:where(.game-wingspan) .mv-show .bcard { width: 250px; height: auto; }
+:where(.game-wingspan) .mv-show .bcard .pic { height: 160px; flex: none; }
+:where(.game-wingspan) .mv-show .bcard .pw { max-height: none; font-size: 13px; }
+:where(.game-wingspan) .mv-pts { background: var(--ink); color: #fff; border-radius: 12px; padding: 2px 10px; font-size: 17px; font-weight: 600; }
+:where(.game-wingspan) .mv-pts.less { background: #9b3322; }
+:where(.game-wingspan) .mv-power { outline: 3px solid var(--mark); outline-offset: 1px; animation: ws-power 1.5s ease-out; }
+@keyframes ws-power { 0% { outline-offset: 12px; outline-color: transparent; } 25% { outline-offset: 1px; outline-color: var(--mark); } }
+:where(.game-wingspan) .mv-used { outline: 3px solid var(--ink); outline-offset: 1px; }
+:where(.game-wingspan) .mv-roll .die { animation: ws-roll .6s ease-in-out; }
+:where(.game-wingspan) .mv-roll .die:nth-child(2n) { animation-direction: reverse; }
+@keyframes ws-roll { 0% { transform: rotate(-200deg) translateY(-14px); } 45% { transform: rotate(40deg) translateY(-9px); } 75% { transform: rotate(-12deg); } }
+:where(.game-wingspan) .qbox.told { background: var(--ink); border-color: var(--ink); color: #fff; }
+:where(.game-wingspan) .told button { background: none; border-color: #8ba399; color: #fff; }
+:where(.game-wingspan) .told button:hover { border-color: #fff; }
+:where(.game-wingspan) .side > .snd { align-self: flex-end; margin: -4px 0 -14px; }
+:where(.game-wingspan) .narrow .side .snd { display: none; }
+:where(.game-wingspan) .slim .snd { flex: none; padding: 6px 0; }
+:where(.game-wingspan) .narrow .told { flex-direction: row; align-items: center; }
+@media (prefers-reduced-motion: reduce) { :where(.game-wingspan) :is(.mv-power, .mv-roll .die) { animation: none; } }

@@ -8,6 +8,7 @@ The renderer is ``ui/static/games/wingspan.js``. A view is one decision:
 - ``players``: ``food``, ``board`` (rows of birds with ``eggs``, ``cached``,
   ``tucked``), ``hand`` (None: not to be seen), ``hand_n``, ``bonus`` (likewise),
   ``score`` by category, ``turns_left``;
+- ``cause``: the answer that led here, for the table to show (see ``_cause``);
 - ``ask``: the question for the viewer, or in a replay the one answered next
   (see ``_ask``); None if there is none.
 
@@ -36,6 +37,8 @@ TURNS = (8, 7, 6, 5)
 ALL = "all"            # a viewer who may know everything: a replay
 CATEGORY_LABELS = {"birds": "Birds", "bonus_cards": "Bonus cards", "goals": "Round goals", "eggs": "Eggs",
                    "cached_food": "Cached food", "tucked_cards": "Tucked cards"}
+# answers that name no card from a hand
+OPEN_ANSWERS = {"gain_food", "lay_eggs", "draw_cards", "die", "place", "tray", "deck", "reroll", "yes", "no", "done"}
 WHEN = {"brown": "When its row is used", "white": "When played", "pink": "Once between your turns"}
 
 
@@ -358,6 +361,7 @@ class WingspanPlugin:
         s["done"] = env.done
         s["setup"] = any(p["setup"] < 3 for p in s["players"])
         s["scores"] = g.scores()
+        s["last"] = env.last
         s["asked"] = {}
         for p in env.to_act():
             d = g.current(p)
@@ -372,6 +376,10 @@ class WingspanPlugin:
 
     def play_view(self, env, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
         return self._view(self.play_snapshot(env), seat, prev, step, {})
+
+    def play_past_view(self, snap: dict, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        """The view ``seat`` had at an earlier position, without its question."""
+        return {**self._view(snap, seat, prev, step, {}), "ask": None}
 
     def play_events(self, prev: dict | None, env, seat: int | None) -> list[str]:
         return self._events(prev, self.play_snapshot(env), seat)
@@ -422,7 +430,8 @@ class WingspanPlugin:
         else:
             title = f"Round {rnd} of 4"
         v = {
-            "step": step, "title": title, "events": self._events(prev, s, viewer), "you": viewer if viewer != ALL else None,
+            "step": step, "title": title, "events": self._events(prev, s, viewer), "cause": self._cause(prev, s),
+            "you": viewer if viewer != ALL else None,
             "round": rnd, "turns": TURNS[rnd - 1], "setup": s["setup"], "active": None if over or s["setup"] else s["active"],
             "first": s["first"], "over": over, "tray": s["tray"], "dice": s["dice"], "deck": len(s["deck"]),
             "discard": len(s["discard"]), "goals": goals, "players": players, "ask": ask,
@@ -475,6 +484,24 @@ class WingspanPlugin:
         return "Not enough eggs" if not homes & set(self._open(me, only)) else "Not enough food"
 
     # ------------------------------------------------------------- what happened
+    @staticmethod
+    def _cause(prev: dict | None, s: dict) -> dict[str, Any] | None:
+        """The answer between two positions, as anyone at the table may know it:
+        ``seat``, the ``kind`` of question, the ``bird`` whose power asked (with its
+        ``place`` and ``owner``), and the ``answer`` unless it could name a hidden
+        card. None in setup, which is secret."""
+        if prev is None or prev["setup"] or len(s["last"]) != 1:
+            return None
+        ((seat, a),) = s["last"].items()
+        d = prev["asked"][seat]
+        out: dict[str, Any] = {"seat": seat, "kind": d["kind"]}
+        if d["place"]:
+            _, h, c = d["place"].split(":")
+            out |= {"bird": d["bird"], "place": f"{h}:{c}", "owner": d["owner"]}
+        if ACTIONS[a].partition(":")[0] in OPEN_ANSWERS:
+            out["answer"] = ACTIONS[a]
+        return out
+
     def _events(self, prev: dict | None, s: dict, viewer: int | str | None) -> list[str]:
         """What ``viewer`` saw happen between two positions."""
         if prev is None:

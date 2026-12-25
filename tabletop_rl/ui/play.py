@@ -3,7 +3,7 @@
 Game-agnostic. A game is played through its ``GameEnv`` (``tabletop_rl.rl.env``:
 ``make_env(name)``) and shown through its viewer plugin, which must offer the
 play hooks (see ``plugins.py``): ``play_snapshot``, ``play_context``,
-``play_view`` and ``play_events``.
+``play_view`` and ``play_events`` (and ``play_past_view``, if it has it).
 
 Seeds. A deal is a pure function of its seed, so nobody chooses one: every
 game gets a large random seed (``random_seed``), kept server-side until the
@@ -53,6 +53,7 @@ import io
 import json
 import logging
 import os
+import pickle
 import random
 import hmac
 import re
@@ -60,6 +61,7 @@ import secrets
 import threading
 import time
 import uuid
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -86,6 +88,7 @@ KEEP_SECONDS = 7 * 86400   # an unfinished game's copy in the database, after it
 SID = re.compile(r"[0-9a-f]{12}")
 CANT_REACH = "saved games can't be reached right now; try again in a minute"
 CHANGED = "an update to the site changed this game, so it can't be continued"
+TRAIL = 40     # past positions kept, to show each move to those who haven't seen it
 HISTORY = 40   # events kept per seat for the "what happened" list
 
 
@@ -256,6 +259,7 @@ class Session:
     prev: Any = None                                # plugin snapshot before the last step
     history: list[list[str]] = field(default_factory=list)  # per seat
     public_history: list[str] | None = None         # a spectator's (online rooms only)
+    trail: list[tuple[int, bytes]] = field(default_factory=list)    # (step, position), for ``play_past_view``
     log_path: str | None = None
     final: dict | None = None
     options: dict = field(default_factory=dict)
@@ -636,6 +640,7 @@ class PlayManager:
             s.step, s.prev, s.history, s.public_history = u["step"], u["prev"], u["history"], u["public_history"]
             s.choices, s.chosen, s.queued = u["choices"], {}, {}
             del s.moves[s.step:]
+            s.trail = [t for t in s.trail if t[0] < s.step]
             s.annotations = {i: a for i, a in s.annotations.items() if i < s.step}
             s.reviewed = {p: kept for p, v in s.reviewed.items() if (kept := [i for i in v if i < s.step])}
             self._keep(s)
@@ -732,6 +737,8 @@ class PlayManager:
         env = s.env
         s.choices = _choices(s.choices, env)
         s.prev = s.plugin.play_snapshot(env)
+        if hasattr(s.plugin, "play_past_view"):
+            s.trail = [*s.trail, (s.step, zlib.compress(pickle.dumps(s.prev), 1))][-TRAIL:]
         env.step(picks)
         s.moves.append([[p, a] for p, a in picks.items()])
         s.chosen = {}
@@ -831,13 +838,28 @@ class PlayManager:
     def context(self, s: Session) -> dict:
         return s.plugin.play_context(s.env, [seat.name for seat in s.seats])
 
-    def view(self, s: Session, seat: int | None) -> dict:
+    @staticmethod
+    def _missed(s: Session, seat: int | None, since: int) -> list[dict]:
+        """The views of ``seat`` from step ``since`` up to the one before now."""
+        out, prev = [], None
+        for step, packed in s.trail:
+            if step < since - 1:
+                continue
+            snap = pickle.loads(zlib.decompress(packed))
+            if step >= since:
+                out.append(s.plugin.play_past_view(snap, seat, prev, step))
+            prev = snap
+        return out
+
+    def view(self, s: Session, seat: int | None, since: int | None = None) -> dict:
         """Seat ``seat``'s view, or (``seat`` None) a spectator's: public
-        information only."""
+        information only. ``since``: the step it saw last, to get ``steps`` too,
+        the views from that one on, if the game can show them."""
         if seat is not None and not 0 <= seat < len(s.seats):
             raise PlayError(f"no seat {seat}")
         with s.lock:
             history = s.history[seat] if seat is not None else (s.public_history or [])
             return {"status": self.status(s),
                     "view": s.plugin.play_view(s.env, seat, s.prev, s.step),
-                    "history": list(history)}
+                    "history": list(history),
+                    **({"steps": self._missed(s, seat, since)} if since is not None else {})}
