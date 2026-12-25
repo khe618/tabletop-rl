@@ -23,7 +23,7 @@ account.then(({ available, user }) => {
   if (!available || !nav) return;
   const a = document.createElement("a");
   a.className = "account";
-  a.textContent = user ? "Your games" : "Sign in";
+  a.textContent = user ? "Profile" : "Sign in";
   a.href = user ? "/me" : signInHref();
   if (location.pathname === "/me") a.setAttribute("aria-current", "page");
   // the address at the time of the click: the app's changes without a page load
