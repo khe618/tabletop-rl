@@ -1,0 +1,209 @@
+"""Saltroad: the environment, what a seat may know, the network's view, thinking ahead, reviews
+and what the site shows. The rules themselves are tested in Rust
+(``rust/saltroad_core/src/tests.rs``)."""
+
+from __future__ import annotations
+
+import json
+import random
+
+import numpy as np
+import pytest
+
+sc = pytest.importorskip("saltroad_core", reason="saltroad_core is not built (see rust/saltroad_core/README.md)")
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from tabletop_rl.games.saltroad import PLUGIN  # noqa: E402
+from tabletop_rl.games.saltroad.analysis import Analyst  # noqa: E402
+from tabletop_rl.games.saltroad.env import BUY, CARDS, CHOOSE, DONE, ITEMS, K, KIND, N_ACTIONS, OBS_DIM, PACK, SaltroadEnv  # noqa: E402
+from tabletop_rl.games.saltroad.lookahead import Lookahead  # noqa: E402
+from tabletop_rl.games.saltroad.search import match  # noqa: E402
+from tabletop_rl.games.saltroad.vec_env import SaltroadVecEnv  # noqa: E402
+from tabletop_rl.rl.agents import PolicyAgent, save_npz  # noqa: E402
+from tabletop_rl.rl.env import GameEnv, make_env, margin_rewards, random_rollout  # noqa: E402
+from tabletop_rl.ui.app import create_app  # noqa: E402
+
+GAME = "saltroad"
+
+
+def small_params(seed=0, width=16):
+    rng = np.random.default_rng(seed)
+    f = lambda i, o: (rng.normal(0, i ** -0.5, (i, o)).astype(np.float32), rng.normal(0, 0.1, o).astype(np.float32))  # noqa: E731
+    return {"trunk": [f(OBS_DIM, width)], "pi": f(width, N_ACTIONS), "v": f(width, 1)}
+
+
+def played(seed=1, steps=None, bot="outfitter"):
+    env = SaltroadEnv()
+    env.reset(seed)
+    rng, act = random.Random(seed), env.scripted(bot)
+    while not env.done and (steps is None or len(env.history) < steps):
+        p, = env.to_act()
+        env.step({p: act(env, p, rng)})
+    return env
+
+
+# ------------------------------------------------------------------ environment
+def test_env():
+    env = make_env(GAME)
+    assert isinstance(env, GameEnv)
+    assert max(s.stop for s in env.obs_layout.values()) == env.spec.obs_dim
+    for seed in range(5):
+        random_rollout(env, seed)
+        x = env.score_breakdown()
+        best = PLUGIN._placing(x)[0]
+        want = np.array([1.0 if p == best else -1.0 for p in range(2)])
+        want += margin_rewards([q["total"] for q in x], env.margin_coef, env.margin_clip)
+        assert np.allclose(env.rewards(), want)
+    env.reset(3)
+    with pytest.raises(ValueError):
+        env.step({1: DONE})
+    with pytest.raises(ValueError):
+        env.step({0: BUY})
+    assert not env.legal_mask(1).any() and env.legal_mask(0)[DONE]
+
+
+def test_items_cover_the_observation_and_the_actions():
+    (start, things, width, acts), = ITEMS
+    assert start + things * width == OBS_DIM and things == K == len(CARDS)
+    assert sorted(a + k for a in acts for k in range(things)) == list(range(DONE))
+
+
+def test_a_game_can_be_played_again_from_its_log():
+    a = played(6)
+    b = SaltroadEnv()
+    b.reset(6)
+    for p, x in json.loads(json.dumps(a.export_log()))["actions"]:
+        b.step({p: x})
+    assert b.export_log() == a.export_log() and np.array_equal(a.observe(1), b.observe(1))
+
+
+def test_batched_games_are_the_same_games():
+    v, rng = SaltroadVecEnv(4, seed=6), random.Random(6)
+    a = played(6)
+    for p, x in a.history:
+        v.step([0], [p], [x])
+    assert v.export_log(0) == a.export_log()
+    assert v.scripted_act("random", *v.to_act(), seed=rng.getrandbits(60)).shape == (3,)
+
+
+def test_varied_games_start_with_more_cards():
+    v = sc.VecEnv(200, 0, 0.0, 0.0, varied=0.5)
+    more = sum(sum(v.view(i)["seats"][0]["all"].values()) != 10 for i in range(200))
+    assert 60 < more < 140
+
+
+# ------------------------------------------------------------------ secrets
+def test_a_seat_never_sees_what_it_may_not_know():
+    rng, seen = random.Random(2), 0
+    for seed in range(6):
+        env = SaltroadEnv()
+        env.reset(seed)
+        act = env.scripted("random")
+        while not env.done:
+            p, = env.to_act()
+            for q in (0, 1, None):
+                v = PLUGIN.play_view(env, q, None, 0)
+                json.dumps(v)
+                for o in (0, 1):
+                    known = v["seats"][o]["hand"] is not None
+                    assert known == (o == q)
+                    assert known or not v["seats"][o]["top"]
+                assert ("legal" in v) == (q == p)
+                if q != p:
+                    assert not v["look"] and not v["goods"]
+                    if env.events:
+                        # what another seat drew, looked at or put back is told without names
+                        for what, who, card, n, secret in env.events[-1]:
+                            if secret and who != q:
+                                seen += 1
+                                told = [x for x in v["events"] if x.startswith(f"P{who + 1} ")]
+                                assert not any(x.startswith((f"P{who + 1} drew", f"P{who + 1} put", f"P{who + 1} took"))
+                                               and CARDS[card]["name"] in x and "back" not in x for x in told)
+            env.step({p: act(env, p, rng)})
+    assert seen > 100
+
+
+# ------------------------------------------------------------------ the network, thinking ahead, reviews
+def test_thinking_ahead_reads_the_live_game():
+    look, env = Lookahead(small_params(), samples=2, seconds=30), played(3, 20)
+    before = env.game.view(0)
+    agent = PolicyAgent(look._search.params, think=look.think)
+    p, = env.to_act()
+    a, note = agent.act_annotated(env, p, random.Random(0))
+    assert env.legal_mask(p)[a] and abs(sum(note["probs"].values()) - 1) < 1e-6
+    assert look.moves == 1 and not look.failed
+    assert env.game.view(0) == before
+
+
+def test_match():
+    r = match(small_params(), "outfitter", 20, workers=1)
+    assert r["games"] == 250 and r["win"] < 30
+
+
+def test_review():
+    env = played(4)
+    log = env.export_log({i: {p: {"probs": {a: 0.6, **{int(x): 0.1 for x in [DONE]}}}} for i, (p, a) in enumerate(env.history) if i < 12})
+    log["review"] = {"steps": {"0": list(range(12))}}
+    *_, (done, block) = Analyst(small_params()).run(log)
+    assert done == 1.0 and len(block["wins"]) == len(env.history) + 1
+    assert all(abs(sum(x) - 1) < 1e-3 for x in block["wins"].values())
+    assert block["wins"][str(len(env.history))][PLUGIN._placing(env.score_breakdown())[0]] == 1.0
+    assert block["moves"]
+    for per in block["moves"].values():
+        for win, loss, se in per["0"].values():
+            assert 0 <= win <= 1 and loss >= 0 and se >= 0
+
+
+# ------------------------------------------------------------------ the site
+def test_replay(tmp_path):
+    env = played(5)
+    notes = {0: {0: {"probs": {DONE: 0.25, PACK: 0.75}, "value": 0.1}}}
+    path = tmp_path / "g.json"
+    path.write_text(json.dumps(env.export_log(notes, players=["Ann", "Bot"])))
+    log = PLUGIN.load_log(path)
+    views = PLUGIN.views(log)
+    assert len(views) == len(env.history) + 1 and views[0]["marker"] == "Start" and views[-1]["over"]
+    assert all(v["seats"][p]["hand"] is not None for v in views for p in (0, 1))
+    final = PLUGIN.final(log)
+    total = next(r for r in final["rows"] if r.get("total"))
+    parts = final["rows"][:final["rows"].index(total)]
+    assert [sum(r["values"][p] for r in parts) for p in (0, 1)] == total["values"]
+    assert PLUGIN.meta(log)["winner"].startswith(PLUGIN._names(log)[final["placing"][0]])
+    rows = PLUGIN.annotations(log)[0]
+    assert {m["label"] for m in rows[0]["moves"]} == {"Pack Pinch of Salt", "Go to the market"}
+
+
+def test_labels():
+    env = SaltroadEnv()
+    env.reset(1)
+    rng = random.Random(0)
+    act = env.scripted("random")
+    labels = set()
+    while not env.done:
+        p, = env.to_act()
+        labels |= {PLUGIN.action_label(env.game.view(0), a) for a in env.game.legal(0)}
+        env.step({p: act(env, p, rng)})
+    assert {"Go to the market", "End the day", "Buy Sack of Salt for 3", "Play Old Mule"} <= labels
+    view = {"phase": "trade", "market": []}
+    assert PLUGIN.action_label(view, CHOOSE + KIND["Sand"]) == "Trade Sand for Trinket"
+
+
+def test_a_game_on_the_site(tmp_path):
+    save_npz(tmp_path / "runs/tiny/latest.npz", small_params(), {"game": GAME, "net": {}, "total_games": 1})
+    client = TestClient(create_app(tmp_path / "logs", runs_dir=tmp_path / "runs"))
+    bots = [b["id"] for b in client.get("/api/play/bots", params={"game": GAME}).json()]
+    assert bots == ["agent:tiny/latest.npz", *sc.BOT_NAMES]
+    r = client.post("/api/play/new", json={"game": GAME, "seats": [
+        {"kind": "human", "name": "Ann"}, {"kind": "bot", "bot": "hauler"}]}).json()
+    sid, auth = r["id"], {"X-Play-Token": r["token"]}
+    while True:
+        d = client.get(f"/api/play/{sid}/view", params={"seat": 0}, headers=auth).json()
+        if d["status"]["done"]:
+            break
+        r = client.post(f"/api/play/{sid}/act", json={"seat": 0, "action_index": d["view"]["legal"][-1]["index"]}, headers=auth)
+        assert r.status_code == 200, r.text
+    log = client.get(f"/api/logs/{d['status']['log_path']}").json()
+    assert log["renderer"].endswith("saltroad.js") and log["review"]["players"][0]["name"].endswith("Ann")
+    assert client.get(f"/rules/{GAME}").status_code == 200
+    assert len(client.get(f"/api/games/{GAME}/reference").json()["cards"]) == K

@@ -1,0 +1,23 @@
+[package]
+name = "saltroad_core"
+version = "0.1.0"
+edition = "2021"
+description = "Saltroad rules engine and scripted bots, exposed to Python via PyO3"
+publish = false
+
+[lib]
+name = "saltroad_core"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Off for `cargo test --no-default-features`: the rules need no Python.
+default = ["python"]
+python = ["dep:pyo3", "dep:numpy"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py312", "extension-module"], optional = true }
+numpy = { version = "0.30", optional = true }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
