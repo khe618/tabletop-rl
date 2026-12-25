@@ -52,7 +52,9 @@ async function ask(w) {
   try {
     const res = await fetch(`/api/live/${encodeURIComponent(w.id)}${w.version ? `?since=${encodeURIComponent(w.version)}` : ""}`);
     if (w !== W) return;
-    if (res.status === 404) { gone(w); return; }
+    if (res.status === 404 && !w.version) { gone(w); return; }
+    // the site restarted: the game is back once its player's page has asked for it
+    if (res.status === 404) { w.lost = true; notice(`<div class="pill" role="status">Waiting for the game to go on…</div>`); return; }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const d = await res.json();
     if (w !== W) return;
@@ -71,7 +73,6 @@ async function ask(w) {
 
 function gone(w) {
   w.over = true;
-  if (w.version) { notice(`<div class="notice">This game isn't on the server any more. <a class="btn" href="/games">All games</a></div>`); return; }
   $("board").innerHTML = `<div class="play-setup"><div class="setup-card">
     <h2>This game isn't being played any more</h2>
     <p>If it was finished, it may be among the <a href="/watch">latest games</a>.</p>

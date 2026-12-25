@@ -15,17 +15,19 @@ import { stopWatching, watchLive } from "./spectate.js";
 
 // ------------------------------------------------------------------ rules link
 // A game plugin may ship a rules page (GET /api/games -> rules URL). The bar
-// links to the current game's page, else the first game that has one.
-const rules = { byGame: new Map(), first: null };
+// links to the page of the game on screen, and hides the link when there is
+// none: another game's rules are worse than no link.
+const rules = { byGame: new Map(), game: null };
 async function loadRules() {
   try {
     const games = await (await fetch("/api/games")).json();
-    for (const g of games) if (g.rules) { rules.byGame.set(g.name, g.rules); rules.first ??= g.rules; }
+    for (const g of games) if (g.rules) rules.byGame.set(g.name, g.rules);
   } catch { /* no link */ }
-  setRulesGame(null);
+  setRulesGame(rules.game);      // a game may have opened meanwhile
 }
 function setRulesGame(game) {
-  const href = (game && rules.byGame.get(game)) || rules.first;
+  rules.game = game;
+  const href = rules.byGame.get(game);
   const a = $("rules-link");
   a.hidden = !href;
   if (href) a.href = href;
@@ -41,7 +43,7 @@ $("close-drawer").addEventListener("click", () => setDrawer(false));
 
 // ------------------------------------------------------------------ routes
 const enter = () => setDrawer(false);
-initPlay({ enterPlay: enter });
+initPlay({ enterPlay: enter, setRulesGame });
 initRoom({ enterRoom: enter, setRulesGame });
 $("btn-mode-play").addEventListener("click", () => {
   if (location.hash === "#play") showSetup();
