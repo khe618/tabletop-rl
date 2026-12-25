@@ -81,12 +81,12 @@ pub fn total(v: (f32, f32)) -> f32 {
 fn plan(e: &Encoded, s: &State, p: usize) -> f32 {
     let left = s.tiles_left() as f32 / N_TILES as f32;
     let shape = |d: usize| {
-        let q = (p + d) % 3;
+        let q = (p + d) % s.n;
         let hand = 10.0 * (1.0 - (-0.39 * s.supply[q] as f32).exp()) * (2.0 * left).min(1.0);
         let grazing = s.meeples.iter().filter(|m| m.seat as usize == q && s.feat(m.node as usize).kind == FIELD);
         e.expect[d] + hand - 10.5 * left * grazing.count() as f32
     };
-    shape(0) + 0.2 * s.score[p] as f32 - 0.35 * (shape(1) + shape(2))
+    shape(0) + 0.2 * s.score[p] as f32 - 0.7 / (s.n - 1) as f32 * (1..s.n).map(shape).sum::<f32>()
 }
 
 fn best(scores: impl Iterator<Item = f32>) -> usize {

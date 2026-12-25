@@ -238,7 +238,7 @@ fn random_games_hold_together() {
 fn moves_end_where_steps_do() {
     let mut rng = Rng(3);
     for seed in 0..10 {
-        let mut s = State::deal(seed, 3);
+        let mut s = State::deal(seed, 2 + seed as usize % 4);
         while !s.is_over() {
             let ms = moves(&s);
             let m = &ms[rng.below(ms.len())];
