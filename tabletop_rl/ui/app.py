@@ -127,6 +127,8 @@ from .saved import PATH as SAVED_PATH
 from .saved import SavedGames, Unavailable
 
 STATIC_DIR = Path(__file__).parent / "static"
+# The home page shows these games on its first screen, in this order; one that isn't on the site yet is left out.
+HIGHLIGHTS: list[str] = json.loads((STATIC_DIR / "games" / "home_games.json").read_text(encoding="utf-8"))
 log = logging.getLogger(__name__)
 MAX_BODY = 64 * 1024           # bytes per request body
 AUTH_TIMEOUT = 5.0             # seconds a room socket has to send its auth message
@@ -1050,13 +1052,19 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
 
     def _about(plugin: GamePlugin) -> dict:
         """The plugin's ``about``, with ``players`` in words from the counts the game can
-        be played with, if there are several."""
+        be played with, if there are several; ``highlight``, its place among the home page's
+        games; and ``insight``, the figure scripts/game_insights.py made for it."""
+        about = dict(plugin.about)
+        if plugin.name in HIGHLIGHTS:
+            about["highlight"] = HIGHLIGHTS.index(plugin.name)
+        if (STATIC_DIR / "games" / f"{plugin.name}_insight.json").is_file():
+            about["insight"] = f"/static/games/{plugin.name}_insight.json"
         counts = next((g["player_counts"] for g in play.playable() if g["name"] == plugin.name), [])
         if len(counts) < 2:
-            return plugin.about
+            return about
         run = counts[-1] - counts[0] == len(counts) - 1
         words = f"{counts[0]}–{counts[-1]}" if run else f"{', '.join(map(str, counts[:-1]))} or {counts[-1]}"
-        return {**plugin.about, "players": f"{words} players"}
+        return {**about, "players": f"{words} players"}
 
     @app.get("/api/games")
     def games() -> list[dict]:
