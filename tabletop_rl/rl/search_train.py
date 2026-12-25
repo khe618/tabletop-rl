@@ -72,7 +72,7 @@ def play(job) -> dict:
 def main(argv=None) -> int:
     import torch
 
-    from .policy import PolicyNet
+    from .policy import make_net
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--game", required=True)
     ap.add_argument("--start", required=True, help="a trainer checkpoint (.pt)")
@@ -102,9 +102,10 @@ def main(argv=None) -> int:
     first = torch.load(a.start, map_location="cpu", weights_only=False)
     ck = torch.load(run / "latest.pt", map_location="cpu", weights_only=False) if cont else first
     against = {"start": state_dict_to_params(first["model"])}
-    against.update((x, load_params(x)[0] if x.endswith(".npz") else x) for x in a.vs)
-    n = ck["net"]
-    model = PolicyNet(n["obs_dim"], n["action_dim"], n["hidden"], n.get("blocks", 0))
+    for x in a.vs:
+        name = Path(x).parent.name if Path(x).stem == "latest" else Path(x).stem
+        against[name] = load_params(x)[0] if x.endswith(".npz") else x
+    model = make_net(ck["net"])
     model.load_state_dict(ck["model"])
     opt = torch.optim.Adam(model.parameters(), lr=a.lr, eps=1e-5)
     if "search_opt" in ck:
@@ -158,7 +159,7 @@ def main(argv=None) -> int:
                 me = state_dict_to_params(ck["model"])
                 for name, opp in against.items():
                     x = match(a.game, me, opp, a.eval_games, seed=900 + r, workers=a.workers)
-                    row[f"first_vs_{Path(name).stem}"] = x["first"]
+                    row[f"first_vs_{name}"] = x["first"]
             row["minutes"] = (time.time() - begin) / 60
             with (run / "metrics.jsonl").open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps({k: float(x) for k, x in row.items()}) + "\n")

@@ -52,6 +52,15 @@ def _layout() -> tuple[dict[str, slice], int]:
 
 OBS_LAYOUT, OBS_DIM = _layout()
 _L = OBS_LAYOUT
+# the sets of like things in the observation, for ``policy.PolicyNet(items=...)``: where the set
+# starts, how many things, numbers for each, and where the actions on them start
+ITEMS = (
+    (_L["board"].start, g.N_BOARD, _CARD + _FAR, (g.RESERVE, g.BUY, g.BUY_CHOOSE)),
+    (_L["hand"].start, g.HAND, _CARD, (g.BUY + g.N_BOARD, g.BUY_CHOOSE + g.N_BOARD)),
+    (_L["left.hand"].start, g.HAND, _OTHER, ()),
+    (_L["right.hand"].start, g.HAND, _OTHER, ()),
+    (_L["nobles"].start, N_NOBLES, 1 + NC + N, (g.VISIT,)),
+)
 _PHASES = (g.TURN, g.RETURN, g.NOBLE, g.PAY)
 MARGIN_COEF, MARGIN_CLIP = 0.01, 15.0
 LOG_VERSION = 1
