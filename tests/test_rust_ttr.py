@@ -17,6 +17,7 @@ pytest.importorskip("ttr_core", reason="ttr_core is not built (see rust/ttr_core
 
 from tabletop_rl.games.ticket_to_ride import engine as g  # noqa: E402
 from tabletop_rl.games.ticket_to_ride.bots import BOTS  # noqa: E402
+from tabletop_rl.games.ticket_to_ride.env import OBS_DIM, TicketToRideEnv  # noqa: E402
 from tabletop_rl.rl.env import make_env  # noqa: E402
 from tabletop_rl.rl.vecenv import VecGameEnv, make_vec_env, resolve_vec  # noqa: E402
 
@@ -155,3 +156,27 @@ def test_copies_hide_nothing_the_seat_knows_and_nothing_it_does_not():
         env.step(acts)
         v.step(np.zeros(len(acts), np.int64), ids(*acts), ids(*acts.values()))
     assert tried > 5
+
+
+def test_a_live_game_is_copied_exactly_and_thought_about():
+    from tabletop_rl.games.ticket_to_ride.lookahead import Lookahead
+    from tabletop_rl.rl.agents import PolicyAgent
+    pytest.importorskip("torch")
+    from tabletop_rl.rl.policy import PolicyNet
+    net = PolicyNet(OBS_DIM, g.N_ACTIONS, (16,)).numpy_params()
+    ahead = Lookahead(net, samples=2, seconds=60)
+    ahead._search.min_prob = 0.0                  # an untrained network finds every move likely enough
+    agent, env, rng = PolicyAgent(net, think=ahead.think), TicketToRideEnv(), random.Random(2)
+    for seed in (4, 2 ** 40 + 1):
+        env.reset(seed)
+        for _ in range(60):
+            if env.done:
+                break
+            p = env.to_act()[0]
+            v = ahead.mirror(env)
+            o, m = np.empty((3, OBS_DIM), np.float32), np.empty((3, g.N_ACTIONS), bool)
+            v.observe_into(o, np.zeros(3, int), np.arange(3))
+            v.masks_into(m, np.zeros(3, int), np.arange(3))
+            assert all((o[q] == env.observe(q)).all() for q in range(3)) and (m[p] == env.legal_mask(p)).all()
+            env.step({q: agent.act(env, q, rng) for q in env.to_act()})
+    assert ahead.stats()["moves"] > 40 and ahead.stats()["failed"] == ahead.stats()["too_slow"] == 0

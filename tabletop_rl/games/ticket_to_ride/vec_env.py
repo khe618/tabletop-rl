@@ -4,6 +4,7 @@ the same deals, observations, masks, rewards and scripted bots as ``TicketToRide
 
 from __future__ import annotations
 
+import os
 from typing import Mapping, Sequence
 
 import numpy as np
@@ -29,7 +30,8 @@ class TicketToRideVecEnv:
                  margin_clip: float = MARGIN_CLIP, n_players: int = N_PLAYERS):
         if n_players != N_PLAYERS:
             raise ValueError("this environment is for 3 players")
-        v = _tc.VecEnv(int(n_envs), int(seed), float(margin_coef), float(margin_clip))
+        v = _tc.VecEnv(int(n_envs), int(seed), float(margin_coef), float(margin_clip),
+                       float(os.environ.get("TTR_NUDGE") or 0))
         self._v = v
         self.n_envs = int(n_envs)
         self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, N_PLAYERS)

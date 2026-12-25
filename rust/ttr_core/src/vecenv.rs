@@ -8,7 +8,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::bots::{self, Bot, BOT_NAMES};
-use crate::data::map;
+use crate::data::{map, DRAW_TICKETS};
 use crate::obs::{observe, OBS_DIM};
 use crate::rng::Rng;
 use crate::state::{Phase, State, N};
@@ -38,11 +38,27 @@ struct Slot {
     /// What each seat chose, of those that choose at once.
     staged: [Option<u16>; N],
     history: Vec<Vec<(u8, u16)>>,
+    /// The share of turns on which a seat can only draw tickets, while it has trains for them (training only).
+    nudge: f64,
 }
 
 impl Slot {
-    fn new(seed: u64) -> Self {
-        Slot { g: State::deal(seed), seed, staged: [None; N], history: Vec::new() }
+    fn new(seed: u64, nudge: f64) -> Self {
+        Slot { g: State::deal(seed), seed, staged: [None; N], history: Vec::new(), nudge }
+    }
+
+    fn legal(&self, p: usize, m: &mut [bool]) {
+        self.g.legal(p, m);
+        if self.nudge > 0.0 && self.g.phase == Phase::Turn && m[DRAW_TICKETS] && self.g.final_turns.is_none()
+            && self.g.seats[p].trains >= 12
+        {
+            let mut rng = Rng(self.seed ^ (self.history.len() as u64) << 40);
+            rng.next();
+            if (rng.next() >> 11) as f64 / (1u64 << 53) as f64 <= self.nudge {
+                m.fill(false);
+                m[DRAW_TICKETS] = true;
+            }
+        }
     }
 
     fn acts(&self, p: usize) -> bool {
@@ -54,7 +70,9 @@ impl Slot {
         if !self.acts(p) {
             return Err(format!("seat {p} is not to act"));
         }
-        legal(&self.g, p, m);
+        m.clear();
+        m.resize(map().n_actions(), false);
+        self.legal(p, m);
         let a = usize::try_from(a).ok().filter(|&a| m.get(a) == Some(&true)).ok_or(format!("illegal action {a} for seat {p}"))?;
         if self.g.phase != Phase::Setup {
             self.g.play(a);
@@ -71,17 +89,12 @@ impl Slot {
     }
 }
 
-fn legal(g: &State, p: usize, m: &mut Vec<bool>) {
-    m.clear();
-    m.resize(map().n_actions(), false);
-    g.legal(p, m);
-}
-
 #[pyclass(module = "ttr_core")]
 pub struct VecEnv {
     slots: Vec<Slot>,
     margin_coef: f64,
     margin_clip: f64,
+    nudge: f64,
 }
 
 impl VecEnv {
@@ -111,15 +124,16 @@ impl VecEnv {
 impl VecEnv {
     /// `n_envs` games; game `i` starts from seed `seed + i`.
     #[new]
-    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64) -> Self {
-        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64))).collect();
-        VecEnv { slots, margin_coef, margin_clip }
+    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, nudge = 0.0))]
+    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, nudge: f64) -> Self {
+        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), nudge)).collect();
+        VecEnv { slots, margin_coef, margin_clip, nudge }
     }
 
     /// Start a new game in slot `env_id`, dealt from `seed`.
     fn reset(&mut self, env_id: i64, seed: u64) -> PyResult<()> {
         self.slot(env_id)?;
-        self.slots[env_id as usize] = Slot::new(seed);
+        self.slots[env_id as usize] = Slot::new(seed, self.nudge);
         Ok(())
     }
 
@@ -137,7 +151,7 @@ impl VecEnv {
             self.slot(e)?;
             let mut g = from.g.clone();
             g.redeal(seat, sd as u64);
-            self.slots[e as usize] = Slot { g, seed: 0, staged: [None; N], history: Vec::new() };
+            self.slots[e as usize] = Slot { g, seed: 0, staged: [None; N], history: Vec::new(), nudge: 0.0 };
         }
         Ok(())
     }
@@ -178,7 +192,7 @@ impl VecEnv {
             for (row, &(e, p)) in out.chunks_exact_mut(n).zip(&pairs) {
                 row.fill(false);
                 if slots[e].acts(p) {
-                    slots[e].g.legal(p, row);
+                    slots[e].legal(p, row);
                 }
             }
         });
@@ -262,7 +276,9 @@ impl VecEnv {
         let out: Vec<i64> = py.detach(|| {
             let (mut rng, mut m) = (Rng(seed), Vec::new());
             let one = |&(e, p): &(usize, usize)| {
-                legal(&slots[e].g, p, &mut m);
+                m.clear();
+                m.resize(map().n_actions(), false);
+                slots[e].legal(p, &mut m);
                 bots::act(bot, &slots[e].g, p, &mut m, &mut rng) as i64
             };
             pairs.iter().map(one).collect()

@@ -9,6 +9,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `tabletop_rl/games/ticket_to_ride`: Ticket to Ride (base game, USA map), with its rules for 2 to 5 players, the three-player environment, scripted bots and UI plugin in Python.
 - `tabletop_rl/games/splendor`: Splendor (base game), with its rules for 2 to 4 players, the three-player environment, scripted bots and UI plugin in Python.
 - `rust/splendor_core`: the same Splendor rules in Rust, for training and for the bots' thinking ahead.
+- `rust/ttr_core`: the Ticket to Ride rules in Rust, for the same two uses.
 - `tabletop_rl/games/toy`: a tiny test game that proves the pipeline is game-agnostic.
 
 ## Common commands (from the repo root, with `.venv`)
@@ -24,7 +25,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 | Training curves | `python -m tabletop_rl.rl.curves runs/v1` writes `runs/v1/curves.html` |
 | Site, viewer + play | `python -m tabletop_rl.ui --port 8077`, then open http://127.0.0.1:8077/ (games are played at `/play`, replays open from `/watch`) |
 
-The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`. For Splendor it is `-m rust/splendor_core/Cargo.toml`.
+The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`. For Splendor it is `-m rust/splendor_core/Cargo.toml`, for Ticket to Ride `-m rust/ttr_core/Cargo.toml`.
 
 ## Playing from code, adding a game
 
