@@ -190,7 +190,7 @@ function draw() {
       : `<p class="spl-none">None</p>`}</div></section></div>` : "";
 
   const root = document.createElement("div");
-  root.className = `game-splendor spl${ui.spectator ? " spl-watching" : ""}${demo ? " spl-demo" : ""}`;
+  root.className = `game-splendor spl spl-n${view.players.length}${ui.spectator ? " spl-watching" : ""}${demo ? " spl-demo" : ""}`;
   root.innerHTML = `<div class="spl-grid">
     <section class="spl-nobles" aria-label="Nobles">${nobles}</section>
     <section class="spl-board" aria-label="Cards for sale">${rows}</section>

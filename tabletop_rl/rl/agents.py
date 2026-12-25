@@ -169,7 +169,8 @@ class PolicyAgent:
         self.params, self.greedy, self.temperature, self.name = params, greedy, float(temperature), name
 
     def _eval(self, env, p: int, rng: Any):
-        mask = env.legal_mask(p)
+        # a game may keep some legal moves from bots, such as a longer way to do the same
+        mask = getattr(env, "bot_mask", env.legal_mask)(p)
         logits, value = forward(self.params, env.observe(p)[None], mask[None])
         legal = np.flatnonzero(mask)
         if len(legal) == 0:

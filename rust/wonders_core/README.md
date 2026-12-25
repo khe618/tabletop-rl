@@ -72,14 +72,15 @@ The tests skip with a message when the module is not built (in CI, a skip fails 
   8: categories then total), ranks (games, n) and decisions per game.
 - Constants `ACTION_SIZE`, `PAY_BASE`, `PAY_K`, `N_NAMES`, `CARD_NAMES` (same
   action encoding as `tabletop_rl.games.seven_wonders.engine.game`), `OBS_DIM`, `BOT_NAMES`, and
-  `obs_layout()` (Python `OBS_LAYOUT` as (name, start, stop) triples).
+  `obs_layout(n_players=3)` (Python `env.obs_layout` as (name, start, stop)
+  triples; `OBS_DIM` is the size for 3 players, and more players add to it).
 
 ### `VecEnv` (batched `SevenWondersEnv`)
 
 `VecEnv(n_envs, seed=0, n_players=3, wonders=None, sides=None,
 margin_coef=0.01, margin_clip=20.0)` holds `n_envs` games; slot `i` starts
 from seed `seed + i`. Same kwargs and semantics as `SevenWondersEnv`
-(3 players only). Wonders and sides are drawn from the seed with the Rust
+(3 to 7 players). Wonders and sides are drawn from the seed with the Rust
 RNG (the same distribution as `tabletop_rl.games.seven_wonders.sim.choose_wonders`, not the same
 draw); `wonders` / `sides` fix them for every game.
 
@@ -87,7 +88,7 @@ Hot loop (all arrays numpy; the GIL is released inside each call):
 
 ```python
 env_ids, seats = venv.to_act()                 # int64 arrays: every seat to act
-venv.observe_into(obs[:k], env_ids, seats)     # float32 (k, OBS_DIM), C-contiguous
+venv.observe_into(obs[:k], env_ids, seats)     # float32 (k, venv.obs_dim), C-contiguous
 venv.masks_into(mask[:k], env_ids, seats)      # bool or uint8 (k, ACTION_SIZE)
 acts = venv.bot_act(env_ids, seats, "greedy", seed)   # optional: scripted seats in Rust
 finished = venv.step(env_ids, seats, actions)  # int64 ids of envs that just ended

@@ -22,7 +22,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dist
-          key: engine-${{ hashFiles('rust/wonders_core/**', 'rust/wingspan_core/**', 'rust/carcassonne_core/**', 'rust/patchwork_core/**', 'rust/azul_core/**', 'rust/splendor_core/**', 'tabletop_rl/games/seven_wonders/engine/data/*.json', 'tabletop_rl/games/wingspan/data/*.json', 'tabletop_rl/games/splendor/data/*.json', '.github/workflows/tests.yml') }}
+          key: engine-${{ hashFiles('rust/wonders_core/**', 'rust/wingspan_core/**', 'rust/carcassonne_core/**', 'rust/patchwork_core/**', 'rust/azul_core/**', 'rust/catan_core/**', 'rust/splendor_core/**', 'tabletop_rl/games/seven_wonders/engine/data/*.json', 'tabletop_rl/games/wingspan/data/*.json', 'tabletop_rl/games/splendor/data/*.json', '.github/workflows/tests.yml') }}
       - if: steps.built.outputs.cache-hit != 'true'
         uses: actions/setup-python@v5
         with:
@@ -41,6 +41,8 @@ jobs:
           maturin build --release --locked --compatibility linux -m rust/patchwork_core/Cargo.toml --out dist
           cargo test --release --locked --no-default-features --manifest-path rust/azul_core/Cargo.toml
           maturin build --release --locked --compatibility linux -m rust/azul_core/Cargo.toml --out dist
+          cargo test --release --locked --no-default-features --manifest-path rust/catan_core/Cargo.toml
+          maturin build --release --locked --compatibility linux -m rust/catan_core/Cargo.toml --out dist
       - uses: actions/upload-artifact@v4
         with:
           name: engine
