@@ -22,12 +22,12 @@ jobs:
           python-version: "3.12"
       - run: pip install "maturin[zig]>=1.5,<2"
       - run: maturin build --release --locked --zig --compatibility manylinux_2_28 -m rust/wonders_core/Cargo.toml --out dist
-      - run: maturin build --release --locked --zig --compatibility manylinux_2_28 -m rust/leadlight_core/Cargo.toml --out dist
+      - run: maturin build --release --locked --zig --compatibility manylinux_2_28 -m rust/patchwork_core/Cargo.toml --out dist
       - uses: actions/upload-artifact@v4
         with:
           name: wheel
           path: dist/*.whl
       - run: pip install -r requirements-web.txt && pip install -e ".[dev,ui]"
-      - run: python -m pytest -q tests/test_lookahead.py tests/test_redeal.py tests/test_rust_engine.py tests/test_leadlight.py   # the bundled wheels
+      - run: python -m pytest -q tests/test_lookahead.py tests/test_redeal.py tests/test_rust_engine.py tests/test_patchwork.py   # the bundled wheels
       - run: pip install --force-reinstall --no-deps dist/*.whl
-      - run: python -m pytest -q tests/test_lookahead.py tests/test_redeal.py tests/test_rust_engine.py tests/test_rust_obs.py tests/test_rooms.py tests/test_site_pages.py tests/test_leadlight.py
+      - run: python -m pytest -q tests/test_lookahead.py tests/test_redeal.py tests/test_rust_engine.py tests/test_rust_obs.py tests/test_rooms.py tests/test_site_pages.py tests/test_patchwork.py
