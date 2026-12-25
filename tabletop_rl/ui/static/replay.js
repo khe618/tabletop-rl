@@ -71,6 +71,17 @@ async function openLog(path, step = null, seat = null) {
   drawChart();
   go(step ?? ui.review?.order[0] ?? 0);
   if (!data.wins) followAnalysis(data);
+  linkProfiles(data);
+}
+
+// The people in it who have a public profile.
+async function linkProfiles(data) {
+  $("profiles").hidden = true;
+  let players = [];
+  try { ({ players } = await (await fetch(`/api/players?${new URLSearchParams({ log: data.path })}`)).json()); } catch { /* no links, then */ }
+  if (ui.data !== data || !players?.length) return;
+  $("profiles").innerHTML = `Player profiles: ${players.map((p) => `<a href="/players/${esc(p.id)}">${esc(seatName(data.meta?.players?.[p.seat] ?? "Player"))}</a>`).join(", ")}`;
+  $("profiles").hidden = false;
 }
 
 // Go over a person's game with the bot (the log says whose moves it looked at).
@@ -200,7 +211,7 @@ function renderAnnotations() {
   const costs = rows.some((r) => r.moves.some((m) => m.win != null));
   el.innerHTML = (mine.map((r) => movesTable(r, ui.showAllMoves)).join("") || `<p class="muted">Nothing to decide here.</p>`)
     + (longest > 5 || (longest && mine.some((r) => r.moves.some((m) => m.win != null))) ? `<button class="link-btn" id="toggle-moves">${ui.showAllMoves ? "Show fewer moves" : "Show every move"}</button>` : "")
-    + `<p class="hint">${mine.some((r) => r.review) ? "Frequency is how often the bot's network would play the move, before looking ahead." : "Frequency is roughly how often the bot plays the move, from a quick look-ahead."}</p>`
+    + `<p class="hint">${mine.some((r) => r.review) ? "Frequency is how often the bot's network would play the move, before looking ahead." : "Frequency is roughly how often the bot plays the move."}</p>`
     + (costs ? `<p class="hint">${EV_HELP}${rows.some((r) => r.moves.some((m) => m.win != null && !m.clear && m.loss > 0)) ? " ≈ marks a loss that could be down to chance." : ""}</p>` : "")
     + (rest.length ? `<details class="others" ${ui.showOthers ? "open" : ""}><summary>The other players</summary>${rest.map((r) => movesTable(r, false)).join("")}</details>` : "");
 }

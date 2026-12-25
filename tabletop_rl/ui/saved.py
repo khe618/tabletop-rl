@@ -54,6 +54,9 @@ CREATE TABLE IF NOT EXISTS users (
     name       text NOT NULL DEFAULT '',           -- '' until they choose one
     created_at timestamptz NOT NULL DEFAULT now()
 );
+-- the address of their public profile: not ``id``, which would count the accounts
+ALTER TABLE users ADD COLUMN IF NOT EXISTS public_id text NOT NULL DEFAULT substr(replace(gen_random_uuid()::text, '-', ''), 1, 12);
+CREATE UNIQUE INDEX IF NOT EXISTS users_public_id ON users (public_id);
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash bytea PRIMARY KEY,
     user_id    bigint NOT NULL REFERENCES users ON DELETE CASCADE,
@@ -70,6 +73,8 @@ CREATE TABLE IF NOT EXISTS user_games (
     played    boolean NOT NULL,                    -- false: added from a browser's list (no longer possible)
     PRIMARY KEY (user_id, path)
 );
+ALTER TABLE user_games ADD COLUMN IF NOT EXISTS facts jsonb;    -- for the profile page (profile.py); NULL: not worked out yet
+CREATE INDEX IF NOT EXISTS user_games_path ON user_games (path);
 -- every seat that shows an account's name, so that deleting it finds them all:
 -- also a second seat, and one a bot took over
 CREATE TABLE IF NOT EXISTS named_seats (

@@ -87,6 +87,14 @@ class Analyses:
                     hit = self._known(key)
         return hit
 
+    def peek(self, rel: str, raw: dict) -> dict | None:
+        """The finished block of a log if there is one; starts nothing."""
+        if isinstance(raw.get("analysis"), dict):
+            return raw["analysis"]
+        with self._cv:
+            block = self._done.get(self._key(rel, raw))
+        return block or self._stored(rel, fingerprint(raw))
+
     @staticmethod
     def _key(rel: str, raw: dict) -> str:
         return f"{fingerprint(raw)} {rel}"

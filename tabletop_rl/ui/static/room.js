@@ -18,7 +18,7 @@
 // socket is down the page polls every 3 s and reconnects with backoff
 // (1 s doubling to 15 s), showing a "Reconnecting…" pill.
 
-import { $, afterMoment, botOptionsHtml, esc, finalTableHtml, loadGame, reviewLink, SAVED_NOTE, showOverDialog, toast } from "./common.js";
+import { $, afterMoment, BOT, botOptionsHtml, esc, finalTableHtml, gameFactsHtml, gameInfos, loadGame, PERSON, reviewLink, SAVED_NOTE, showOverDialog, toast } from "./common.js";
 import { accountName } from "./account.js";
 let signedInAs = "";
 accountName().then((name) => { signedInAs = name; });
@@ -134,7 +134,7 @@ export function leaveRoom() {
   stopLive();
   R = fresh();
   document.title = PAGE_TITLE;
-  document.body.classList.remove("mode-play", "mode-room", "play-busy");
+  document.body.classList.remove("mode-play", "mode-setup", "mode-room", "play-busy");
   if ($("room-section")) $("room-section").hidden = true;
   if ($("room-players")) $("room-players").innerHTML = "";
   const f = $("room-float");
@@ -169,7 +169,7 @@ function gone(message) {
   R.mode = "gone";
   saveCreds(R.id, {});   // the room no longer exists: its tokens are useless
   setDrawer({});
-  document.body.classList.remove("play-busy");
+  document.body.classList.remove("play-busy", "mode-setup");
   $("room-section").hidden = true;
   $("room-float").hidden = true;
   $("step-title").textContent = "Room closed";
@@ -377,25 +377,34 @@ function roomUrl() {
 async function renderLobby(g) {
   if (R.room.host) await loadBots();
   const mine = await accountName() || roomName();
+  const info = (await gameInfos()).get(R.room.game);
   if (g !== gen) return;
   if (R.mode !== "lobby" || !$("lobby")) {
     R.mode = "lobby";
-    $("board").innerHTML = `<div class="play-setup room-lobby" id="lobby">
-      <div class="setup-card lobby-card">
-        <h2>Invite your friends</h2>
-        ${(R.room.chosen || []).map((x) => `<p class="hint">${esc(x)}.</p>`).join("")}
+    const about = info?.about || {}, title = R.room.game_title.replace(/\s*\(.*\)$/, "");
+    document.body.classList.add("mode-setup");
+    $("board").innerHTML = `<div class="lob lob-room" id="lobby">
+      <section class="lob-about">
+        <h1>${esc(title)}</h1>
+        ${about.tagline ? `<p class="lob-tag">${esc(about.tagline)}</p>` : ""}
+        <p class="lob-facts">${gameFactsHtml(info, R.room.seats.length)}<span><a href="#play">Choose another game</a></span></p>
+        ${about.image ? `<img src="${esc(about.image)}" alt="">` : ""}
+      </section>
+      <section class="lob-table" aria-labelledby="lobby-title">
+        <h2 id="lobby-title"></h2>
+        ${(R.room.chosen || []).map((x) => `<p class="lob-hint lob-chosen">${esc(x)}.</p>`).join("")}
         <div class="room-link">
           <input id="room-url" type="text" readonly value="${esc(roomUrl())}" aria-label="Room link">
           <button class="btn" type="button" data-copy-link>Copy link</button>
         </div>
         <div id="lobby-join" hidden>
-          <label class="lobby-join">Your name
+          <label class="lob-field">Your name
             <input id="join-name" type="text" maxlength="24" autocomplete="off" value="${esc(mine)}"></label>
-          <p class="hint">${SAVED_NOTE}</p>
+          <p class="lob-hint">${SAVED_NOTE}</p>
         </div>
         <ul id="lobby-seats" class="lobby-seats"></ul>
         <div id="lobby-actions" class="lobby-actions"></div>
-      </div></div>`;
+      </section></div>`;
     const box = $("lobby");
     box.addEventListener("click", onLobbyClick);
     box.addEventListener("change", onLobbyChange);
@@ -417,14 +426,14 @@ function updateLobby() {
   const you = room.you;
   const host = room.host;
   const hasOpen = room.seats.some((s) => s.kind === "open");
-  $("lobby").querySelector("h2").textContent = you == null ? "Join the game" : "Invite your friends";
+  $("lobby-title").textContent = you == null ? "Join the game" : "Invite your friends";
   $("lobby").querySelector(".room-link").hidden = you == null && !host;
   $("lobby-join").hidden = !(you == null && hasOpen);
   $("lobby-seats").innerHTML = room.seats.map((s, i) => seatRow(s, i, you, host)).join("");
   const filled = !hasOpen;
   let actions;
   if (host) {
-    actions = `<button class="primary big" type="button" data-start${filled ? "" : " disabled"}>${filled ? "Start game" : "Fill every seat to start"}</button>`;
+    actions = `<button class="primary lob-go" type="button" data-start${filled ? "" : " disabled"}>${filled ? "Start game" : "Fill every seat to start"}</button>`;
   } else if (you != null) {
     actions = `<p class="muted">Waiting for the host to start</p>`;
   } else if (hasOpen) {
@@ -451,7 +460,7 @@ function seatRow(s, i, you, host) {
   const tags = [];
   if (i === you) tags.push(`<span class="tag you">you</span>`);
   let name;
-  if (s.kind === "open") name = `<span class="muted">Open</span>`;
+  if (s.kind === "open") name = `<span class="muted">Open seat</span>`;
   else name = esc(s.name);
   let sub = "";
   if (s.kind === "human") {
@@ -472,8 +481,8 @@ function seatRow(s, i, you, host) {
       ctl += `<select class="seat-select" data-seat-kind="${i}" aria-label="Add a bot to seat P${i + 1}">${botOptions("", true)}</select>`;
     }
   }
-  return `<li class="lobby-seat kind-${s.kind}${i === you ? " mine" : ""}">
-    ${dot(s)}<span class="seat-num">P${i + 1}</span>
+  return `<li class="lobby-seat kind-${s.kind}${sub ? " away" : ""}">
+    <span class="lob-who">${s.kind === "human" ? PERSON : s.kind === "bot" ? BOT : ""}</span>
     <span class="seat-name">${name} ${tags.join("")}${sub ? `<span class="seat-sub">${esc(sub)}</span>` : ""}</span>
     <span class="seat-ctl">${ctl}</span></li>`;
 }
@@ -586,6 +595,7 @@ async function renderGame(g) {
   if (key !== R.ctxKey) { R.ctx = room.context; R.ctxKey = key; }
   if (R.mode !== "game") {
     R.mode = "game";
+    document.body.classList.remove("mode-setup");
     R.viewVersion = null;
     $("board").innerHTML = "";
   }
