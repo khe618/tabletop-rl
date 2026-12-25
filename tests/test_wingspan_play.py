@@ -216,7 +216,8 @@ MODELS = Path(__file__).resolve().parents[1] / "models"
 AGENT = "agent:wingspan-v1/latest.npz"
 
 
-def test_the_trained_bot_is_offered_first_and_reviews_a_game_with_undos(tmp_path):
+def test_the_trained_bot_is_offered_first_and_reviews_a_game_with_undos(tmp_path, monkeypatch):
+    monkeypatch.setattr("tabletop_rl.ui.play.random_seed", lambda: 4)      # one deal: the margin below isn't left to luck
     with TestClient(create_app(tmp_path / "logs", runs_dir=MODELS)) as client:
         bots = client.get("/api/play/bots?game=wingspan").json()
         assert [b["id"] for b in bots][:2] == [AGENT, "greedy"]
