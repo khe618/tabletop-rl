@@ -18,9 +18,9 @@
 //! **Winning:** ten points, on one's own turn: 1 for a settlement, 2 for a city, 1 for a victory
 //! point card, 2 for the longest road (five or more) and 2 for the largest army (three or more).
 //!
-//! What this version adds or leaves out, so that a game with bots gets on:
-//! - Offers are made by the player whose turn it is, at most `OFFERS` a turn, and not the same one
-//!   twice. The others can only say yes or no.
+//! Two things that the rulebook doesn't say, so that a game on a screen gets on:
+//! - Only the player whose turn it is makes offers, and not the same one twice in a turn. The others
+//!   say yes or no.
 //! - After `TURNS` turns the game ends and the most points win.
 //!
 //! **What is known.** Cards that come from the bank or go to it are seen by all, and so are trades.
@@ -34,6 +34,7 @@ use crate::rng::Rng;
 pub const N: usize = 4;
 pub const WIN: u8 = 10;
 pub const TURNS: u16 = 300;
+/// A bot's offers in a turn. People have no limit.
 pub const OFFERS: u8 = 3;
 /// Cards at most on each side of an offer.
 pub const SIDE: u8 = 6;
@@ -200,7 +201,6 @@ pub struct State {
     pub give: Cards,
     pub get: Cards,
     pub yes: [bool; N],
-    pub offers: u8,
     /// Offers of each seat, in the whole game, that nobody took.
     pub vain: [u16; N],
     /// An offer was turned down by everybody this turn.
@@ -266,7 +266,7 @@ impl State {
             bank: [EACH; RES], dev: [[0; DEVS]; N], fresh: [0; DEVS], played: [[0; DEVS]; N], deck: DEV_CARDS,
             road_len: [0; N], longest: NONE, army: NONE, phase: Phase::Place, turn: 0, actor: 0, turns: 0, placed: 0,
             dice: [0; 2], rolled: false, dev_played: false, more: 0, discard: [0; N], give: [0; RES], get: [0; RES],
-            yes: [false; N], offers: 0, vain: [0; N], refused: false, made: Vec::new(), sure: [[[0; RES]; N]; N], over: false, events: Vec::new(),
+            yes: [false; N], vain: [0; N], refused: false, made: Vec::new(), sure: [[[0; RES]; N]; N], over: false, events: Vec::new(),
             quiet: false, last_house: 0, rng,
         }
     }
@@ -436,10 +436,10 @@ impl State {
                     let (give, get) = pair(a - A_BANK);
                     self.bank[get] > 0 && hand[give] >= 2 && hand[give] >= self.rate(p, give)
                 } else if (A_GIVE..A_GET).contains(&a) {
-                    self.offers > 0 && hand[a - A_GIVE] > 0 && (0..self.n).any(|q| q != p && count(&self.hand[q]) > 0)
+                    hand[a - A_GIVE] > 0 && (0..self.n).any(|q| q != p && count(&self.hand[q]) > 0)
                 } else if a >= A_QUICK {
                     let (give, get) = quick(a);
-                    self.offers > 0 && covers(hand, &give) && self.may_get(&get) && !self.made.contains(&(give, get))
+                    covers(hand, &give) && self.may_get(&get) && !self.made.contains(&(give, get))
                 } else {
                     a == A_END || self.can_play(a)
                 }
@@ -471,10 +471,14 @@ impl State {
     fn may_get(&self, get: &Cards) -> bool {
         (0..RES).all(|r| get[r] <= EACH - self.bank[r] - self.hand[self.actor][r])
     }
-    /// What a bot may choose from: all legal actions but the long way to an offer, and no more offers
-    /// in a turn once everybody has turned one down, so that nobody gets pestered.
+    /// What a bot may choose from: all legal actions but the long way to an offer. At most
+    /// `OFFERS` a turn, and none once everybody has turned one down, so that nobody gets pestered.
     pub fn for_bots(&self, a: usize) -> bool {
-        !(a >= A_QUICK && self.refused) && !(self.phase == Phase::Main && (A_GIVE..A_GET).contains(&a)) && self.is_legal(a)
+        !(a >= A_QUICK && (self.refused || self.offers() == 0)) && !(self.phase == Phase::Main && (A_GIVE..A_GET).contains(&a)) && self.is_legal(a)
+    }
+    /// Offers that a bot may still make this turn.
+    pub fn offers(&self) -> u8 {
+        OFFERS.saturating_sub(self.made.len().min(255) as u8)
     }
     pub fn legal(&self) -> Vec<usize> {
         (0..N_ACTIONS).filter(|&a| self.is_legal(a)).collect()
@@ -650,8 +654,6 @@ impl State {
             }
             Phase::Offer => match a {
                 A_CANCEL => {
-                    // it counts, so that nobody can go on for ever
-                    self.offers -= 1;
                     self.phase = Phase::Main;
                 }
                 A_PROPOSE => self.propose(p),
@@ -753,7 +755,7 @@ impl State {
     fn begin(&mut self, p: usize) {
         self.turns += 1;
         (self.turn, self.actor, self.phase) = (p, p, Phase::Roll);
-        (self.rolled, self.dev_played, self.offers) = (false, false, OFFERS);
+        (self.rolled, self.dev_played) = (false, false);
         self.made.clear();
         self.refused = false;
     }
@@ -862,7 +864,6 @@ impl State {
     }
 
     fn propose(&mut self, p: usize) {
-        self.offers -= 1;
         self.made.push((self.give, self.get));
         self.show(p, self.give);
         self.yes = [false; N];

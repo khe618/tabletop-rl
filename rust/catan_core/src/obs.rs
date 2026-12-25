@@ -135,7 +135,7 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     o.n(s.placed as u8, 8.0);
     o.flag(s.rolled);
     o.flag(s.dev_played);
-    o.n(s.offers, 3.0);
+    o.n(s.offers(), 3.0);
     o.put(f32::from(s.turns) / 80.0);
     o.n(s.more, 2.0);
     o.one_of((s.dice[0] + s.dice[1]).wrapping_sub(2) as usize, 11);
@@ -288,7 +288,7 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
             o.put(f32::from(missing(have, c)) - f32::from(missing(&then, c)));
         }
         (1..N).for_each(|k| o.put(seat(k).map_or(0.0, |q| hands[q][get] / 4.0)));
-        (0..3).for_each(|d| o.flag(legal(A_QUICK + d * PAIRS + k) && !s.refused));
+        (0..3).for_each(|d| o.flag(legal(A_QUICK + d * PAIRS + k) && s.for_bots(A_QUICK + d * PAIRS + k)));
     }
     debug_assert_eq!(o.at, AT_RES);
 

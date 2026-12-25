@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to play Carcassonne · tabletop-rl</title>
+  <meta name="description" content="The rules of Carcassonne: lay tiles, place your meeples in cities, on roads, at, monasteries and fields, and score.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bitter:wght@700&family=Nunito+Sans:wght@400;800&display=swap">
+  <style>
+    body { margin: 0; background: #f8f3e6; color: #22313a; font: 400 18px/1.55 "Nunito Sans", "Segoe UI", system-ui, sans-serif; }
+    header { background: #1f3b40; color: #eef4ec; padding: 20px max(24px, calc(50% - 360px)) 36px; }
+    header a { color: inherit; }
+    main { max-width: 720px; margin: 0 auto; padding: 4px 24px 64px; }
+    h1 { font: 700 clamp(32px, 5vw, 48px)/1.1 Bitter, Georgia, serif; margin: 28px 0 0; }
+    h2 { font: 700 25px/1.25 Bitter, Georgia, serif; margin: 36px 0 8px; }
+    p { margin: 0 0 12px; }
+    header p { margin: 12px 0 0; }
+    li { margin-bottom: 8px; }
+    table { border-collapse: collapse; width: 100%; margin: 8px 0 14px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid #cfc7af; text-align: left; vertical-align: top; }
+    :focus-visible { outline: 3px solid #1f6b6b; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/games/carcassonne">Back to Carcassonne</a>
+    <h1>How to play Carcassonne</h1>
+    <p>Build a countryside tile by tile, and place your meeples where they will earn the most. The most points when the tiles run out wins.</p>
+  </header>
+  <main>
+    <h2>Your turn</h2>
+    <ol>
+      <li><b>Lay the tile you drew.</b> It must touch a tile on the table, and every side that touches one must match: city to city, road to road, field to field. You can turn it. If it fits nowhere at all, it is set aside and you get another.</li>
+      <li><b>Place a meeple, if you like.</b> You have seven meeples. You can put one on a part of the tile you just laid, as long as nobody, you included, is anywhere on the city, road or field that the part belongs to.</li>
+      <li><b>Score what is finished.</b> Meeples on it earn their points and come back to you, even one you placed this turn.</li>
+    </ol>
+
+    <h2>What scores</h2>
+    <table>
+      <tr><th></th><th>Finished when</th><th>Points</th><th>Unfinished at the end</th></tr>
+      <tr><td><b>City</b></td><td>its wall is closed, with no gaps inside</td><td>2 for each tile and 2 for each coat of arms</td><td>1 for each tile and coat of arms</td></tr>
+      <tr><td><b>Road</b></td><td>both ends stop at a city, a monastery or a crossroads, or it makes a loop</td><td>1 for each tile</td><td>the same</td></tr>
+      <tr><td><b>Monastery</b></td><td>all eight places around it have tiles</td><td>9</td><td>1, and 1 for each tile around it</td></tr>
+      <tr><td><b>Field</b></td><td>never: meeples there stay until the end</td><td>none during the game</td><td>3 for each finished city that touches the field</td></tr>
+    </table>
+
+    <h2>Sharing</h2>
+    <p>You can't place a meeple in a city that is taken, but two cities can grow into one, and the same goes for roads and fields. Then whoever has the most meeples there gets all the points. If players are level, each of them gets the full points. Everyone's meeples go home.</p>
+
+    <h2>Fields</h2>
+    <p>Roads, cities and the outer edge divide the land into fields. A meeple in a field is out of your hand for the rest of the game, so placing one early costs you a lot, and placing one late may find the good fields taken. One finished city can count for several fields.</p>
+
+    <h2>The end</h2>
+    <p>The game ends when the last of the 72 tiles is laid. Unfinished features and fields score then. Players level on points share the win.</p>
+
+    <h2>On this site</h2>
+    <p>Games have three players, and the first seat starts. Click a marked place to try your tile there, click again (or press R) to turn it, then lay it. Drag the map to move it, and use the wheel, two fingers or the buttons to zoom. Point at a figure to see what it holds and what that is worth now. "Tiles left to draw" shows which ones are still to come.</p>
+    <p>These are the original rules of the base game, fields included. Carcassonne is a game by Klaus-Jürgen Wrede, published by Hans im Glück. This is an unofficial fan project with its own artwork; the name and the game belong to their owners.</p>
+  </main>
+</body>
+</html>

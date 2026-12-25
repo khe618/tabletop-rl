@@ -170,7 +170,6 @@ const sameOffer = ([a, b]) => String(a) === String(ui.give) && String(b) === Str
 // the moves that make the offer, or why it can't be made
 function offerMoves() {
   const { view, give, get, me } = ui, hand = view.seats[me].hand;
-  if (!view.offers) return "No more offers this turn";
   if (!sum(give) || !sum(get)) return "Pick at least a card on each side";
   if (view.made.some(sameOffer)) return "You made that offer already this turn";
   if (get.some((n, r) => n > 19 - view.bank[r] - hand[r])) return "The others don’t have that many together";
@@ -208,7 +207,7 @@ function deskHtml() {
   const some = sum(give) + sum(get) > 0;
   const buttons = `<button type="button" ${ready ? "data-offer" : "disabled"}${ready ? "" : ` title="${offer}"`}>Offer to the others</button>
     <button type="button" ${bank ? `data-act="${bank.index}"` : "disabled"} title="${bank ? "" : "Pick one kind on each side, and have enough of it"}">Bank${g >= 0 ? `: ${q.rates[g]} for 1` : ""}</button>
-    ${some ? `<button type="button" data-clear>Clear</button>` : `<span>${view.offers ? `${many(view.offers, "offer")} left this turn` : "No more offers this turn"}</span>`}`;
+    ${some ? `<button type="button" data-clear>Clear</button>` : `<span>Click cards to add them</span>`}`;
   return `<div class="ct-desk">${top}<div class="ct-trade">${choice("give", give)}${choice("get", get)}<div class="ct-deals">${buttons}</div></div></div>`;
 }
 

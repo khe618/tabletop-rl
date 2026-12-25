@@ -272,7 +272,6 @@ impl VecEnv {
         d.set_item("deck", g.deck.iter().map(|&n| u32::from(n)).sum::<u32>())?;
         d.set_item("longest", some(g.longest))?;
         d.set_item("army", some(g.army))?;
-        d.set_item("offers", g.offers)?;
         d.set_item("give", list(&g.give))?;
         d.set_item("get", list(&g.get))?;
         // the offers already made this turn
@@ -345,7 +344,6 @@ fn island(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     }
     d.set_item("win", WIN)?;
     d.set_item("turns", TURNS)?;
-    d.set_item("offers", OFFERS)?;
     d.set_item("side", SIDE)?;
     Ok(d)
 }

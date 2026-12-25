@@ -318,7 +318,7 @@ fn offers() {
     go(&mut s, &[A_PICK + 1]);
     assert_eq!((s.hand[0], s.hand[2], s.phase), ([0, 0, 1, 0, 0], [2, 1, 1, 0, 0], Phase::Main));
     go(&mut t, &[A_NO, A_NO]);
-    assert_eq!((t.phase, t.actor, t.offers), (Phase::Main, 0, OFFERS - 1));
+    assert_eq!((t.phase, t.actor, t.offers()), (Phase::Main, 0, OFFERS - 1));
     go(&mut t, &[A_GIVE, A_GIVE, A_GIVE + 1, A_GET + 2]);
     assert!(!t.is_legal(A_PROPOSE)); // the same again
     go(&mut t, &[A_GET + 2, A_PROPOSE, A_YES]); // two wool: only seat 2, and with one yes it's done
@@ -336,7 +336,7 @@ fn quick_offers() {
     let mut long = s.clone();
     go(&mut long, &[A_GIVE, A_GIVE, A_GET + 2, A_PROPOSE, A_NO]);
     go(&mut s, &[A_QUICK + PAIRS + k, A_NO]); // the same offer
-    assert_eq!((s.made.clone(), s.offers, s.vain), (long.made, long.offers, long.vain));
+    assert_eq!((s.made.clone(), s.vain), (long.made, long.vain));
     assert!(!s.is_legal(A_QUICK + PAIRS + k));
     assert!(s.is_legal(A_QUICK + k) && !s.for_bots(A_QUICK + k)); // a bot asks no more this turn
     go(&mut s, &[A_QUICK + k, A_YES]);
