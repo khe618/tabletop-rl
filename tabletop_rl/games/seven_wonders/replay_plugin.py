@@ -265,6 +265,7 @@ class SevenWondersPlugin:
     about = {
         "featured": True,   # the home page's main game
         "image": "/static/games/seven_wonders.jpg",
+        "tile": "/static/games/seven_wonders_tile.jpg",
         # both from scripts/site_stats.py
         "training": "/static/games/seven_wonders_training.json",
         "strategy": "/static/games/seven_wonders_strategy.json",

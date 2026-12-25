@@ -79,6 +79,7 @@ class PatchworkPlugin:
         "players": "2 players",
         "length": "about 20 turns each",
         "image": "/static/games/patchwork.jpg",
+        "tile": "/static/games/patchwork_tile.jpg",
         "sample": "@samples/patchwork/patchwork-v1-agent-selfplay_seed8.json",      # scripts/make_play_sample.py
         "learned": ("It started from random moves and learned only by playing against itself. Before each move it "
                     "thinks ahead, following the likeliest moves of both players."),
