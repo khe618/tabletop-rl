@@ -384,8 +384,9 @@ impl State {
     }
 
     /// Deal everything seat `p` can't see again: the cards the others drew from the deck,
-    /// the deck, their tickets, and the order of the tickets left.
-    pub fn redeal(&mut self, p: usize, seed: u64) {
+    /// the deck, their tickets, and the order of the tickets left. With `hint` above 0 their
+    /// tickets fit their routes: the odds of one are exp(hint * the share of its way built).
+    pub fn redeal(&mut self, p: usize, seed: u64, hint: f64) {
         let mut rng = Rng(seed);
         let mut unseen = [0; N];
         for (q, s) in self.seats.iter_mut().enumerate() {
@@ -403,12 +404,28 @@ impl State {
         }
         rng.shuffle(&mut self.deck);
         rng.shuffle(&mut self.ticket_deck);
+        let fresh = if hint > 0.0 { distances(&[NOBODY; N_ROUTES], p) } else { [[0; N_CITIES]; N_CITIES] };
         for (q, s) in self.seats.iter_mut().enumerate() {
             if q != p {
                 for _ in 0..unseen[q] {
                     s.hand[self.deck.pop().expect("a card") as usize] += 1;
                 }
-                for x in s.tickets.iter_mut().chain(s.offer.iter_mut()) {
+                if hint > 0.0 {
+                    for x in s.tickets.iter_mut() {
+                        // the largest of (progress + noise) picks with odds of exp(hint * progress)
+                        let best = (0..self.ticket_deck.len()).map(|i| {
+                            let t = &map().tickets[self.ticket_deck[i] as usize];
+                            let left = (s.dist[t.a][t.b] as f64 / fresh[t.a][t.b] as f64).min(1.0);
+                            let u = ((rng.next() >> 11) as f64 + 0.5) / (1u64 << 53) as f64;
+                            (hint * (1.0 - left) - (-u.ln()).ln(), i)
+                        }).max_by(|a, b| a.0.total_cmp(&b.0)).expect("a ticket").1;
+                        let last = self.ticket_deck.len() - 1;
+                        self.ticket_deck.swap(best, last);
+                        *x = self.ticket_deck.pop().expect("a ticket");
+                    }
+                }
+                let drawn = if hint > 0.0 { s.tickets.len() } else { 0 };
+                for x in s.tickets.iter_mut().chain(s.offer.iter_mut()).skip(drawn) {
                     *x = self.ticket_deck.pop().expect("a ticket");
                 }
             }

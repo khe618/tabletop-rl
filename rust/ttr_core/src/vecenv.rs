@@ -82,6 +82,9 @@ pub struct VecEnv {
     slots: Vec<Slot>,
     margin_coef: f64,
     margin_clip: f64,
+    /// Above 0, `fork` guesses the others' tickets from their routes (`State::redeal`).
+    #[pyo3(get, set)]
+    hint: f64,
 }
 
 impl VecEnv {
@@ -113,7 +116,7 @@ impl VecEnv {
     #[new]
     fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64) -> Self {
         let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64))).collect();
-        VecEnv { slots, margin_coef, margin_clip }
+        VecEnv { slots, margin_coef, margin_clip, hint: 0.0 }
     }
 
     /// Start a new game in slot `env_id`, dealt from `seed`.
@@ -136,7 +139,7 @@ impl VecEnv {
         for (&e, &sd) in ids.iter().zip(&seeds) {
             self.slot(e)?;
             let mut g = from.g.clone();
-            g.redeal(seat, sd as u64);
+            g.redeal(seat, sd as u64, self.hint);
             self.slots[e as usize] = Slot { g, seed: 0, staged: [None; N], history: Vec::new() };
         }
         Ok(())
