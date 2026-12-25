@@ -36,5 +36,6 @@ view alone is still too high (said 0.90, won 0.80), so the average over the thre
 | Hint 8 | the same with hint 0 | 35.3% +/- 3.5 (720 games), 37.8% +/- 2.7 (1,200 new games) |
 | Hint 0 | ttr3 without look-ahead | 44.1% +/- 2.6 (1,440 games) |
 | Hint 8 | ttr3 without look-ahead | 48.8% +/- 2.6 (the same deals) |
+| Hint 8 | builder bots | 97.4% +/- 1.0 |
 
 It takes no more time.
