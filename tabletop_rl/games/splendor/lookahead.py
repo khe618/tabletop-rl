@@ -13,8 +13,13 @@ if not hasattr(_sc.VecEnv, "fork"):
 
 
 class Lookahead(lookahead.Lookahead):
-    def __init__(self, params: dict, samples: int = 8, seconds: float = 1.5, top: int = 5, eta: float = 40.0):
-        super().__init__(Searcher(params, sims=int(samples), top=top, eta=eta), seconds)
+    """Playouts stop after three own moves and ask the network who is ahead, so each is short
+    and there is time for twice the ``samples``. Better than playing to the end, and faster
+    (docs/experiments/splendor-09)."""
+
+    def __init__(self, params: dict, samples: int = 8, seconds: float = 1.5, top: int = 5, eta: float = 40.0,
+                 horizon: int | None = 3):
+        super().__init__(Searcher(params, sims=2 * int(samples), top=top, eta=eta, horizon=horizon), seconds)
 
     def mirror(self, env):
         v = SplendorVecEnv(1)._v

@@ -2,7 +2,7 @@
 sample of turns every likely move is played out to the end many times, and what the best
 one gains over the bot's own is added up by kind of decision.
 
-    python scripts/splendor_mistakes.py models/splendor-v1/latest.npz --games 300
+    python scripts/splendor_mistakes.py models/splendor-v2/latest.npz --games 300
 
 The better move is chosen on half of the play-outs and its gain measured on the other
 half (and the other way round), so luck doesn't count as a mistake. Gains are in reward: 1 = one

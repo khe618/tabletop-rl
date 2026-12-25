@@ -13,8 +13,8 @@ the value network (None = to the end of the game).
 
 Matches, one seat of A against two of B, each a network with or without search:
 
-    python -m tabletop_rl.rl.search --game splendor --a models/splendor-v1/latest.npz --a-sims 16 \\
-        --b models/splendor-v1/latest.npz --games 1000
+    python -m tabletop_rl.rl.search --game splendor --a models/splendor-v2/latest.npz --a-sims 16 \\
+        --b models/splendor-v2/latest.npz --games 1000
 
 The game's ``search`` module provides ``Searcher(params, **settings)``.
 """
