@@ -39,6 +39,11 @@ Play mode (see ``play.py``)
                                     (``status.step``): refuse (409) if the game isn't there
 ``POST /api/play/{id}/undo``        ``{seat, step?}``: take back the last move; token required
 
+Watching (see ``live.py``)
+``GET  /api/live``                  the games being played now
+``GET  /api/live/{id}?since=v``     one of them as a spectator sees it (public information only);
+                                    only its ``version`` if that is still ``v``
+
 Online rooms (see ``rooms.py``; seat token in ``X-Seat-Token``, host token in
 ``X-Host-Token``; tokens appear only in the create / join replies)
 ``POST /api/rooms``                 ``{game, name, options?}`` -> ``{room, host_token,
@@ -104,12 +109,13 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import HTTPConnection
 
 from .accounts import (PUBLIC_ID, SESSION_COOKIE, SESSION_SECONDS, SIGNIN_COOKIE, SIGNIN_SECONDS, Accounts,
                        SignInFailed, User)
+from .live import LiveGames
 from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
 from .analysis import Analyses
@@ -532,6 +538,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
                      samples=Path(samples_dir) if samples_dir is not None else None, saved=saved)
     play = PlayManager(registry, Path(logs_dir), Path(runs_dir), saved)
     rooms = RoomManager(play)
+    live = LiveGames(play, rooms)
     if saved is not None:
         def let_go(key: str) -> None:
             play.let_go(key)
@@ -626,7 +633,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             raise HTTPException(401, "you're signed out")
         return user
 
-    def _private(data: dict) -> JSONResponse:
+    def _private(data: Any) -> JSONResponse:
         return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
     def _db(fn, *args):
@@ -849,6 +856,16 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             raise HTTPException(400, "seat must be an integer")
         _play(play.undo, s, body["seat"], _step(body))
         return _status(s)
+
+    # ------------------------------------------------------------- watching
+    @app.get("/api/live")
+    def live_games() -> JSONResponse:
+        return _private(live.listing())
+
+    @app.get("/api/live/{sid}")
+    def live_table(sid: str, since: str | None = None) -> Response:
+        return Response(_play(live.table, sid, since), media_type="application/json",
+                        headers={"Cache-Control": "no-store"})
 
     # ------------------------------------------------------------- rooms
     def _int(v: Any) -> bool:

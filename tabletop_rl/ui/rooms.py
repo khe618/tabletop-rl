@@ -346,7 +346,7 @@ class RoomManager:
         if kept is None:
             return None
         d, now = kept["room"], self.clock()
-        session = self.play.restore(kept["session"], spectators=True) if kept["session"] else None
+        session = self.play.restore(kept["session"]) if kept["session"] else None
         seats = [RoomSeat(s["kind"], s["name"], s["bot"], bytes.fromhex(s["token"]) if s["token"] else None,
                           s["replaced_by_bot"], away_since=now if s["kind"] == "human" else None, user=s["user"])
                  for s in d["seats"]]

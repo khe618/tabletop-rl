@@ -170,7 +170,7 @@ export async function untilAnswered(ask, { alive, tell }) {
 export const LOST_MOVE = "Your last move didn't reach the server before it restarted. Please play it again.";
 
 // Shown wherever someone types a name.
-export const SAVED_NOTE = "Finished games are public and show the names you enter.";
+export const SAVED_NOTE = "Anyone can watch your game, now or later, and sees the names you enter.";
 
 // The replays to list. A game played as "You" (the name when none is typed) is
 // a guest's to anyone else.
