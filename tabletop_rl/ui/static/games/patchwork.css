@@ -1,0 +1,117 @@
+@import url("https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700;800&display=swap");
+
+/* Patchwork: two quilts on a sewing table, filled with printed cloth by patchwork.js.
+   --u is the side of a quilt's cell, from the room there is. Violet marks what you can do.
+   Every selector starts with :where(.game-patchwork), the class of the renderer's root. */
+
+:where(.game-patchwork).pw {
+  --table: #cbd3c4; --card: #fbf7ec; --ink: #2a2420; --soft: #5b5146; --edge: #aca28f; --thread: #fff8e6; --mark: #6a2bc2; --p0: #b81f3c; --p1: #1a62a8;
+  position: absolute; inset: 0; overflow: auto; container-type: size; background: var(--table); color: var(--ink);
+  font: 500 16px/1.3 "Alegreya Sans", "Segoe UI", system-ui, sans-serif; font-variant-numeric: lining-nums tabular-nums;
+}
+:where(.game-patchwork) * { box-sizing: border-box; }
+:where(.game-patchwork) p, :where(.game-patchwork) h3 { margin: 0; }
+:where(.game-patchwork) button { font: inherit; color: inherit; cursor: pointer; }
+:where(.game-patchwork) :focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+:where(.game-patchwork) .pw-defs { position: absolute; width: 0; height: 0; }
+:where(.game-patchwork) .pw-table { --u: clamp(20px, min((100cqw - 96px) / 18.6, (100cqh - 322px) / 9.5), 58px);
+  min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; padding: 10px 16px; }
+
+/* the track */
+:where(.game-patchwork) .pw-track { display: block; flex: none; width: min(100%, 1180px); height: auto; }
+:where(.game-patchwork) .pw-track text { font: 700 13px "Alegreya Sans", system-ui, sans-serif; text-anchor: middle; fill: var(--ink); }
+:where(.game-patchwork) .pw-track .pw-who { fill: #fff; font-size: 14px; }
+:where(.game-patchwork) .pw-track .pw-to { fill: none; stroke: var(--mark); stroke-width: 2.5; stroke-dasharray: 4 3; }
+:where(.game-patchwork) .pw-gone { opacity: .22; }
+
+/* the circle */
+:where(.game-patchwork) .pw-circle { display: flex; align-items: stretch; gap: 12px; width: 100%; max-width: 1240px; }
+:where(.game-patchwork) .pw-reach { display: flex; gap: 8px; flex: none; }
+:where(.game-patchwork) .pw-offer { position: relative; display: grid; grid-template-rows: 72px auto; justify-items: center; align-items: center; gap: 2px; width: 118px; padding: 6px 6px 4px;
+  border: 2px solid transparent; border-radius: 8px; background: var(--card); }
+:where(.game-patchwork) button.pw-offer { border-color: var(--mark); }
+:where(.game-patchwork) button.pw-offer:hover { background: #fff; }
+:where(.game-patchwork) .pw-offer.pw-sel, :where(.game-patchwork) .pw-offer.pw-next { background: #fff; border-color: var(--mark); box-shadow: 0 0 0 2px var(--mark); }
+:where(.game-patchwork) .pw-cant { background: #dbe1e5; }
+:where(.game-patchwork) .pw-cant svg { opacity: .75; }
+:where(.game-patchwork) .pw-odds { position: absolute; top: -7px; right: -6px; z-index: 1; padding: 1px 7px; border-radius: 9px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 700; }
+:where(.game-patchwork) .pw-price { display: flex; gap: 8px; font-weight: 700; white-space: nowrap; }
+:where(.game-patchwork) .pw-price span { display: inline-flex; align-items: center; gap: 3px; }
+:where(.game-patchwork) .pw-i { width: 15px; height: 15px; flex: none; }
+:where(.game-patchwork) .pw-later { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 4px 12px; overflow-x: auto; border-radius: 8px; background: rgba(238, 242, 244, .55); scrollbar-width: thin; }
+:where(.game-patchwork) .pw-later > span { flex: none; display: grid; grid-template-rows: 48px auto; place-items: center; gap: 2px; font-size: 13px; color: var(--soft); }
+:where(.game-patchwork) .pw-glass { display: block; overflow: visible; }
+
+/* what to do now */
+:where(.game-patchwork) .pw-prompt { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 10px; min-height: 42px; text-align: center; }
+:where(.game-patchwork) .pw-yours { font-weight: 700; }
+:where(.game-patchwork) .pw-prompt button { min-height: 38px; padding: 4px 14px; border: 2px solid var(--mark); border-radius: 8px; background: var(--card); font-weight: 700; }
+:where(.game-patchwork) .pw-prompt button:hover { background: #fff; }
+:where(.game-patchwork) .pw-prompt .pw-main { background: var(--mark); color: #fff; }
+:where(.game-patchwork) .pw-prompt .pw-main:hover { background: #5620a3; }
+:where(.game-patchwork) .pw-prompt button:disabled { border-color: var(--edge); background: none; color: var(--soft); cursor: default; }
+:where(.game-patchwork) .pw-advance { position: relative; }
+:where(.game-patchwork) .pw-advance.pw-next { outline: 3px solid var(--mark); outline-offset: 2px; border-radius: 6px; padding: 2px 8px; }
+
+/* the quilts */
+:where(.game-patchwork) .pw-quilts { display: flex; justify-content: center; align-items: flex-start; gap: 28px; }
+:where(.game-patchwork) .pw-quilt { width: calc(var(--u) * 9.3); }
+:where(.game-patchwork) .pw-quilt header { display: flex; align-items: center; gap: 12px; margin-bottom: 5px; font-weight: 700; white-space: nowrap; }
+:where(.game-patchwork) .pw-quilt h3 { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 18px; font-weight: 800; }
+:where(.game-patchwork) .pw-quilt h3 span { overflow: hidden; text-overflow: ellipsis; }
+:where(.game-patchwork) .pw-dot { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--c); }
+:where(.game-patchwork) .pw-has { display: inline-flex; align-items: center; gap: 4px; }
+:where(.game-patchwork) .pw-has:first-of-type { margin-left: auto; }
+:where(.game-patchwork) .pw-has .pw-i { width: 18px; height: 18px; }
+:where(.game-patchwork) .pw-cloth { display: block; width: 100%; height: auto; border-radius: 4px; box-shadow: 0 0 0 calc(var(--u) * .09) #8c7a63, 0 3px 10px rgba(20, 30, 40, .45); touch-action: manipulation; }
+:where(.game-patchwork) .pw-acting .pw-cloth { box-shadow: 0 0 0 calc(var(--u) * .09) var(--c), 0 3px 10px rgba(20, 30, 40, .45); }
+:where(.game-patchwork) .pw-placing { cursor: pointer; }
+:where(.game-patchwork) .pw-grid { stroke: #b9a988; stroke-width: 1; stroke-dasharray: 4 4; }
+:where(.game-patchwork) .pw-edge { fill: none; stroke: #3a2c20; stroke-width: 2; stroke-linecap: round; }
+:where(.game-patchwork) .pw-seam { fill: none; stroke: var(--thread); stroke-width: 2; stroke-dasharray: 6 4; }
+:where(.game-patchwork) .pw-new { fill: none; stroke: #14100c; stroke-width: 5; stroke-linecap: round; }
+:where(.game-patchwork) .pw-ghost .pw-edge { stroke: var(--mark); stroke-width: 7; }
+:where(.game-patchwork) .pw-bad .pw-edge { stroke: #c01818; }
+:where(.game-patchwork) .pw-bad .pw-sheet { opacity: .45; }
+:where(.game-patchwork) .pw-heat { fill: var(--mark); pointer-events: none; }
+:where(.game-patchwork) .pw-note { display: flex; justify-content: space-between; gap: 10px; min-height: 21px; margin-top: 6px; font-size: 15px; color: var(--soft); }
+:where(.game-patchwork) .pw-note span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.game-patchwork) .pw-note b { flex: none; color: var(--ink); font-weight: 700; }
+
+/* narrow: one quilt under the other, the other player's smaller */
+@container (max-width: 760px) {
+  :where(.game-patchwork) .pw-table { --u: min((100cqw - 34px) / 9.3, 52px); justify-content: flex-start; gap: 8px; padding: 8px 8px 18px; }
+  :where(.game-patchwork) .pw-circle { flex-direction: column; gap: 6px; }
+  :where(.game-patchwork) .pw-reach { justify-content: center; }
+  :where(.game-patchwork) .pw-offer { flex: 1 1 0; width: auto; max-width: 130px; grid-template-rows: 58px auto; }
+  :where(.game-patchwork) .pw-offer .pw-glass { max-height: 56px; max-width: 86px; }
+  :where(.game-patchwork) .pw-price { gap: 5px; font-size: 15px; }
+  :where(.game-patchwork) .pw-later { flex: none; }
+  :where(.game-patchwork) .pw-later > span { grid-template-rows: 34px auto; }
+  :where(.game-patchwork) .pw-quilts { flex-direction: column; align-items: center; gap: 14px; }
+  :where(.game-patchwork) .pw-quilt:not(:first-child) { --u: min((100cqw - 34px) / 12.5, 40px); }
+  :where(.game-patchwork) .pw-quilt:not(:first-child) header { gap: 8px; }
+}
+
+/* the home page's board: all of it in sight, the circle's first three between the quilts */
+:where(.game-patchwork).pw-demo { overflow: hidden; }
+:where(.game-patchwork).pw-demo .pw-later, :where(.game-patchwork).pw-demo .pw-note { display: none; }
+:where(.game-patchwork).pw-demo .pw-table { --u: min((100cqw - 172px) / 18.6, (100cqh - 180px) / 9.2);
+  display: grid; grid-template: "track track track" auto "one circle two" auto "say say say" auto / auto 112px auto; justify-content: center; align-content: center; gap: 6px 14px; padding: 8px 16px; }
+:where(.game-patchwork).pw-demo .pw-track { grid-area: track; justify-self: center; }
+:where(.game-patchwork).pw-demo .pw-circle { grid-area: circle; align-self: center; }
+:where(.game-patchwork).pw-demo .pw-reach { flex-direction: column; width: 100%; }
+:where(.game-patchwork).pw-demo .pw-offer { width: 100%; max-width: none; flex: none; grid-template-rows: 46px auto; }
+:where(.game-patchwork).pw-demo .pw-offer .pw-glass { max-height: 44px; max-width: 84px; }
+:where(.game-patchwork).pw-demo .pw-prompt { grid-area: say; }
+:where(.game-patchwork).pw-demo .pw-quilts { display: contents; }
+:where(.game-patchwork).pw-demo .pw-quilt { grid-area: one; --u: inherit; }
+:where(.game-patchwork).pw-demo .pw-quilt:not(:first-child) { grid-area: two; --u: inherit; }
+@container (max-width: 560px) {
+  :where(.game-patchwork).pw-demo .pw-table { --u: min((100cqw - 40px) / 18.8, (100cqh - 330px) / 9.2);
+    grid-template: "track track" auto "circle circle" auto "say say" auto "one two" auto / auto auto; gap: 10px 12px; padding: 8px; }
+  :where(.game-patchwork).pw-demo .pw-reach { flex-direction: row; }
+  :where(.game-patchwork).pw-demo .pw-offer { flex: 1 1 0; }
+  :where(.game-patchwork).pw-demo .pw-quilt header { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 2px 8px; }
+  :where(.game-patchwork).pw-demo .pw-quilt h3 { grid-column: 1 / -1; }
+}

@@ -105,6 +105,10 @@ def test_pages_link_to_each_other_not_to_sections(client):
 def test_game_page_assets_exist(client):
     about = next(g for g in client.get("/api/games").json() if g["name"] == "seven_wonders")["about"]
     assert client.get(about["image"]).headers["content-type"] == "image/jpeg"
+    for g in client.get("/api/games").json():
+        for pic in ("image", "tile"):
+            if pic in g.get("about", {}):
+                assert client.get(g["about"][pic]).headers["content-type"] == "image/jpeg"
     t = client.get(about["training"]).json()
     assert len(t["games"]) >= 20 and t["games"][-1] == about["bot"]["trained_games"]
     assert all(len(s["rate"]) == len(t["games"]) and 0 <= min(s["rate"]) and max(s["rate"]) <= 1 for s in t["series"])
