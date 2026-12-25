@@ -12,5 +12,9 @@
   "ent_coef": 0.015,
   "ent_coef_final": 0.004,
   "ent_anneal_iters": 300,
+  "p_self": 0.6,
+  "p_frozen": 0.35,
+  "pool_size": 8,
+  "pool_every": 20,
   "ckpt_every": 100
 }

@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from tabletop_rl.games.fairweather import PLUGIN, analysis  # noqa: E402
 from tabletop_rl.games.fairweather.env import (BANK, CHART, END, FERRY, FILL, GOOD, ITEMS, LIGHT, N_ACTIONS, NO, OBS_DIM,  # noqa: E402
-                                               OFFER, PAIRS, PICK, YES, FairweatherEnv, chance, pair)
+                                               OFFER, PAIRS, PICK, YES, FairweatherEnv, pair)
 from tabletop_rl.games.fairweather.lookahead import Lookahead  # noqa: E402
 from tabletop_rl.games.fairweather.vec_env import FairweatherVecEnv  # noqa: E402
 from tabletop_rl.rl.agents import PolicyAgent, save_npz  # noqa: E402
@@ -50,9 +50,7 @@ def test_env():
     for seed in range(5):
         random_rollout(env, seed)
         x = env.score_breakdown()
-        best = PLUGIN._placing(x)[0]
-        want = np.array([1.0 if p == best else -0.5 for p in range(3)])
-        assert chance(want).tolist() == [float(p == best) for p in range(3)]
+        want = np.array([1.0 - PLUGIN._placing(x).index(p) for p in range(3)])
         want += margin_rewards([q["total"] for q in x], env.margin_coef, env.margin_clip)
         assert np.allclose(env.rewards(), want)
         assert PLUGIN._placing(x) == env.game.view(0)["placing"]

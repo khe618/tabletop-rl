@@ -10,8 +10,8 @@ who to trade with, and end the day.
 network can read with shared weights (``ITEMS``). ``rust/fairweather_core/src/obs.rs`` writes it.
 All goods are open, so only the weather and orders to come are unknown, to everybody.
 
-**Reward**, at the end: +1 to the winner and -1/2 to the others, so that a value is a chance to
-win, plus ``margin_coef * clip(own - best other)``, at most 0.1.
+**Reward**, at the end: +1, 0 and -1 by place, plus ``margin_coef * clip(own - best other)``, at
+most 0.1.
 """
 
 from __future__ import annotations
@@ -45,11 +45,6 @@ def pair(i: int) -> tuple[int, int]:
     """The good given and the good got of pair ``i``."""
     give, get = divmod(i, len(GOODS) - 1)
     return give, get + (get >= give)
-
-
-def chance(value):
-    """A chance to win, from a reward or the network's value."""
-    return np.clip((np.asarray(value) + 0.5) / 1.5, 0.0, 1.0)
 
 
 class FairweatherEnv:

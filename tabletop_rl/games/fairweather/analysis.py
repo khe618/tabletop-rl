@@ -2,10 +2,9 @@
 in ``tabletop_rl/ui/analysis.py``).
 
 Every number is a share of wins over many ways the weather and the orders could have gone on,
-with the network playing all seats: to the end of the game for everyone's chances at a step,
-and for some days for the moves compared at a decision, after which the value network says how
-likely the player is to win. Those moves meet the same weather: ``loss`` is how much less
-often a move wins than the best of them, and ``se`` the standard error of that difference.
+with the network playing all seats to the end of the game. The moves compared at a decision
+meet the same weather: ``loss`` is how much less often a move wins than the best of them, and
+``se`` the standard error of that difference.
 """
 
 from __future__ import annotations
@@ -14,7 +13,7 @@ from typing import Callable, Iterator
 
 import numpy as np
 
-from .env import N_ACTIONS, N_PLAYERS, OBS_DIM, FairweatherEnv, chance
+from .env import N_ACTIONS, N_PLAYERS, OBS_DIM, FairweatherEnv
 from .search import Searcher, make
 
 TOP, MIN_PROB = 4, 0.02
@@ -30,7 +29,7 @@ class Analyst:
 
     def __init__(self, params: dict, pause: Callable[[], None] | None = None, seed: int = 0):
         self.pause = pause or (lambda: None)
-        self.search = Searcher(params, sims=BLOCK, seed=seed)
+        self.search = Searcher(params, horizon=None, sims=BLOCK, seed=seed)
 
     def _chances(self, env: FairweatherEnv) -> list[float]:
         """Everyone's share of wins when the game is played out ``CHANCES`` times."""
@@ -68,7 +67,7 @@ class Analyst:
             env.step({p: a})
             yield (i + 1) / (len(raw["actions"]) + 1), block
         if env.done:
-            block["wins"][str(len(raw["actions"]))] = [float(q > 0) for q in env.rewards()]
+            block["wins"][str(len(raw["actions"]))] = [float(q > 0.5) for q in env.rewards()]
         yield 1.0, block
 
     def _decision(self, env: FairweatherEnv, p: int, played: int, probs: dict[int, float]) -> dict[str, list[float]]:
@@ -81,7 +80,7 @@ class Analyst:
         while True:
             self.pause()
             x, = self.search.measure(env.game, [0], [p], [(0, np.array(cands))])
-            got = np.concatenate([got, chance(x)], 1)
+            got = np.concatenate([got, x > 0.5], 1)      # the reward: 1 and up for the winner
             n, win = got.shape[1], got.mean(1)
             gap = got[win.argmax()] - got
             loss, se = gap.mean(1), gap.std(1) / n ** 0.5

@@ -101,7 +101,7 @@ function promptHtml() {
   }
   const confirm = pick && `<p class="fw-go">${act(pick, "Build", "fw-main")}<button type="button" data-cancel>Cancel</button></p>`;
   if (view.phase === "place") {
-    return pick ? say(`Build ${word(pick)}?`, confirm) : say(`Pick an island for your ${view.seats[me].houses ? "second" : "first"} house. You get one of its goods right away.`);
+    return pick ? say(`Build ${word(pick)}?`, confirm) : say(`Pick an island for your ${view.seats[me].houses ? "second" : "first"} house. You get ${me === 2 && !view.seats[me].houses ? "two" : "one"} of its goods right away.`);
   }
   if (view.phase === "answer") {
     const [give, gives, get, gets] = o;

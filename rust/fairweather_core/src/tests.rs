@@ -48,7 +48,7 @@ fn setting_out() {
     go(&mut s, &[1, 9]);
     assert_eq!(s.actor, 2);
     go(&mut s, &[13, 5]);
-    assert_eq!((s.actor, s.goods.iter().map(count).sum::<u8>(), s.score(1)), (0, 5, 4));
+    assert_eq!((s.actor, s.goods.iter().map(count).sum::<u8>(), s.score(1)), (0, 6, 4));
     go(&mut s, &[4]);
     assert_eq!((s.phase, s.day, s.actor), (Phase::Day, 1, 0));
 }
@@ -142,14 +142,14 @@ fn offers() {
     go(&mut s, &[NO]);
     assert!(s.actor == 0 && s.phase == Phase::Day && !s.is_legal(OFFER + 2 * PAIRS + k));
     let mut t = s.clone();
+    assert!(t.is_legal(OFFER + k));
     go(&mut s, &[OFFER + k, YES, YES]);
+    assert!(s.offers == 0 && (OFFER..GOOD).all(|a| !s.is_legal(a)));
     assert_eq!((s.phase, s.actor), (Phase::Pick, 0));
     go(&mut s, &[PICK + 1]);
     assert_eq!(s.goods, [[2, 0, 0, 1, 0], [0, 0, 0, 1, 0], [1, 0, 0, 1, 0]]);
     go(&mut t, &[OFFER + PAIRS + k, YES, NO]); // two for one, with seat 1
     assert_eq!(t.goods, [[1, 0, 0, 1, 0], [2, 0, 0, 0, 0], [0, 0, 0, 2, 0]]);
-    t.offers = 0;
-    assert!(!t.is_legal(OFFER + k));
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn the_end_and_ties() {
     assert_eq!((s.score(1), s.score(2), s.placing()), (22, 22, [2, 1, 0])); // the later seat
     s.goods[1][1] = 1;
     assert_eq!(s.placing(), [1, 2, 0]); // more goods
-    assert_eq!(s.rewards(0.0, 1.0), [-0.5, 1.0, -0.5]);
+    assert_eq!(s.rewards(0.0, 1.0), [-1.0, 1.0, 0.0]);
 }
 
 #[test]

@@ -73,10 +73,12 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     // ---- the table
     o.one_of(s.phase as usize, PHASES);
     o.one_of(whose(s.turn as u8), N);
-    o.one_of(p, N);
+    // which seat it is only matters while setting out. Known all along, self-play turned it into a
+    // habit: the first and third players dealt with each other, and the second hardly ever won.
+    o.one_of(if s.phase == Phase::Place { p } else { N }, N);
     o.flag(mine);
     o.n(s.round(), 25.0);
-    o.n(s.offers, 3.0);
+    o.n(s.offers, 2.0);
     o.flag(s.mailed);
     let lead = (0..N).map(|q| s.score(q)).max().unwrap();
     o.flag(lead >= TARGET);

@@ -5,7 +5,8 @@
 //! renown wins.
 //!
 //! **Setting out.** In the order 1, 2, 3, 3, 2, 1, everyone builds two houses, each on an
-//! island of its own, and takes one of its goods with each.
+//! island of its own, and takes one of its goods with each. The third player, whose days come
+//! last, takes two with the first house.
 //!
 //! **A day** belongs to one player, in turn:
 //!
@@ -23,7 +24,7 @@
 //!    - an **order** for the mainland, one of four on show; the next one takes its place;
 //!    - one **swap with the mainland**, by the mail boat, which calls once a day: three alike for
 //!      any one, two if they keep a lighthouse on an island of that good;
-//!    - up to three **offers** to the other players: one for one, two for one or one for two.
+//!    - up to two **offers** to the other players: one for one, two for one or one for two.
 //!      Those who can pay say yes or no in turn; if both say yes, the player picks one.
 //! 3. At the end of the day they keep at most ten goods.
 //!
@@ -45,7 +46,7 @@ pub const ROUNDS: u8 = 25;
 pub const ROOM: usize = 2;
 pub const SHOWN: usize = 4;
 pub const STORE: u8 = 10;
-pub const OFFERS: u8 = 3;
+pub const OFFERS: u8 = 2;
 /// The weather deck is shuffled anew when fewer cards than this are left.
 pub const LOW: u8 = 6;
 pub const ALL_GOODS: u32 = 2;
@@ -270,13 +271,14 @@ impl State {
         x.sort_by_key(|&p| std::cmp::Reverse((self.score(p), count(&self.goods[p]), p)));
         x
     }
-    /// 1 for the winner and -1/2 for the others, and a little for the margin.
+    /// 1, 0 and -1 by place, and a little for the margin. (With nothing for the second place, players
+    /// who had no chance left traded anyhow, and decided who won.)
     pub fn rewards(&self, coef: f64, clip: f64) -> [f32; N] {
-        let first = self.placing()[0];
+        let placing = self.placing();
         std::array::from_fn(|p| {
             let best = (0..N).filter(|&q| q != p).map(|q| self.score(q)).max().unwrap();
             let margin = (f64::from(self.score(p)) - f64::from(best)).clamp(-clip, clip);
-            (if p == first { 1.0 } else { -0.5 } + coef * margin) as f32
+            (1.0 - placing.iter().position(|&q| q == p).unwrap() as f64 + coef * margin) as f32
         })
     }
 
@@ -355,8 +357,9 @@ impl State {
             Phase::Place => {
                 self.build_house(p, a);
                 let g = self.good[a] as usize;
-                self.goods[p][g] += 1;
-                self.tell(What::Yield, p, g, 0, 1);
+                let n = 1 + u8::from(self.placed == N - 1);
+                self.goods[p][g] += n;
+                self.tell(What::Yield, p, g, 0, n);
                 self.placed += 1;
                 if self.placed < PLACING.len() {
                     self.turn = PLACING[self.placed];
