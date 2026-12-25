@@ -101,7 +101,7 @@ def test_training_from_search_runs_and_goes_on(tmp_path):
     from tabletop_rl.rl.search_train import main
     net = {"obs_dim": sc.OBS_DIM, "action_dim": sc.N_ACTIONS, "hidden": [16], "blocks": 0}
     model = PolicyNet(net["obs_dim"], net["action_dim"], net["hidden"])
-    torch.save({"model": model.state_dict(), "net": net, "config": {"game": "splendor"}, "iteration": 0,
+    torch.save({"model": model.state_dict(), "net": net, "config": {"game": "splendor", "hidden": [16]}, "iteration": 0,
                 "total_games": 0}, tmp_path / "start.pt")
     args = ["--game", "splendor", "--start", str(tmp_path / "start.pt"), "--run-dir", str(tmp_path / "run"),
             "--minutes", "0.001", "--games", "4", "--workers", "1", "--sims", "2", "--horizon", "0",
@@ -109,6 +109,10 @@ def test_training_from_search_runs_and_goes_on(tmp_path):
     assert main(args) == 0 and main(args) == 0
     rows = [json.loads(x) for x in (tmp_path / "run" / "metrics.jsonl").read_text().splitlines()]
     assert [r["round"] for r in rows] == [1, 2] and rows[0]["searched"] > 0 and "first_vs_start" in rows[1]
+    from tabletop_rl.rl.train import Trainer          # the ordinary trainer can take over
+    trainer = Trainer(None, tmp_path / "run", resume=True)
+    saved = torch.load(tmp_path / "run" / "latest.pt", weights_only=False)["model"]
+    assert all(torch.equal(v, saved[k]) for k, v in trainer.model.state_dict().items())
 
 
 def test_a_live_game_is_copied_exactly_and_thought_about():

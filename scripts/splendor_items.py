@@ -122,7 +122,8 @@ def main() -> int:
             (kl + 0.5 * ve).backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
-    ck = {"model": model.state_dict(), "net": net, "config": src["config"], "iteration": src.get("iteration"),
+    config = {**src["config"], "items": None, **{k: net[k] for k in ("hidden", "blocks", "items", "item_width") if k in net}}
+    ck = {"model": model.state_dict(), "net": net, "config": config, "iteration": src.get("iteration"),
           "total_games": src.get("total_games")}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     torch.save(ck, a.out)
