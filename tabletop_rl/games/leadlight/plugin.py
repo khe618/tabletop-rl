@@ -78,6 +78,21 @@ class LeadlightPlugin:
         "tagline": "Buy odd-shaped panes of colored glass and fill your window before the day is over.",
         "players": "2 players",
         "length": "about 20 turns each",
+        "image": "/static/games/leadlight.jpg",
+        "sample": "@samples/leadlight/leadlight-v1-agent-selfplay_seed8.json",      # scripts/make_play_sample.py
+        "learned": ("It started from random moves and learned only by playing against itself. Before each move it "
+                    "thinks ahead, following the likeliest moves of both players."),
+        "bot": {
+            "name": "leadlight-v1",
+            "trained_games": 431100,
+            "wins": [                   # without thinking ahead
+                {"vs": "planner bots", "rate": 0.976},
+                {"vs": "simple bots", "rate": 0.995},
+                {"vs": "random bots", "rate": 1.0},
+            ],
+            "avg_score": 33.0,          # against planner bots
+            "opp_avg_score": 5.1,
+        },
         "credit": ("Leadlight is an original game with its own name, theme, artwork and wording, built on the rules of "
                    "Patchwork by Uwe Rosenberg. It is not connected with that game's publishers."),
     }

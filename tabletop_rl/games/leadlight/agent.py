@@ -15,7 +15,7 @@ import numpy as np
 
 from tabletop_rl.rl.agents import arrays_to_params
 
-SIMS_PER_SAMPLE = 100       # ``samples`` is the site's setting for all games (8 by default)
+SIMS_PER_SAMPLE = 1000      # ``samples`` is the site's setting for all games (8 by default)
 SHOWN = 24                  # moves whose odds are kept in a log; a piece can have 448 places
 
 

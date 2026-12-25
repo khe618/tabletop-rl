@@ -88,7 +88,7 @@ function sky(t) {
 
 // The hours as a strip (two rows of them where it's narrow), bells and jewels between them.
 function dayHtml(view, to) {
-  const { ctx } = ui, narrow = ui.box.clientWidth <= 760, per = narrow ? 27 : ctx.end + 1, W = narrow ? 13 : 22, R = narrow ? 8 : 10, H = 74;
+  const { ctx } = ui, narrow = ui.box.clientWidth <= (ui.opts.demo ? 560 : 760), per = narrow ? 27 : ctx.end + 1, W = narrow ? 13 : 22, R = narrow ? 8 : 10, H = 74;
   const rows = Math.ceil((ctx.end + 1) / per), at = (h) => [8 + (h % per) * W + W / 2, Math.floor(h / per) * H + 44];
   const cells = range(ctx.end + 1).map((h) => {
     const [x, y] = at(h);

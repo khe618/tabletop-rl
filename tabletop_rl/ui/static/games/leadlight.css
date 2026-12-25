@@ -91,3 +91,26 @@
   :where(.game-leadlight) .ll-window:not(:first-child) { --u: min((100cqw - 34px) / 12.5, 40px); }
   :where(.game-leadlight) .ll-window:not(:first-child) header { gap: 8px; }
 }
+
+/* the home page's board: all of it in sight, the rack's first three between the windows */
+:where(.game-leadlight).ll-demo { overflow: hidden; }
+:where(.game-leadlight).ll-demo .ll-later, :where(.game-leadlight).ll-demo .ll-note { display: none; }
+:where(.game-leadlight).ll-demo .ll-table { --u: min((100cqw - 172px) / 18.6, (100cqh - 180px) / 9.2);
+  display: grid; grid-template: "day day day" auto "one rack two" auto "say say say" auto / auto 112px auto; justify-content: center; align-content: center; gap: 6px 14px; padding: 8px 16px; }
+:where(.game-leadlight).ll-demo .ll-day { grid-area: day; justify-self: center; }
+:where(.game-leadlight).ll-demo .ll-rack { grid-area: rack; align-self: center; }
+:where(.game-leadlight).ll-demo .ll-reach { flex-direction: column; width: 100%; }
+:where(.game-leadlight).ll-demo .ll-offer { width: 100%; max-width: none; flex: none; grid-template-rows: 46px auto; }
+:where(.game-leadlight).ll-demo .ll-offer .ll-glass { max-height: 44px; max-width: 84px; }
+:where(.game-leadlight).ll-demo .ll-prompt { grid-area: say; }
+:where(.game-leadlight).ll-demo .ll-windows { display: contents; }
+:where(.game-leadlight).ll-demo .ll-window { grid-area: one; --u: inherit; }
+:where(.game-leadlight).ll-demo .ll-window:not(:first-child) { grid-area: two; --u: inherit; }
+@container (max-width: 560px) {
+  :where(.game-leadlight).ll-demo .ll-table { --u: min((100cqw - 40px) / 18.8, (100cqh - 330px) / 9.2);
+    grid-template: "day day" auto "rack rack" auto "say say" auto "one two" auto / auto auto; gap: 10px 12px; padding: 8px; }
+  :where(.game-leadlight).ll-demo .ll-reach { flex-direction: row; }
+  :where(.game-leadlight).ll-demo .ll-offer { flex: 1 1 0; }
+  :where(.game-leadlight).ll-demo .ll-window header { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 2px 8px; }
+  :where(.game-leadlight).ll-demo .ll-window h3 { grid-column: 1 / -1; }
+}
