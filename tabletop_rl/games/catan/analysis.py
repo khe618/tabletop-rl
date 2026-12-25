@@ -14,7 +14,7 @@ from typing import Callable, Iterator
 import numpy as np
 
 from .env import N_ACTIONS, N_PLAYERS, OBS_DIM, CatanEnv
-from .search import Searcher, make
+from .search import Searcher, make, won
 
 TOP, MIN_PROB = 4, 0.02
 CHANCES = 48             # games played out for the win chances at a step
@@ -44,7 +44,7 @@ class Analyst:
             v.observe_into(o, e, s)
             v.masks_into(m, e, s)
             for d in v.step(e, s, self.search.net(o[:len(e)], m[:len(e)])[0]).tolist():
-                wins[int(np.argmax(v.rewards(d)))] += 1
+                wins += won(v.rewards(d), len(wins))
 
     def run(self, raw: dict, known: dict | None = None) -> Iterator[tuple[float, dict]]:
         known = known or {}
@@ -67,7 +67,7 @@ class Analyst:
             env.step({p: a})
             yield (i + 1) / (len(raw["actions"]) + 1), block
         if env.done:
-            block["wins"][str(len(raw["actions"]))] = [float(q > 0.5) for q in env.rewards()]
+            block["wins"][str(len(raw["actions"]))] = [round(float(q), 4) for q in won(env.rewards(), env.spec.n_players)]
         yield 1.0, block
 
     def _decision(self, env: CatanEnv, p: int, played: int, probs: dict[int, float]) -> dict[str, list[float]]:
@@ -80,7 +80,7 @@ class Analyst:
         while True:
             self.pause()
             x, = self.search.measure(env.game, [0], [p], [(0, np.array(cands))])
-            got = np.concatenate([got, x > 0.5], 1)      # the reward: 1 and up for the winner
+            got = np.concatenate([got, won(x, env.spec.n_players)], 1)
             n, win = got.shape[1], got.mean(1)
             gap = got[win.argmax()] - got
             loss, se = gap.mean(1), gap.std(1) / n ** 0.5

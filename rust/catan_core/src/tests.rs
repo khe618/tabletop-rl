@@ -364,6 +364,20 @@ fn winning() {
     assert!(t.over && t.turn == 1 && t.ranks()[1] == 0.0);
 }
 
+#[test]
+fn leaders_share_the_win_at_the_turn_limit() {
+    let mut s = table();
+    s.over = true;
+    s.dev = [[0; DEVS]; N];
+    s.dev[1][POINT] = 3;
+    s.dev[2][POINT] = 3;
+    let base: Vec<u8> = (0..4).map(|p| s.points(p)).collect();
+    assert!(base[1] == base[2] && base[1] > base[0] && base[1] > base[3], "{base:?}");
+    assert_eq!(s.wins(), [0.0, 0.5, 0.5, 0.0]);
+    let r = s.rewards(0.0, 1.0);
+    assert!(r[1] == r[2] && r[1] > 0.4 && r[1] < 0.5 && r[0] < 0.0 && r.iter().sum::<f32>().abs() < 1e-6, "{r:?}");
+}
+
 /// What a guess must keep: the seat's own cards, what it knows of the others, and every count.
 fn check_redeal(s: &State, p: usize, rng: &mut Rng) {
     let mut t = s.clone();
@@ -379,6 +393,10 @@ fn check_redeal(s: &State, p: usize, rng: &mut Rng) {
         let all: u8 = t.dev.iter().zip(&t.played).map(|(d, u)| d[k] + u[k]).sum();
         assert_eq!(all + t.deck[k] + t.fresh[k], DEV_CARDS[k]);
     });
+    // nobody is sure of a card that isn't there
+    for (v, q) in (0..s.n).flat_map(|v| (0..s.n).map(move |q| (v, q))) {
+        assert!(covers(&t.hand[q], &t.sure[v][q]), "seat {v} about seat {q}, dealt anew for {p}");
+    }
     // and the seat can't tell the difference
     let (mut a, mut b) = (vec![0f32; OBS_DIM], vec![0f32; OBS_DIM]);
     observe(s, p, &mut a);

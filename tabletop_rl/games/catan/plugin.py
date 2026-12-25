@@ -151,8 +151,10 @@ class CatanPlugin:
     def meta(self, log: dict) -> dict[str, Any]:
         names, winner = self._names(log), None
         if log.get("final"):
-            best = max(range(len(log["final"])), key=lambda p: log["final"][p]["total"])
-            winner = f"{names[best]} ({log['final'][best]['total']})"
+            most = max(s["total"] for s in log["final"])
+            best = [n for n, s in zip(names, log["final"]) if s["total"] == most]
+            # only the turn limit makes them share a win, short of the points to win
+            winner = " and ".join(best if most < ISLAND["win"] else best[:1]) + f" ({most})"
         return {"title": " vs ".join(log["players"]), "seed": log["seed"], "players": names, "winner": winner,
                 "decisions": len(log["actions"]), "annotated": bool(log.get("annotations"))}
 

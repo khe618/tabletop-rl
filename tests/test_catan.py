@@ -19,7 +19,7 @@ from tabletop_rl.games.catan.env import (BANK, BUY, CANCEL, CITY, END, GET, GIVE
                                          N_PLAYERS, NO, OBS_DIM, PICK, PLAY, PROPOSE, QUICK, RES, ROAD, ROBBER, ROLL, STEAL,
                                          YES, CatanEnv, pair)
 from tabletop_rl.games.catan.lookahead import Lookahead  # noqa: E402
-from tabletop_rl.games.catan.search import match  # noqa: E402
+from tabletop_rl.games.catan.search import match, won  # noqa: E402
 from tabletop_rl.games.catan.vec_env import CatanVecEnv  # noqa: E402
 from tabletop_rl.rl.agents import PolicyAgent, save_npz  # noqa: E402
 from tabletop_rl.rl.env import GameEnv, make_env, random_rollout  # noqa: E402
@@ -122,6 +122,13 @@ def test_three_players(tmp_path):
     p, = live.to_act()
     PolicyAgent(look._search.params, think=look.think).act(live, p, random.Random(0))
     assert look.moves == 1 and not look.failed
+
+
+def test_leaders_share_a_win():
+    assert won([1.2, -0.3, -0.2, 0.1], 4).tolist() == [1, 0, 0, 0]
+    assert won([0.43333, 0.43333, -0.433, -0.433], 4).tolist() == [0.5, 0.5, 0, 0]
+    assert won([0.325, 0.325, -0.65], 3).tolist() == [0.5, 0.5, 0]
+    assert won([0, 0, 0], 3).tolist() == [1 / 3] * 3
 
 
 def test_each_table_gets_its_own_bot(tmp_path, monkeypatch):

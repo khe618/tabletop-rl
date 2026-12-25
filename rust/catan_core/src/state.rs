@@ -287,6 +287,10 @@ impl State {
             }
         }
         debug_assert!(pool.is_empty());
+        // the others may have been sure of cards that this deal put elsewhere
+        for (v, q) in (0..self.n).filter(|&v| v != seat).flat_map(|v| (0..self.n).map(move |q| (v, q))) {
+            (0..RES).for_each(|r| self.sure[v][q][r] = self.sure[v][q][r].min(self.hand[q][r]));
+        }
         let others: Vec<usize> = (0..self.n).filter(|&q| q != seat).collect();
         let sizes: Vec<(usize, u8, u8)> = others.iter().map(|&q| {
             let new = if q == self.turn { self.fresh.iter().sum() } else { 0 };
@@ -395,16 +399,22 @@ impl State {
             others.map(|q| if key(q) > key(p) { 1.0 } else if key(q) == key(p) { 0.5 } else { 0.0 }).sum()
         })
     }
+    /// The win, shared by the leaders if the turn limit ends the game with several of them.
+    pub fn wins(&self) -> [f64; N] {
+        let ranks = self.ranks();
+        let best = ranks[..self.n].iter().copied().fold(f64::MAX, f64::min);
+        std::array::from_fn(|p| if p < self.n && ranks[p] == best { 1.0 / (2.0 * best + 1.0) } else { 0.0 })
+    }
     /// Mostly for winning (1, and -1/(n-1) for the others), and 30% for the place, from 1 to -1, so
     /// that a player who can't win any more still has something to play for.
     /// The margin over the best of the others adds `coef` a point, for at most `clip` points.
     pub fn rewards(&self, coef: f64, clip: f64) -> [f32; N] {
         let points: [f64; N] = std::array::from_fn(|q| if q < self.n { f64::from(self.points(q)) } else { 0.0 });
         let margin = |p: usize| points[p] - (0..self.n).filter(|&q| q != p).map(|q| points[q]).fold(0.0, f64::max);
-        let ranks = self.ranks();
+        let (ranks, wins) = (self.ranks(), self.wins());
         let last = (self.n - 1) as f64;
         std::array::from_fn(|p| {
-            let win = if ranks[p] == 0.0 { 1.0 } else { -1.0 / last };
+            let win = if wins[p] == 1.0 { 1.0 } else { ((last + 1.0) * wins[p] - 1.0) / last };
             (0.7 * win + 0.3 * (1.0 - 2.0 * ranks[p] / last) + coef * margin(p).clamp(-clip, clip)) as f32
         })
     }

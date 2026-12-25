@@ -104,8 +104,12 @@ function promptHtml() {
   const act = (m, label, cls = "") => (m ? `<button type="button" class="${cls}" data-act="${m.index}">${label}</button>` : "");
   const row = (inside) => `<p class="ct-go">${inside}</p>`;
   if (view.over) {
-    const best = view.seats.reduce((b, q, p) => (q.points > view.seats[b].points ? p : b), view.seats[view.turn].points >= ctx.win ? view.turn : 0);
-    return say(`${called(best)} ${isYou(best) ? "win" : "wins"} with ${view.seats[best].points} points.`);
+    const most = Math.max(...view.seats.map((q) => q.points));
+    const best = view.seats[view.turn].points >= ctx.win ? [view.turn] : view.seats.flatMap((q, p) => (q.points === most ? [p] : []));
+    const points = view.seats[best[0]].points;
+    // several leaders when the turn limit ends the game
+    return say(best.length > 1 ? `${best.map(called).join(" and ")} share the win with ${points} points.`
+      : `${called(best[0])} ${isYou(best[0]) ? "win" : "wins"} with ${points} points.`);
   }
   const deal = `${amounts(view.give)} for ${amounts(view.get)}`, actor = called(view.actor);
   if (!mine) {

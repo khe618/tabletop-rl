@@ -31,6 +31,16 @@ def make(n: int, n_players: int = N_PLAYERS) -> _cc.VecEnv:
     return _cc.VecEnv(n, 0, MARGIN_COEF, MARGIN_CLIP, hurry=True, n_players=n_players)
 
 
+def won(rewards, n: int) -> np.ndarray:
+    """The share of the win in each final reward of a game for ``n``: 1 for the winner, 0 for
+    the others, and 1/k for each of k leaders whom the turn limit left with the same points."""
+    r = np.asarray(rewards, dtype=np.float64)
+    out = (r > 0.5).astype(np.float64)
+    for k in range(2, n + 1):       # what State::rewards gives them; everybody else gets clearly less
+        out[np.abs(r - (0.7 * (n / k - 1) + 0.3 * (n - k)) / (n - 1)) < 1e-5] = 1 / k
+    return out
+
+
 class Searcher(search.Searcher):
     def __init__(self, params, horizon: int | None = HORIZON, **kw):
         super().__init__(params, make, OBS_DIM, N_ACTIONS, lambda obs: np.ones(len(obs), dtype=bool), horizon=horizon,
@@ -47,7 +57,7 @@ def _match(job) -> tuple[list[float], float, int]:
     while True:
         e, s = v.to_act()
         if not len(e):
-            return [float(v.rewards(i)[i % n] > 0.5) for i in range(games)], spent, searched
+            return [float(won(v.rewards(i), n)[i % n]) for i in range(games)], spent, searched
         turn += 1
         act = np.zeros(len(e), np.int64)
         for k, (p, searcher) in enumerate(players):
