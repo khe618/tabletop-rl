@@ -1,4 +1,4 @@
-"""Thinking ahead in a live game of Saltroad (``tabletop_rl.rl.lookahead``)."""
+"""Thinking ahead in a live game of Dominion (``tabletop_rl.rl.lookahead``)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from tabletop_rl.rl import lookahead
 
 from .search import Searcher
 
-PLAYOUTS = 4            # for each sample the site asks for: a few days of Saltroad are quick to play out
+PLAYOUTS = 4            # for each sample the site asks for: a few turns of Dominion are quick to play out
 
 
 class Lookahead(lookahead.Lookahead):

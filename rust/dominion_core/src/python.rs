@@ -1,4 +1,4 @@
-//! The Python module `saltroad_core`: `VecEnv`, many games behind one numpy-friendly object
+//! The Python module `dominion_core`: `VecEnv`, many games behind one numpy-friendly object
 //! (`tabletop_rl/rl/vecenv.py` has the contract), which can also show single games, and the
 //! cards. One seat acts at a time, so `step` plays every action at once. A finished game
 //! stays finished until `reset`.
@@ -33,16 +33,9 @@ fn fits(shape: &[usize], rows: usize, cols: usize) -> PyResult<()> {
     Err(verr(format!("buffer shape {shape:?}, need ({rows}+, {cols})")))
 }
 
-fn phase_name(p: Phase) -> &'static str {
-    match p {
-        Phase::Road => "road",
-        Phase::Market => "market",
-        Phase::Look => "look",
-        Phase::Stow => "stow",
-        Phase::Sweep => "sweep",
-        Phase::Trade => "trade",
-        Phase::Recover => "recover",
-    }
+/// "SentryTrash" -> "sentrytrash"
+fn lower(x: impl std::fmt::Debug) -> String {
+    format!("{x:?}").to_lowercase()
 }
 
 #[derive(Clone)]
@@ -61,7 +54,7 @@ impl Slot {
     }
 }
 
-#[pyclass(module = "saltroad_core")]
+#[pyclass(module = "dominion_core")]
 pub struct VecEnv {
     slots: Vec<Slot>,
     margin_coef: f64,
@@ -113,7 +106,7 @@ impl VecEnv {
     }
 
     /// Copy game `src_env` of `src` into slots `env_ids`, each with everything `seat` can't
-    /// know dealt anew from its own seed: the other hand and deck, and all draws to come. The
+    /// know dealt anew from its own seed: where the other's hidden cards are, and all draws to come. The
     /// copies have no history or seed of their own, so they can't be exported as logs.
     fn fork(&mut self, src: PyRef<'_, VecEnv>, src_env: i64, seat: usize, env_ids: &Bound<'_, PyAny>,
             seeds: &Bound<'_, PyAny>) -> PyResult<()> {
@@ -134,7 +127,7 @@ impl VecEnv {
     /// (env_ids, seats): the seat to act in every game that isn't over (int64).
     fn to_act<'py>(&self, py: Python<'py>) -> (Bound<'py, PyArray1<i64>>, Bound<'py, PyArray1<i64>>) {
         let on = self.slots.iter().enumerate().filter(|x| !x.1.g.over);
-        let (e, p): (Vec<i64>, Vec<i64>) = on.map(|(i, s)| (i as i64, s.g.turn as i64)).unzip();
+        let (e, p): (Vec<i64>, Vec<i64>) = on.map(|(i, s)| (i as i64, s.g.asked as i64)).unzip();
         (PyArray1::from_vec(py, e), PyArray1::from_vec(py, p))
     }
 
@@ -165,7 +158,7 @@ impl VecEnv {
         py.detach(|| {
             for (row, &(e, p)) in out.chunks_exact_mut(N_ACTIONS).zip(&pairs) {
                 let g = &slots[e].g;
-                row.iter_mut().enumerate().for_each(|(a, x)| *x = p == g.turn && g.is_legal(a));
+                row.iter_mut().enumerate().for_each(|(a, x)| *x = p == g.asked && g.is_legal(a));
             }
         });
         Ok(())
@@ -185,7 +178,7 @@ impl VecEnv {
             let mut finished = Vec::new();
             for (&(e, p), &a) in pairs.iter().zip(&acts) {
                 let s = &mut slots[e];
-                if s.g.over || s.g.turn != p {
+                if s.g.over || s.g.asked != p {
                     return Err(format!("env {e}: seat {p} is not to act"));
                 }
                 s.g.step(usize::try_from(a).unwrap_or(N_ACTIONS)).map_err(|m| format!("env {e}: {m}"))?;
@@ -215,19 +208,19 @@ impl VecEnv {
         Ok(PyArray1::from_slice(py, &r))
     }
 
-    /// Prestige per seat as it stands, and the cards of each caravan.
+    /// Points per seat as they stand, and what they come from.
     fn scores<'py>(&self, py: Python<'py>, env_id: i64) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let g = &self.slot(env_id)?.g;
         let one = |p: usize| {
             let all = g.owned(p);
-            let (_, chroniclers) = prestige(&all);
             let d = PyDict::new(py);
-            for (key, k) in [("trinkets", TRINKET), ("idols", IDOL), ("colossi", COLOSSUS)] {
-                d.set_item(key, all[k] * CARDS[k].prestige)?;
+            for (key, k) in [("estates", ESTATE), ("duchies", DUCHY), ("provinces", PROVINCE), ("curses", CURSE)] {
+                d.set_item(key, i32::from(all[k]) * i32::from(CARDS[k].vp))?;
             }
-            d.set_item("chroniclers", chroniclers)?;
+            d.set_item("gardens", points(&all).1)?;
             d.set_item("total", g.score(p))?;
             d.set_item("cards", size(&all))?;
+            d.set_item("turns", g.seats[p].turns)?;
             Ok(d)
         };
         (0..N).map(one).collect()
@@ -260,29 +253,29 @@ impl VecEnv {
         };
         let d = PyDict::new(py);
         d.set_item("over", g.over)?;
-        d.set_item("day", g.day)?;
         d.set_item("turn", g.turn)?;
-        d.set_item("phase", phase_name(g.phase))?;
-        d.set_item("light", g.light)?;
-        d.set_item("salt", g.salt)?;
-        d.set_item("goods", g.goods(g.turn))?;
-        d.set_item("room", g.room)?;
-        d.set_item("sweeps", g.sweeps)?;
-        d.set_item("cheaper", g.cheaper)?;
+        d.set_item("asked", g.asked)?;
+        d.set_item("phase", lower(g.phase))?;
+        for (key, x) in [("actions", g.actions), ("buys", g.buys), ("coins", g.coins), ("merchants", g.merchants), ("left", g.left), ("limit", g.limit)] {
+            d.set_item(key, x)?;
+        }
+        d.set_item("treasure", g.treasure(g.turn))?;
         d.set_item("look", pile(&g.look)?)?;
-        // (kind, copies left, price now)
-        d.set_item("market", (0..KINDS).filter(|&k| g.market[k]).map(|k| (k, g.supply[k], g.cost(k))).collect::<Vec<_>>())?;
-        d.set_item("sand", g.supply[SAND])?;
+        d.set_item("attack", g.attack())?;
+        d.set_item("trash", pile(&g.trash)?)?;
+        d.set_item("supply", (0..KINDS).filter(|&k| g.kinds[k]).map(|k| (k, g.supply[k])).collect::<Vec<_>>())?;
+        d.set_item("empty", g.empty_piles())?;
         d.set_item("leader", g.leader())?;
         let seats = (0..N).map(|p| {
             let (q, d) = (&g.seats[p], PyDict::new(py));
-            for (key, x) in [("hand", &q.hand), ("discard", &q.discard), ("played", &q.played), ("bag", &q.bag), ("all", &g.owned(p))] {
+            for (key, x) in [("hand", &q.hand), ("discard", &q.discard), ("unseen", &q.unseen), ("played", &q.played), ("aside", &q.aside),
+                             ("all", &g.owned(p))] {
                 d.set_item(key, pile(x)?)?;
             }
             d.set_item("deck", q.deck_size())?;
-            d.set_item("top", q.top.clone())?;
-            d.set_item("shaded", q.shaded)?;
-            d.set_item("prestige", g.score(p))?;
+            d.set_item("top", q.top.clone())?;       // (kind, both saw it), the last is drawn first
+            d.set_item("turns", q.turns)?;
+            d.set_item("points", g.score(p))?;
             Ok(d)
         }).collect::<PyResult<Vec<_>>>()?;
         d.set_item("seats", seats)?;
@@ -291,7 +284,7 @@ impl VecEnv {
 
     /// What the last action did: (what, seat, kind or None, number, only that seat knows the kind).
     fn events(&self, env_id: i64) -> PyResult<Vec<(String, u8, Option<u8>, u8, bool)>> {
-        Ok(self.slot(env_id)?.g.events.iter().map(|e| (format!("{:?}", e.what).to_lowercase(), e.p, e.card, e.n, e.secret)).collect())
+        Ok(self.slot(env_id)?.g.events.iter().map(|e| (lower(e.what), e.p, e.card, e.n, e.secret)).collect())
     }
 
     /// The actions a scripted bot (`BOT_NAMES`) chooses for each (env, seat) (int64). Plays
@@ -301,7 +294,7 @@ impl VecEnv {
         let bot = BOT_NAMES.iter().position(|&b| b == bot)
             .ok_or_else(|| verr(format!("unknown bot {bot:?}; choose from {BOT_NAMES:?}")))?;
         let pairs = self.pairs(env_ids, seats)?;
-        if let Some((e, p)) = pairs.iter().find(|&&(e, p)| self.slots[e].g.over || self.slots[e].g.turn != p) {
+        if let Some((e, p)) = pairs.iter().find(|&&(e, p)| self.slots[e].g.over || self.slots[e].g.asked != p) {
             return Err(verr(format!("env {e}: seat {p} is not to act")));
         }
         let slots = &self.slots;
@@ -319,10 +312,12 @@ fn cards(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyDict>>> {
     let one = |c: &Card| {
         let d = PyDict::new(py);
         d.set_item("name", c.name)?;
-        d.set_item("type", format!("{:?}", c.typ).to_lowercase())?;
-        d.set_item("cost", c.cost)?;
-        d.set_item("salt", c.salt)?;
-        d.set_item("prestige", c.prestige)?;
+        d.set_item("type", lower(c.typ))?;
+        d.set_item("attack", c.attack)?;
+        for (key, x) in [("cost", c.cost), ("cards", c.cards), ("actions", c.actions), ("buys", c.buys), ("coins", c.coins)] {
+            d.set_item(key, x)?;
+        }
+        d.set_item("vp", c.vp)?;
         d.set_item("text", c.text)?;
         Ok(d)
     };
@@ -330,7 +325,7 @@ fn cards(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyDict>>> {
 }
 
 #[pymodule]
-fn saltroad_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn dominion_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<VecEnv>()?;
     m.add_function(wrap_pyfunction!(cards, m)?)?;
     m.add("OBS_DIM", OBS_DIM)?;
@@ -338,7 +333,8 @@ fn saltroad_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("OBS_ITEM", ITEM)?;
     m.add("KINDS", KINDS)?;
     m.add("N_ACTIONS", N_ACTIONS)?;
-    m.add("DAYS", DAYS)?;
+    m.add("BASIC", BASIC)?;
+    m.add("TURNS", TURNS)?;
     m.add("BOT_NAMES", BOT_NAMES.to_vec())?;
     Ok(())
 }

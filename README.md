@@ -6,7 +6,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `tabletop_rl/ui`: game-agnostic replay viewer and hot-seat play mode, served by FastAPI. Game-specific rendering comes from plugins.
 - `tabletop_rl/games/seven_wonders`: the 7 Wonders rules engine, scripted bots and UI plugin.
 - `rust/wonders_core`: the Rust version of the 7 Wonders engine (built with PyO3 and maturin), used for training and for the bots' thinking ahead.
-- `tabletop_rl/games/saltroad`: Saltroad, an original two-player deck-building game: its environment, bot and UI plugin. The rules are only in Rust, in `rust/saltroad_core`.
+- `tabletop_rl/games/dominion`: Dominion (the base game, second edition) for two players, with our own artwork: its environment, bot and UI plugin. The rules are only in Rust, in `rust/dominion_core`.
 - `tabletop_rl/games/toy`: a tiny test game that proves the pipeline is game-agnostic.
 
 ## Common commands (from the repo root, with `.venv`)
@@ -20,7 +20,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 | Training curves | `python -m tabletop_rl.rl.curves runs/v1` writes `runs/v1/curves.html` |
 | Site, viewer + play | `python -m tabletop_rl.ui --port 8077`, then open http://127.0.0.1:8077/ (games are played at `/play`, replays open from `/watch`) |
 
-The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`. Saltroad needs its own, `rust/saltroad_core`, to be there at all.
+The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`. Dominion needs its own, `rust/dominion_core`, to be there at all.
 
 ## Playing from code, adding a game
 

@@ -1,14 +1,15 @@
-"""``GameEnv`` for Saltroad, over one game of ``saltroad_core.VecEnv``.
+"""``GameEnv`` for Dominion, over one game of ``dominion_core.VecEnv``.
 
-**Actions**, each a number for every kind of card (``CARDS``): play it, pack it, buy it, or
-choose it when a card asks (``PLAY``, ``PACK``, ``BUY``, ``CHOOSE``), and ``DONE``.
+**Actions**, each a number for every kind of card (``CARDS``): play it, buy it, or choose it
+when a card asks (``PLAY``, ``BUY``, ``CHOOSE``), and ``DONE``. The seat to act isn't always the
+one whose turn it is: a Militia asks the other player what to discard.
 
 **Observation** (float32, about 0 to 1): facts about the table, then the same facts about every
 kind of card, which a network can read with shared weights (``ITEMS``). It says which cards
-each player owns, as buying is open, but not what the other has in hand.
-``rust/saltroad_core/src/obs.rs`` writes it.
+each player owns, as anyone could have kept count, but not what the other has in hand.
+``rust/dominion_core/src/obs.rs`` writes it.
 
-**Reward**, at the end: +1 to the winner and -1 to the loser, plus ``margin_coef * clip(own -
+**Reward**, at the end: +1 to the winner and -1 to the loser (0 for a draw), plus ``margin_coef * clip(own -
 other)``, at most 0.2, so that the margin never outweighs winning.
 """
 
@@ -18,29 +19,29 @@ import random
 from typing import Mapping, Sequence
 
 import numpy as np
-import saltroad_core as _sc
+import dominion_core as _sc
 
 from tabletop_rl.rl.env import EnvSpec
 
 N_PLAYERS = 2
 CARDS: list[dict] = _sc.cards()
 K = _sc.KINDS
-PLAY, PACK, BUY, CHOOSE, DONE = 0, K, 2 * K, 3 * K, 4 * K
+PLAY, BUY, CHOOSE, DONE = 0, K, 2 * K, 3 * K
 KIND = {c["name"]: i for i, c in enumerate(CARDS)}
 BOTS: tuple[str, ...] = tuple(_sc.BOT_NAMES)
 OBS_DIM, N_ACTIONS = _sc.OBS_DIM, _sc.N_ACTIONS
 OBS_LAYOUT = {"table": slice(0, _sc.OBS_REST), "cards": slice(_sc.OBS_REST, OBS_DIM)}
 # for ``policy.PolicyNet(items=...)``: where the set starts, how many things, numbers for each,
 # and where the actions on them start
-ITEMS = ((_sc.OBS_REST, K, _sc.OBS_ITEM, (PLAY, PACK, BUY, CHOOSE)),)
+ITEMS = ((_sc.OBS_REST, K, _sc.OBS_ITEM, (PLAY, BUY, CHOOSE)),)
 MARGIN_COEF, MARGIN_CLIP = 0.01, 20.0
 LOG_VERSION = 1
 
 
-class SaltroadEnv:
-    name = "saltroad"
+class DominionEnv:
+    name = "dominion"
     scripted_names = BOTS
-    eval_opponents = ("outfitter", "hauler")
+    eval_opponents = ("steward", "bigmoney")
     obs_layout = OBS_LAYOUT
 
     def __init__(self, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP, varied: float = 0.0):
@@ -92,7 +93,7 @@ class SaltroadEnv:
         if name not in BOTS:
             raise ValueError(f"unknown scripted policy {name!r}; choose from {BOTS}")
 
-        def policy(env: "SaltroadEnv", p: int, rng: random.Random) -> int:
+        def policy(env: "DominionEnv", p: int, rng: random.Random) -> int:
             return int(env.game.bot_act([0], [p], name, rng.getrandbits(64))[0])
         policy.__name__ = f"scripted_{name}"
         return policy
@@ -105,7 +106,7 @@ def game_log(seed: int, history: Sequence[tuple[int, int]], annotations: Mapping
              players: Sequence[str] | None, final: list[dict[str, int]] | None) -> dict:
     """The game as JSON: the seed and the actions are all it takes to play it again."""
     d = {
-        "game": SaltroadEnv.name, "version": LOG_VERSION, "seed": seed,
+        "game": DominionEnv.name, "version": LOG_VERSION, "seed": seed,
         "players": list(players) if players else ["?"] * N_PLAYERS,
         "actions": [[int(p), int(a)] for p, a in history],
     }
@@ -119,4 +120,4 @@ def game_log(seed: int, history: Sequence[tuple[int, int]], annotations: Mapping
     return d
 
 
-ENV_FACTORY = SaltroadEnv
+ENV_FACTORY = DominionEnv

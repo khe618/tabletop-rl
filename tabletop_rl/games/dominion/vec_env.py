@@ -1,24 +1,24 @@
-"""Batched Saltroad (``tabletop_rl.rl.vecenv.VecGameEnv``) over ``saltroad_core.VecEnv``."""
+"""Batched Dominion (``tabletop_rl.rl.vecenv.VecGameEnv``) over ``dominion_core.VecEnv``."""
 
 from __future__ import annotations
 
 from typing import Mapping, Sequence
 
 import numpy as np
-import saltroad_core as _sc
+import dominion_core as _sc
 
 from tabletop_rl.rl.env import EnvSpec
 
-from .env import MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, N_PLAYERS, OBS_DIM, SaltroadEnv, game_log
+from .env import MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, N_PLAYERS, OBS_DIM, DominionEnv, game_log
 
 
-class SaltroadVecEnv:
+class DominionVecEnv:
     """``n_envs`` games; slot ``i`` starts from seed ``seed + i``. ``varied``: the share of
     games in which both players start with the same few extra cards, for training."""
 
-    name = SaltroadEnv.name
-    scripted_names = SaltroadEnv.scripted_names
-    eval_opponents = SaltroadEnv.eval_opponents
+    name = DominionEnv.name
+    scripted_names = DominionEnv.scripted_names
+    eval_opponents = DominionEnv.eval_opponents
 
     def __init__(self, n_envs: int, seed: int = 0, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP,
                  varied: float = 0.0):
@@ -47,4 +47,4 @@ class SaltroadVecEnv:
         return game_log(v.seed(e), v.history(e), annotations, players, v.scores(e) if v.done([e])[0] else None)
 
 
-VEC_ENV_FACTORY = SaltroadVecEnv
+VEC_ENV_FACTORY = DominionVecEnv

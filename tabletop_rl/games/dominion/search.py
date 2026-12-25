@@ -1,9 +1,9 @@
-"""Thinking ahead in Saltroad: ``tabletop_rl.rl.search`` for every decision.
+"""Thinking ahead in Dominion: ``tabletop_rl.rl.search`` for every decision.
 
 Matches, each player in the first seat of half the games:
 
-    python -m tabletop_rl.games.saltroad.search --a models/saltroad-v1/latest.npz --a-sims 8 \\
-        --b models/saltroad-v1/latest.npz --games 400
+    python -m tabletop_rl.games.dominion.search --a models/dominion-v1/latest.npz --a-sims 32 \\
+        --b models/dominion-v1/latest.npz --games 400
 
 ``--b`` can also be a scripted bot's name.
 """
@@ -22,7 +22,7 @@ from tabletop_rl.rl.npolicy import forward
 
 from .env import BOTS, MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, OBS_DIM, _sc
 
-HORIZON = 12       # of the player's own decisions, about three days
+HORIZON = 12       # of the player's own decisions, about four turns
 
 
 def make(n: int) -> _sc.VecEnv:
@@ -44,7 +44,7 @@ def _match(job) -> tuple[list[float], float, int]:
     while True:
         e, s = v.to_act()
         if not len(e):
-            return [float(v.rewards(i)[i % 2] > 0) for i in range(games)], spent, searched
+            return [(np.sign(v.rewards(i)[i % 2]) + 1) / 2 for i in range(games)], spent, searched
         turn += 1
         act = np.zeros(len(e), np.int64)
         for k, (p, searcher) in enumerate(players):
@@ -71,7 +71,7 @@ def _match(job) -> tuple[list[float], float, int]:
 
 def match(a: dict, b: dict | str, games: int, kw_a: dict | None = None, kw_b: dict | None = None, seed: int = 1,
           workers: int = 4) -> dict:
-    """How often A wins, both playing their likeliest move. ``kw``: search settings, None for none."""
+    """How often A wins (a draw is half a win), both playing their likeliest move. ``kw``: search settings, None for none."""
     batch = 20 if kw_a or kw_b else 250
     n = max(1, round(games / batch))
     jobs = [(a, b, batch, seed * 10_000_000 + i * batch, (kw_a, kw_b)) for i in range(n)]

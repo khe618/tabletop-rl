@@ -1,10 +1,10 @@
 {
-  "game": "saltroad",
+  "game": "dominion",
   "env_kwargs": {"varied": 0.5},
   "workers": 4,
   "envs_per_worker": 128,
   "games_per_iter": 512,
-  "items": [[34, 26, 51, [0, 26, 52, 78]]],
+  "items": [[52, 33, 71, [0, 33, 66]]],
   "item_width": 64,
   "hidden": [256, 256],
   "lr": 0.001,

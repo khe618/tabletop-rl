@@ -2,7 +2,7 @@
 in ``tabletop_rl/ui/analysis.py``).
 
 Every number is a share of wins over many ways the game could have gone on: what the player
-to act couldn't know is dealt anew each time, the network plays both seats for some days, and
+to act couldn't know is dealt anew each time, the network plays both seats for some turns, and
 its value network says who is then how likely to win. The moves compared at a decision meet
 the same deals: ``loss`` is how much less often a move wins than the best of them, and
 ``se`` the standard error of that difference.
@@ -14,7 +14,7 @@ from typing import Callable, Iterator
 
 import numpy as np
 
-from .env import SaltroadEnv
+from .env import DominionEnv
 from .search import Searcher
 
 TOP, MIN_PROB = 4, 0.02
@@ -32,7 +32,7 @@ class Analyst:
         self.pause = pause or (lambda: None)
         self.search = Searcher(params, seed=seed)
 
-    def _play(self, env: SaltroadEnv, p: int, actions: list[int], n: int) -> np.ndarray:
+    def _play(self, env: DominionEnv, p: int, actions: list[int], n: int) -> np.ndarray:
         """Seat ``p``'s chance to win in each deal after each move: (actions, n)"""
         self.pause()
         self.search.sims = n
@@ -45,7 +45,7 @@ class Analyst:
                        "moves": {i: dict(m) for i, m in (known.get("moves") or {}).items()}}
         review = {(int(i), int(p)) for p, at in ((raw.get("review") or {}).get("steps") or {}).items() for i in at}
         notes = raw.get("annotations") or {}
-        env = SaltroadEnv()
+        env = DominionEnv()
         env.reset(raw["seed"])
         for i, (p, a) in enumerate(raw["actions"]):
             at, seat = str(i), str(p)
@@ -60,10 +60,10 @@ class Analyst:
             env.step({p: a})
             yield (i + 1) / (len(raw["actions"]) + 1), block
         if env.done:
-            block["wins"][str(len(raw["actions"]))] = [float(q > 0) for q in env.rewards()]
+            block["wins"][str(len(raw["actions"]))] = [(float(np.sign(q)) + 1) / 2 for q in env.rewards()]
         yield 1.0, block
 
-    def _decision(self, env: SaltroadEnv, p: int, played: int, probs: dict[int, float]) -> dict[str, list[float]]:
+    def _decision(self, env: DominionEnv, p: int, played: int, probs: dict[int, float]) -> dict[str, list[float]]:
         """``{action: [win, loss, se]}``; {} if there was nothing to compare."""
         cands = [a for a in sorted(probs, key=lambda a: -probs[a])[:TOP] if probs[a] >= MIN_PROB]
         cands += [played] if played not in cands else []

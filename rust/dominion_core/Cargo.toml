@@ -1,12 +1,12 @@
 [package]
-name = "saltroad_core"
+name = "dominion_core"
 version = "0.1.0"
 edition = "2021"
-description = "Saltroad rules engine and scripted bots, exposed to Python via PyO3"
+description = "Dominion rules engine and scripted bots, exposed to Python via PyO3"
 publish = false
 
 [lib]
-name = "saltroad_core"
+name = "dominion_core"
 crate-type = ["cdylib", "rlib"]
 
 [features]
