@@ -243,6 +243,28 @@ class WingspanPlugin:
                      "hint": "Common Raven, Chihuahuan Raven, Franklin's Gull and Killdeer. Many players leave them out."}]
     rules_link = "https://stonemaiergames.com/games/wingspan/rules/"
     first_bot = "greedy"        # of the scripted bots; trained ones come before them
+    about: dict[str, Any] = {
+        "tagline": "Bring birds to your woods, fields and wetlands, and make each turn there worth more than the last.",
+        "players": "2 players",
+        "length": "4 rounds, 26 turns each",
+        "sample": "@samples/wingspan/wingspan-v1-agent-selfplay_seed8.json",     # scripts/make_play_sample.py
+        "learned": ("It began knowing only the rules and played about a million games against itself. For the last "
+                    "140,000 it also tried out moves by playing on from them, and learned from what worked. At the "
+                    "table it doesn't think ahead: it plays the move that training taught it."),
+        "bot": {     # rl/evaluate.py, 10,000 games against each
+            "name": "wingspan-v1",
+            "trained_games": 1031936,
+            "wins": [
+                {"vs": "greedy bots", "rate": 0.863},
+                {"vs": "egg-laying bots", "rate": 0.903},
+            ],
+            "avg_score": 87.5,          # against greedy bots
+            "opp_avg_score": 73.7,
+        },
+        "credit": ("Wingspan is a game by Elizabeth Hargrave, published by Stonemaier Games. This is an unofficial fan "
+                   "project with its own bird paintings; the name and the game belong to their owners."),
+        "official_rules": rules_link,
+    }
 
     # ------------------------------------------------------------- logs
     def matches(self, raw: dict) -> bool:
