@@ -83,16 +83,16 @@
 :where(.game-azul) .az-others .az-notes { display: block; min-height: 38px; }
 :where(.game-azul) .az-others .az-notes span { display: block; }
 @container (min-width: 760.02px) {
-  :where(.game-azul.az-many) .az-table { --t: clamp(22px, min((100cqw - 220px) / 27.5, (100cqh - 372px) / 10.9), 50px);
+  :where(.game-azul).az-many .az-table { --t: clamp(22px, min((100cqw - 220px) / 27.5, (100cqh - 372px) / 10.9), 50px);
     display: grid; grid-template: "offer me" 1fr "prompt me" auto "others others" auto / auto auto; align-content: center; justify-content: center; gap: 10px 24px; }
-  :where(.game-azul.az-many) .az-boards { display: contents; }
-  :where(.game-azul.az-many) .az-offer { grid-area: offer; flex-direction: column; flex-wrap: nowrap; justify-content: center; }
-  :where(.game-azul.az-many) .az-factories { max-width: calc(var(--t) * 15.5 + 50px); }
-  :where(.game-azul.az-many) .az-center { width: calc(var(--t) * 12); min-height: calc(var(--t) * 1.6); }
-  :where(.game-azul.az-many) .az-prompt { grid-area: prompt; }
-  :where(.game-azul.az-many) .az-boards > .az-board { grid-area: me; align-self: center; }
-  :where(.game-azul.az-many) .az-others { grid-area: others; }
-  :where(.game-azul.az-many) .az-others .az-board { --t: clamp(18px, min((100cqw - 220px) / 38, (100cqh - 372px) / 15.6), 36px); }
+  :where(.game-azul).az-many .az-boards { display: contents; }
+  :where(.game-azul).az-many .az-offer { grid-area: offer; flex-direction: column; flex-wrap: nowrap; justify-content: center; }
+  :where(.game-azul).az-many .az-factories { max-width: calc(var(--t) * 15.5 + 50px); }
+  :where(.game-azul).az-many .az-center { width: calc(var(--t) * 12); min-height: calc(var(--t) * 1.6); }
+  :where(.game-azul).az-many .az-prompt { grid-area: prompt; }
+  :where(.game-azul).az-many .az-boards > .az-board { grid-area: me; align-self: center; }
+  :where(.game-azul).az-many .az-others { grid-area: others; }
+  :where(.game-azul).az-many .az-others .az-board { --t: clamp(18px, min((100cqw - 220px) / 38, (100cqh - 372px) / 15.6), 36px); }
 }
 
 /* narrow: one board under the other, the others' smaller */
