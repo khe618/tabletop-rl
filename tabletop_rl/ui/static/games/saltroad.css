@@ -6,7 +6,7 @@
 
 :where(.game-saltroad).sr {
   --ink: #2a2350; --soft: #625b84; --salt: #fbf8ff; --edge: #cfc6e4; --mark: #f5a81c; --red: #c2263f; --p0: #c2263f; --p1: #12807c;
-  position: absolute; inset: 0; overflow: auto; color: var(--ink); font: 400 14px/1.35 Rubik, "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  position: absolute; inset: 0; overflow: auto; container-type: inline-size; color: var(--ink); font: 400 14px/1.35 Rubik, "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
   background: #e8e2f3 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='168' height='97'%3E%3Cpath d='M28 0 56 16.200V48.500L28 64.700 0 48.500V16.200ZM112 0l28 16.200v32.300l-28 16.200-28-16.200V16.200ZM28 64.700V97M112 64.700V97M56 48.500 84 48.500M140 48.500H168M0 16.200' fill='none' stroke='%23f4f0fb' stroke-width='2.5'/%3E%3C/svg%3E");
 }
 :where(.game-saltroad) * { box-sizing: border-box; }
@@ -92,13 +92,14 @@
 :where(.game-saltroad) .sr-pop { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; display: flex; flex-wrap: wrap; gap: 6px; width: 340px; padding: 10px; border-radius: 9px; background: #fff; box-shadow: 0 0 0 2px var(--ink), 0 8px 20px rgb(42 35 80 / .3); }
 :where(.game-saltroad) .sr-seat:last-child .sr-pop { top: auto; bottom: calc(100% + 6px); }
 
-/* the home page's board: no room for the small print */
-:where(.game-saltroad).sr-demo .sr-pile, :where(.game-saltroad).sr-demo .sr-day { display: none; }
-
-@media (max-width: 1020px) {
-  :where(.game-saltroad) .sr-company { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* by the table's own width: a replay has a panel beside it */
+@container (max-width: 1080px) {
+  :where(.game-saltroad) .sr-market, :where(.game-saltroad) .sr-basic, :where(.game-saltroad) .sr-company { gap: 7px; }
+  :where(.game-saltroad) .sr-name { padding: 4px 6px 0; font-size: 12.5px; hyphens: auto; }
+  :where(.game-saltroad) .sr-text { padding: 2px 6px 6px; font-size: 11.5px; line-height: 1.25; }
+  :where(.game-saltroad) .sr-cards .sr-card { width: 112px; }
 }
-@media (max-width: 760px) {
+@container (max-width: 760px) {
   :where(.game-saltroad) .sr-table { padding: 8px; gap: 8px; }
   :where(.game-saltroad) .sr-company { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   :where(.game-saltroad) .sr-company .sr-art { aspect-ratio: 3 / .95; }
@@ -125,4 +126,28 @@
   :where(.game-saltroad) .sr-cards .sr-card, :where(.game-saltroad) .sr-choices .sr-card { width: calc((100% - 14px) / 3); }
   :where(.game-saltroad) .sr-cards .sr-text { font-size: 12px; }
   :where(.game-saltroad) .sr-pop { width: min(300px, 80vw); }
+}
+
+/* the home page's board: small, so names and pictures only */
+:where(.game-saltroad).sr-demo { overflow: hidden; }
+:where(.game-saltroad).sr-demo :is(.sr-pile, .sr-day, .sr-bag, .sr-text, .sr-stat, .sr-ask, h4) { display: none; }
+@container (min-width: 480px) {
+  :where(.game-saltroad).sr-demo .sr-table { gap: 7px; padding: 7px 9px; }
+  :where(.game-saltroad).sr-demo :is(.sr-now, .sr-hold, .sr-market, .sr-seat) { order: 0; position: static; }
+  :where(.game-saltroad).sr-demo .sr-seat { min-height: 0; padding: 3px 10px; }
+  :where(.game-saltroad).sr-demo .sr-now { min-height: 0; padding: 5px 10px; justify-content: space-between; }
+  :where(.game-saltroad).sr-demo .sr-go { flex: none; min-height: 0; padding: 4px 12px; }
+  :where(.game-saltroad).sr-demo .sr-company { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+  :where(.game-saltroad).sr-demo .sr-face { display: flex; min-height: 0; }
+  :where(.game-saltroad).sr-demo .sr-art { position: static; width: 100%; height: 42px; aspect-ratio: auto; }
+  :where(.game-saltroad).sr-demo .sr-name { padding: 3px 5px 4px; font-size: 11px; }
+  :where(.game-saltroad).sr-demo :is(.sr-short, .sr-left) { display: none; }
+  :where(.game-saltroad).sr-demo .sr-price { top: 3px; left: 3px; min-width: 20px; height: 20px; font-size: 12px; line-height: 20px; }
+  :where(.game-saltroad).sr-demo .sr-odds { top: 3px; right: 3px; bottom: auto; font-size: 12px; }
+  :where(.game-saltroad).sr-demo .sr-hold { display: block; min-height: 96px; }
+  :where(.game-saltroad).sr-demo .sr-cards { flex-wrap: nowrap; }
+  :where(.game-saltroad).sr-demo .sr-cards .sr-card { flex: 0 1 84px; width: auto; }
+  :where(.game-saltroad).sr-demo .sr-pack { min-height: 20px; line-height: 20px; font-size: 11.5px; }
+  :where(.game-saltroad).sr-demo .sr-choices { padding: 6px; }
+  :where(.game-saltroad).sr-demo .sr-choices .sr-card { width: 84px; }
 }

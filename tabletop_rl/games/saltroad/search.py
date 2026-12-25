@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import multiprocessing as mp
+import os
 import time
 
 import numpy as np
@@ -74,6 +75,8 @@ def match(a: dict, b: dict | str, games: int, kw_a: dict | None = None, kw_b: di
     batch = 20 if kw_a or kw_b else 250
     n = max(1, round(games / batch))
     jobs = [(a, b, batch, seed * 10_000_000 + i * batch, (kw_a, kw_b)) for i in range(n)]
+    # the batches are small: more threads in every worker only get in each other's way (40 times slower)
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     with mp.get_context("spawn").Pool(workers) as pool:
         res = pool.map(_match, jobs, chunksize=1)
     x = np.array([w for r in res for w in r[0]])

@@ -87,7 +87,11 @@ class SaltroadPlugin:
     about: dict[str, Any] = {
         "tagline": "Lead a caravan along the salt road: hire company, haul salt, and bring home the finest relics.",
         "players": "2 players",
-        "length": "about 18 turns each",
+        "length": "about 15 turns each",
+        "sample": "@samples/saltroad/saltroad-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py
+        "learned": ("It began knowing only the rules, and learned by playing, mostly against itself. In half of its "
+                    "practice games both players started with a few extra cards, so that it got to know all of them. "
+                    "Before a move, it plays its likeliest choices some days ahead a few times, guessing what it can’t see."),
         "credit": "Saltroad is an original deck-building game, with its own cards, rules, name and artwork, made for this site.",
     }
 
