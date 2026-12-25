@@ -283,12 +283,15 @@ fn random_games_keep_every_card() {
 }
 
 #[test]
-fn varied_deals_are_even() {
-    for seed in 0..50 {
+fn varied_deals() {
+    let mut same = 0;
+    for seed in 0..300 {
         let s = State::deal_varied(seed);
-        assert_eq!(s.owned(0), s.owned(1));
+        assert!((0..2).all(|p| (6..=16).contains(&size(&s.owned(p)))));
         assert_eq!((s.turn, size(&s.seats[1].hand)), (0, 5));
+        same += usize::from(s.owned(0) == s.owned(1));
     }
+    assert!((60..150).contains(&same), "{same}");
 }
 
 #[test]

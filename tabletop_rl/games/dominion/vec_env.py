@@ -14,7 +14,7 @@ from .env import MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, N_PLAYERS, OBS_DIM, Domini
 
 class DominionVecEnv:
     """``n_envs`` games; slot ``i`` starts from seed ``seed + i``. ``varied``: the share of
-    games in which both players start with the same few extra cards, for training."""
+    games in which both players start with a few extra cards, for training."""
 
     name = DominionEnv.name
     scripted_names = DominionEnv.scripted_names

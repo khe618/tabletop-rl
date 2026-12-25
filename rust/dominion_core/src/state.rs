@@ -210,23 +210,41 @@ impl State {
         Self::with_kingdom(&picked, rng)
     }
 
-    /// A deal for training that starts later in the story: both players also own the same few
-    /// kingdom cards and Silvers, and may lack some Estates and Coppers. Otherwise self-play
-    /// settles on a few kinds before it has found out what the others are good for.
+    /// A deal for training that starts later in the story: both players already own a few more
+    /// cards, as many each, and may lack some Coppers and Estates. In a third of these deals they
+    /// have the same ones. In the others they differ, and that is how self-play finds out which
+    /// cards are worth having; without it, it settles on a few kinds and never learns the rest.
     pub fn deal_varied(seed: u64) -> Self {
         let mut s = Self::deal(seed);
-        let kingdom: Vec<usize> = (BASIC..KINDS).filter(|&k| s.kinds[k]).collect();
-        let mut extra: Vec<usize> = (0..1 + s.rng.below(7)).map(|_| kingdom[s.rng.below(KINGDOM)]).collect();
-        extra.extend(vec![SILVER; s.rng.below(4)]);
-        extra.extend(vec![GOLD; s.rng.below(3)]);
-        let gone = (s.rng.below(4) as u8, s.rng.below(5) as u8);
-        for q in &mut s.seats {
-            *q = Seat::new();
-            (q.deck[COPPER], q.deck[ESTATE]) = (7 - gone.1, 3 - gone.0);
-            extra.iter().for_each(|&k| q.deck[k] += 1);
+        let offer: Vec<usize> = (BASIC..KINDS).filter(|&k| s.kinds[k] && k != GARDENS).collect();
+        let same = s.rng.below(3) == 0;
+        let (n, gone) = (1 + s.rng.below(6), s.rng.below(6));
+        for p in 0..N {
+            s.seats[p] = if p == 1 && same { s.seats[0].clone() } else { Seat::new() };
+            let mut deck: Pile = [0; KINDS];
+            if p == 0 || !same {
+                (deck[COPPER], deck[ESTATE]) = (7, 3);
+                // a deck that somebody has trashed from
+                for _ in 0..gone {
+                    let k = if s.rng.below(2) == 0 { ESTATE } else { COPPER };
+                    deck[k] = deck[k].saturating_sub(1);
+                }
+                for _ in 0..n {
+                    let k = match s.rng.below(10) {
+                        0..=1 => SILVER,
+                        2 => GOLD,
+                        _ => offer[s.rng.below(offer.len())],
+                    };
+                    deck[k] += 1;
+                }
+                s.seats[p].deck = deck;
+            }
         }
-        for k in extra {
-            s.supply[k] = s.supply[k].saturating_sub(2);
+        for k in SILVER..KINDS {
+            let used = s.seats[0].deck[k] + s.seats[1].deck[k];
+            if k != ESTATE {
+                s.supply[k] = s.supply[k].saturating_sub(used);
+            }
         }
         s.begin()
     }
