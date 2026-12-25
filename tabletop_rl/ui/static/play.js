@@ -6,7 +6,7 @@
 //
 // With two or more humans a "pass the device" screen comes between them, so
 // nobody sees another human's hand. Bots move on the server as soon as they
-// are pending. A finished game is saved as a log, to watch at /watch/game.
+// are pending, or think in this browser if they can (thinker.js). A finished game is saved as a log, to watch at /watch/game.
 //
 // The server gives each game a secret token when it is created; seat views
 // and moves need it (header X-Play-Token). It is kept in localStorage under
@@ -15,6 +15,7 @@
 import { $, afterMoment, BOT, botOptionsHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, reviewLink, SAVED_NOTE, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
 import { accountName } from "./account.js";
 import { createRoom, roomName } from "./room.js";
+import { prepare, ready, think } from "./thinker.js";
 
 let shell = null;    // hooks into the shell (see initPlay)
 const st = {
@@ -124,7 +125,7 @@ async function deal(game, seats, bots, options = {}) {
     const b = bots.find((x) => x.id === s.bot);
     return { kind: "bot", bot: s.bot, name: s.name || (b?.kind === "agent" ? `Bot ${b.run}` : "") };
   });
-  const data = await api("/api/play/new", { game: game.name, seats: body, options });
+  const data = await api("/api/play/new", { game: game.name, seats: body, options, browser: ready() });
   saveToken(data.id, data.token);
   await startWith(data);
 }
@@ -401,6 +402,7 @@ async function startWith(data, resumed = false) {
   st.seen = new Map();
   st.overDismissed = false;
   shell.setRulesGame?.(data.game);
+  prepare(data.brains);
   st.renderer = await loadGame(data);
   document.body.classList.remove("mode-setup");
   history.replaceState(null, "", `#play=${encodeURIComponent(data.id)}`);
@@ -414,6 +416,7 @@ const humans = () => st.status.seats.map((s, i) => (s.kind === "human" ? i : -1)
 const seatName = (p) => st.status.seats[p].name;
 
 async function next(forcePass = false) {
+  if (st.status.thinking && !(await botsThink())) return;
   const s = st.status;
   const hs = humans();
   let seat;
@@ -427,6 +430,31 @@ async function next(forcePass = false) {
   }
   st.shown = seat;
   await showSeat(seat);
+}
+
+// The table waits for bots that think in this browser: show it, and send their
+// moves. False if another game or another move has taken over meanwhile.
+async function botsThink() {
+  const id = st.id, hs = humans();
+  const seat = st.shown ?? (hs.length === 1 ? hs[0] : null);
+  if (seat !== null) {
+    st.shown = seat;
+    await showSeat(seat);
+  }
+  while (st.id === id && st.status.thinking) {
+    const t = st.status.thinking;
+    const move = await think(t);
+    if (st.id !== id || st.status.step !== t.step) return false;
+    try {
+      st.status = await ask(id, "/bot", { step: t.step, move });
+    } catch (e) {
+      if (st.id !== id || noGame(e)) return false;
+      // refused: let the server choose. Else it was sent twice, or taken back
+      // meanwhile: go by the server's table
+      st.status = await (e.status === 400 ? ask(id, "/bot", { step: t.step, move: null }) : ask(id, ""));
+    }
+  }
+  return st.id === id;
 }
 
 function showPass(seat) {
@@ -470,7 +498,8 @@ async function showSeat(seat) {
   const others = s.waiting.filter((p) => p !== seat).map(seatName);
   $("step-title").textContent = s.done ? "Game over"
     : mine ? `${data.view.title || ""} · your move, ${seatName(seat)}`
-      : `Waiting for ${others.join(", ") || "the others"}`;
+      : s.thinking ? `${seatName(s.thinking.seat)} is thinking…`
+        : `Waiting for ${others.join(", ") || "the others"}`;
   setDrawer({ events: data.history, thinking: s.done && s.log_path ? reviewLink(s, seat) : "", final: s.done ? s.final : null });
   if (s.done) {
     if (!st.overDismissed) showOver();
@@ -489,7 +518,7 @@ async function send(seat, what, body, failed) {
   try {
     const status = await untilAnswered(() => {
       asked++;
-      return api(`/api/play/${encodeURIComponent(id)}/${what}`, { ...body, step }, st.token);
+      return api(`/api/play/${encodeURIComponent(id)}/${what}`, { ...body, step, ...(what === "act" ? { browser: ready() } : {}) }, st.token);
     }, { alive: () => st.active && st.id === id, tell });
     if (st.id !== id) return;
     st.status = status;

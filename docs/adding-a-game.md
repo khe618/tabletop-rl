@@ -40,6 +40,14 @@ Things that matter more than they look:
 
 The trainer that comes with the repo is self-play PPO. It's a good start for games with hidden cards or more than two players, but not a rule: a game that suits another method or network can bring its own, as long as its bot can play through the same environment. Carcassonne does that: its bot values positions instead of choosing from a list of moves. So does Patchwork: with two players and no secrets, it learns from a tree search (`tabletop_rl/games/patchwork/train.py`), and its network has a head of its own for judging placements. Azul learns the same way (`tabletop_rl/games/azul/train.py`) but keeps the ordinary network, so it needs nothing more. A game with a player of its own names an `AGENT_FACTORY` (`"module:attr"`) in its package, a function `(arrays of the .npz, name)` that returns a player with `act` and `act_annotated` like `PolicyAgent`'s. If the player also has `ahead(samples, seconds)`, live games use what that returns: itself, thinking ahead.
 
+That player can also think in the browser of the person it plays against, as Patchwork's does: their computer or phone is several times faster than the free server, and doesn't have to be shared. It takes three things.
+
+- In the game's Rust crate, a `Brain` (`rust/browser`): how to read the network, and the move at a position. `rust/browser/build.sh <game>` makes `ui/static/games/<game>.wasm` of it, which is committed; test that it plays like the engine in the wheel (`tests/test_patchwork.py`).
+- On the player, `brain` (the module, and how many positions to look at), `network()` and `position(env, p)`, the last two as bytes (`rl/browser.py` writes a network).
+- Nothing hidden in the position, because the person's page receives it. Don't do this for a game with secret hands or decks unless what is sent leaves them out and the bot searches without knowing them.
+
+Everything else is shared (`ui/play.py`, `ui/static/thinker.js`). The server checks every move, and thinks itself for browsers that can't, for devices that are too slow, and in online rooms.
+
 Then train and evaluate:
 
 ```bash

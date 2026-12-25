@@ -1,12 +1,10 @@
 //! The Python module: `Game` (one game, for the site), and `Net` with `Memory` (the tree
 //! search, self-play, matches, and drawing positions to learn from).
 
-use std::time::{Duration, Instant};
-
 use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyBytes, PyDict};
 
 use crate::bots::{self, Bot, BOT_NAMES};
 use crate::patches::{cells_of, CELLS, PIECES, LEATHER, PATCHES, SIDE};
@@ -14,7 +12,7 @@ use crate::learn::{self, PLACE_DIM};
 use crate::net::{self, Layer, HEAD};
 use crate::obs::{layout, obs_dim, observe};
 use crate::rng::Rng;
-use crate::search::{Search, Settings, MARGIN_CLIP, MARGIN_COEF};
+use crate::search::{now, Search, Settings, MARGIN_CLIP, MARGIN_COEF};
 use crate::selfplay::{self, Player};
 use crate::state::{self, n_actions, Event, State, FIRST_PLACE, NOBODY, NOTHING};
 
@@ -70,6 +68,11 @@ impl Game {
 
     fn copy(&self) -> Self {
         Game { g: self.g }
+    }
+
+    /// Everything about the position, for the bot in a web page (`page.rs`).
+    fn position<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &self.g.to_bytes())
     }
 
     #[getter]
@@ -238,7 +241,7 @@ impl Net {
         if g.is_over() {
             return Err(verr("the game is over"));
         }
-        let deadline = seconds.map(|s| Instant::now() + Duration::from_secs_f64(s.max(0.0)));
+        let deadline = seconds.map(|s| now() + 1000.0 * s.max(0.0));
         let x = py.detach(|| {
             let cfg = Settings { sims, top, scale, noise: 0.0, deadline };
             Search::new(&self.net, cfg).run(&g, &mut Rng(seed))

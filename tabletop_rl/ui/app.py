@@ -103,7 +103,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import HTTPConnection
 
@@ -802,9 +802,9 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         if options is not None and not isinstance(options, dict):
             raise HTTPException(400, "options must be an object")
         s = _play(play.new, str(body.get("game", "")), seats, None, options,
-                  user=_player(request))
+                  user=_player(request), browser=body.get("browser") is True)
         return {**_status(s), **_render_info(s.plugin), "context": play.context(s),
-                "token": s.token}
+                "brains": play.brains(s), "token": s.token}
 
     def _status(s) -> dict:
         st = play.status(s)
@@ -815,7 +815,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     @app.get("/api/play/{sid}")
     def play_get(sid: str) -> dict:
         s = _play(play.get, sid)
-        return {**_status(s), **_render_info(s.plugin), "context": play.context(s)}
+        return {**_status(s), **_render_info(s.plugin), "context": play.context(s), "brains": play.brains(s)}
 
     @app.get("/api/play/{sid}/view")
     def play_view(sid: str, seat: int, since: int | None = None,
@@ -834,8 +834,25 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         seat, index = body.get("seat"), body.get("action_index")
         if not isinstance(seat, int) or not isinstance(index, int):
             raise HTTPException(400, "seat and action_index must be integers")
-        _play(play.act, s, seat, index, _then(body), _step(body))
+        _play(play.act, s, seat, index, _then(body), _step(body), browser=body.get("browser") is True)
         return _status(s)
+
+    @app.post("/api/play/{sid}/bot", include_in_schema=False)
+    def play_bot(sid: str, body: dict = Body(...),
+                 x_play_token: str | None = Header(None)) -> dict:
+        s = _play(play.get, sid)
+        _play(play.check_token, s, x_play_token)
+        move = body.get("move")
+        if not _int(body.get("step")) or not (move is None or isinstance(move, dict)):
+            raise HTTPException(400, "step must be an integer and move an object or null")
+        _play(play.bot_move, s, body["step"], move)
+        return _status(s)
+
+    @app.get("/api/brains/{rel:path}", include_in_schema=False)
+    def brain(rel: str, v: str = "") -> Response:
+        data, version = _play(play.agents.network, rel)
+        keep = "public, max-age=31536000, immutable" if v == version else "no-cache"
+        return Response(data, media_type="application/octet-stream", headers={"Cache-Control": keep})
 
     @app.post("/api/play/{sid}/undo")
     def play_undo(sid: str, body: dict = Body(...),

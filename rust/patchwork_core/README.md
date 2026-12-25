@@ -25,6 +25,14 @@ cargo test --release --no-default-features --manifest-path rust/patchwork_core/C
 python -m pytest -q tests/test_patchwork.py
 ```
 
+After changing the rules, the network's input or the search, also build the bot's engine for the
+player's browser (`src/page.rs`, `rust/browser`); a test compares it with this crate:
+
+```bash
+rustup target add wasm32-unknown-unknown
+rust/browser/build.sh patchwork
+```
+
 The site installs the wheel in `rust/wheels`. After changing this crate, replace it with the one
 that `.github/workflows/rust-wheel.yml` builds, or build it the same way:
 
