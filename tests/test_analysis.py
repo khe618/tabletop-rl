@@ -22,7 +22,7 @@ from tabletop_rl.ui.analysis import Analyses  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL = ROOT / "models" / "v2" / "latest.npz"
+MODEL = ROOT / "models/v2/latest.npz"
 SAMPLES = ROOT / "samples" / "seven_wonders"
 
 
