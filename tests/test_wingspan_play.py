@@ -318,7 +318,8 @@ def test_a_bots_turn_is_sent_move_by_move(client):
     assert most > 4
 
 
-def test_answers_in_advance_stop_at_one_that_is_not_legal(client):
+def test_answers_in_advance_stop_at_one_that_is_not_legal(client, monkeypatch):
+    monkeypatch.setattr("tabletop_rl.ui.play.random_seed", lambda: 4)      # one deal, where no bird of the bot's asks us for a die
     d, h = new(client, ME, BOT)
     set_up(client, d, h)
     r = client.post(f"/api/play/{d['id']}/act", headers=h,
