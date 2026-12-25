@@ -1,0 +1,102 @@
+"""The trained Townlands bot as a player, and how strong it is.
+
+The network values positions (``rust/townlands_core/src/net.rs``), so an action's
+probability here is a softmax of what the actions are worth. ``Agent`` has what play mode
+asks of ``tabletop_rl.rl.agents.PolicyAgent``: ``act`` and ``act_annotated``.
+
+    python -m tabletop_rl.games.townlands.agent models/townlands-v1/latest.npz --games 3000
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import townlands_core as tc
+
+TEMPERATURE = 0.03     # of the odds shown: values this far apart are played 1 : e
+
+
+def save(path: Path, layers: list[tuple[np.ndarray, np.ndarray]], games: int) -> None:
+    meta = {"game": "townlands", "total_games": games, "net": {}}
+    tmp = Path(path).with_suffix(".tmp")
+    with open(tmp, "wb") as f:
+        np.savez(f, meta=np.array(json.dumps(meta)), **{f"W{i}": w for i, (w, _) in enumerate(layers)},
+                 **{f"b{i}": b for i, (_, b) in enumerate(layers)})
+    os.replace(tmp, path)
+
+
+def net_of(arrays: Any) -> tc.Net:
+    """The network from the arrays of an ``.npz`` file."""
+    n = sum(k.startswith("W") for k in arrays.keys())
+    return tc.Net([(np.asarray(arrays[f"W{i}"], np.float32), np.asarray(arrays[f"b{i}"], np.float32)) for i in range(n)])
+
+
+def load(path: str | Path) -> tc.Net:
+    with np.load(path, allow_pickle=False) as z:
+        return net_of(z)
+
+
+class Agent:
+    """``sims`` futures are followed for each of the likeliest moves (0: none), for up to
+    ``seconds`` a move."""
+
+    def __init__(self, net: tc.Net, name: str = "townlands", sims: int = 0, seconds: float = 1.5):
+        self.net, self.name, self.sims, self.seconds = net, name, int(sims), float(seconds)
+
+    def act_annotated(self, env, p: int, rng: Any) -> tuple[int, dict]:
+        """``(action, {"probs": {action: share}, "value": expected placing, +1 to -1})``"""
+        if p not in env.to_act():
+            raise RuntimeError(f"player {p} must act but has no legal action")
+        found = self.net.think(env.game, sims=self.sims, seconds=self.seconds, seed=rng.getrandbits(63))
+        best = max(found, key=lambda x: x[1])
+        w = np.exp((np.array([x[1] for x in found]) - best[1]) / TEMPERATURE)
+        return best[0], {"probs": {a: float(q) for (a, _, _), q in zip(found, w / w.sum())}, "value": float(best[2])}
+
+    def act(self, env, p: int, rng: Any) -> int:
+        return self.act_annotated(env, p, rng)[0]
+
+    __call__ = act
+
+
+def from_file(arrays: Any, name: str, sims: int = 0, seconds: float = 1.5) -> Agent:
+    """What play mode calls for this game's ``.npz`` files (``AGENT_FACTORY``)."""
+    return Agent(net_of(arrays), name, sims, seconds)
+
+
+def strength(a, b, games: int = 3000, seed: int = 900_000, **kw) -> dict:
+    """One seat of ``a`` against two of ``b`` (networks, or scripted bots' names). ``first``:
+    a's share of first places in %, ties split; equal players get 33.3."""
+    res = tc.arena(a, b, games, seed, **kw)
+    s = np.array([x[1] for x in res])
+    me = np.array([x[0] for x in res])
+    top = s == s.max(1, keepdims=True)
+    own = np.arange(len(s))
+    first = 100 * top[own, me] / top.sum(1)
+    return {"first": float(first.mean()), "margin": float(1.96 * first.std() / len(s) ** 0.5),
+            "score": float(s[own, me].mean()), "others": float((s.sum(1) - s[own, me]).mean() / 2)}
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("agent")
+    ap.add_argument("--vs", nargs="*", default=list(tc.BOT_NAMES), help="bots' names or .npz files")
+    ap.add_argument("--games", type=int, default=3000)
+    ap.add_argument("--sims", type=int, default=0, help="futures per move for the agent")
+    ap.add_argument("--vs-sims", type=int, default=0)
+    ap.add_argument("--top", type=int, default=6)
+    ap.add_argument("--rounds", type=int, default=1)
+    a = ap.parse_args(argv)
+    for name in a.vs:
+        r = strength(load(a.agent), load(name) if name.endswith(".npz") else name, a.games,
+                     a_sims=a.sims, b_sims=a.vs_sims, top=a.top, rounds=a.rounds)
+        print(f"vs two {name}: first {r['first']:.1f}% +/- {r['margin']:.1f}, "
+              f"{r['score']:.1f} points against {r['others']:.1f}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

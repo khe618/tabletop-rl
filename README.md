@@ -6,6 +6,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `tabletop_rl/ui`: game-agnostic replay viewer and hot-seat play mode, served by FastAPI. Game-specific rendering comes from plugins.
 - `tabletop_rl/games/seven_wonders`: the 7 Wonders rules engine, scripted bots and UI plugin.
 - `rust/wonders_core`: the Rust version of the 7 Wonders engine (built with PyO3 and maturin), used for training and for the bots' thinking ahead.
+- `tabletop_rl/games/townlands`: Townlands, an original tile-laying game built on Carcassonne's rules, for three players: its environment, bot, trainer and UI plugin. The rules are only in Rust, in `rust/townlands_core`.
 - `tabletop_rl/games/toy`: a tiny test game that proves the pipeline is game-agnostic.
 
 ## Common commands (from the repo root, with `.venv`)
@@ -14,12 +15,13 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 |---|---|
 | Tests | `.venv/Scripts/python -m pytest -q` (every pull request runs them all: `.github/workflows/tests.yml`) |
 | Train / resume | `python -m tabletop_rl.rl.train --game seven_wonders --run-dir runs/v1 --resume --minutes 60 --workers 8 --envs-per-worker 64 --games-per-iter 1024` |
+| Train Townlands' bot, which has its own trainer | `python -m tabletop_rl.games.townlands.train --run-dir runs/townlands --minutes 60 [--resume]` |
 | Evaluate | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --games 1200` |
 | Ladder | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --ladder runs/v1` |
 | Training curves | `python -m tabletop_rl.rl.curves runs/v1` writes `runs/v1/curves.html` |
 | Site, viewer + play | `python -m tabletop_rl.ui --port 8077`, then open http://127.0.0.1:8077/ (games are played at `/play`, replays open from `/watch`) |
 
-The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`.
+The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`. Townlands needs its own, `rust/townlands_core`, to be there at all.
 
 ## Playing from code, adding a game
 

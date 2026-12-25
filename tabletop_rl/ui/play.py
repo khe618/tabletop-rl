@@ -113,6 +113,15 @@ def _read_shared(path: Path) -> bytes:
         return fh.read()
 
 
+def _game_attr(game: str | None, attr: str) -> Any:
+    """What a game's package names as ``"module:attr"`` under ``attr``, or None."""
+    path = getattr(importlib.import_module(f"{GAMES_PACKAGE}.{game}"), attr, None) if game else None
+    if not path:
+        return None
+    mod, _, name = path.partition(":")
+    return getattr(importlib.import_module(mod), name)
+
+
 class AgentCatalog:
     """Checkpoints under ``runs_dir``: ``<run>/latest.npz`` and each run's
     newest ``ckpt_*.npz``. Loaded agents are cached by (path, mtime)."""
@@ -123,10 +132,13 @@ class AgentCatalog:
         self._agents: dict[Path, tuple[float, PolicyAgent, dict]] = {}
         self._lock = threading.Lock()
 
-    def _load(self, path: Path) -> tuple[dict, dict]:
+    def _load(self, path: Path, rel: str) -> tuple[Any, dict]:
+        """The player in a file and the file's facts. A game whose bot isn't a policy
+        network names its own ``AGENT_FACTORY``: ``factory(arrays, name)``."""
         with np.load(io.BytesIO(_read_shared(path)), allow_pickle=False) as z:
             meta = json.loads(str(z["meta"])) if "meta" in z.files else {}
-            return arrays_to_params(z), meta
+            own = _game_attr(meta.get("game"), "AGENT_FACTORY")
+            return own(z, rel) if own else PolicyAgent(arrays_to_params(z), greedy=True, name=rel), meta
 
     def meta(self, path: Path) -> dict:
         mt = path.stat().st_mtime
@@ -184,8 +196,7 @@ class AgentCatalog:
         with self._lock:
             hit = self._agents.get(path)
             if hit is None or hit[0] != mt:
-                params, meta = self._load(path)
-                hit = (mt, PolicyAgent(params, greedy=True, name=rel), meta)
+                hit = (mt, *self._load(path, rel))
                 self._agents[path] = hit
         return hit[1], hit[2], path
 
@@ -258,7 +269,8 @@ class PlayManager:
     # ------------------------------------------------------------- catalog
     def playable(self) -> list[dict]:
         out = []
-        for p in self.registry.plugins:
+        featured = lambda p: bool((getattr(p, "about", None) or {}).get("featured"))   # noqa: E731
+        for p in sorted(self.registry.plugins, key=featured, reverse=True):    # the form starts with the first
             if hasattr(p, "play_view"):
                 try:
                     n = make_env(p.name).spec.n_players
@@ -289,10 +301,8 @@ class PlayManager:
         if hit is None or hit[0] is not agent:
             look = None
             try:
-                path = getattr(importlib.import_module(f"{GAMES_PACKAGE}.{game}"), "LOOKAHEAD_FACTORY", None)
-                if path:
-                    mod, _, attr = path.partition(":")
-                    look = getattr(importlib.import_module(mod), attr)(agent.params, self.samples, self.seconds)
+                make = _game_attr(game, "LOOKAHEAD_FACTORY")
+                look = make(agent.params, self.samples, self.seconds) if make else None
             except ImportError as e:
                 log.warning("%s bots don't think ahead here (%s)", game, e)
             deep = PolicyAgent(agent.params, greedy=True, name=rel, think=look.think) if look else agent

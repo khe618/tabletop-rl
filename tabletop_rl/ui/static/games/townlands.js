@@ -1,0 +1,416 @@
+// Townlands: the table for replays (render) and play (renderPlay). The views come from
+// tabletop_rl/games/townlands/plugin.py; ctx.kinds says what is on each kind of tile.
+// Everything is drawn here as SVG from that description, no image files.
+//
+// Laying a tile: click a marked place, turn the tile (click again, the button or R) and
+// confirm. Settling: click a spot on the new tile. Only moves in view.legal can be made.
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+const f1 = (v) => +v.toFixed(1);
+const S = 100;                      // a tile's side
+const FOLK = 7;
+const COLORS = ["#d9483b", "#2f6fc0", "#f2c230", "#7a4bb0", "#2b2b33"];
+const EDGES = ["#7c1f17", "#16396a", "#7d5c00", "#3f2263", "#000"];
+
+// ------------------------------------------------------------------ the drawing of a tile
+// Sides 0 to 3 are north, east, south, west; corner s is where side s begins, clockwise.
+const CORNER = [[0, 0], [100, 0], [100, 100], [0, 100]];
+const MID = [[50, 0], [100, 50], [50, 100], [0, 50]];
+const curve = (a, q, b, t) => [0, 1].map((i) => (1 - t) ** 2 * a[i] + 2 * t * (1 - t) * q[i] + t * t * b[i]);
+
+// The outline of a town that takes up these sides, as points; the inner edge bulges.
+function townShape(sides) {
+  if (sides.length === 4) return [...CORNER];
+  const has = (s) => sides.includes((s + 4) % 4), out = [];
+  for (let s = 0; s < 4; s++) {
+    if (has(s)) { out.push(CORNER[s]); continue; }
+    if (!has(s - 1)) continue;                    // the bulge began earlier
+    let n = 1;
+    while (!has(s + n)) n++;
+    const a = CORNER[s], b = CORNER[(s + n) % 4];
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const pull = { 1: .62, 2: .3, 3: 1.26 }[n];   // how far it reaches towards (or past) the middle
+    const q = n === 2 ? [50 + (CORNER[(s + 1) % 4][0] - 50) * -pull, 50 + (CORNER[(s + 1) % 4][1] - 50) * -pull]
+      : [mid[0] + (50 - mid[0]) * pull, mid[1] + (50 - mid[1]) * pull];
+    for (let t = 0; t < 1; t += .1) out.push(curve(a, q, b, t));
+  }
+  return out;
+}
+// Its hedge: only where the town ends inside the tile, not where it goes on next door.
+function hedge(ps) {
+  const edge = (p, q) => [0, 1].some((i) => p[i] === q[i] && (p[i] === 0 || p[i] === 100));
+  let s = "";
+  ps.forEach((p, i) => { const q = ps[(i + 1) % ps.length]; if (!edge(p, q)) s += `M${p.map(f1).join(" ")}L${q.map(f1).join(" ")}`; });
+  return s;
+}
+const poly = (ps) => `M${ps.map((p) => p.map(f1).join(" ")).join("L")}Z`;
+const inside = ([x, y], ps) => {
+  let on = false;
+  for (let i = 0, j = ps.length - 1; i < ps.length; j = i++) {
+    const [a, b] = ps[i], [c, d] = ps[j];
+    if (b > y !== d > y && x < ((c - a) * (y - b)) / (d - b) + a) on = !on;
+  }
+  return on;
+};
+const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+
+// A lane as points: through the tile, round a corner, or from its side to where it ends.
+function laneLine(sides, end) {
+  const a = MID[sides[0]], b = sides.length > 1 ? MID[sides[1]] : end;
+  const straight = sides.length < 2 || (sides[0] + 2) % 4 === sides[1];
+  return Array.from({ length: 13 }, (_, i) => (straight ? curve(a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b, i / 12) : curve(a, [50, 50], b, i / 12)));
+}
+
+// Everything about a kind of tile: its picture, a spot for a figure on each part, and shapes to light up.
+function design(kind, k) {
+  const { parts } = kind, mill = parts.some((p) => p.kind === "mill");
+  const lanes = parts.filter((p) => p.kind === "lane"), meet = lanes.length > 1;
+  const shapes = parts.map((p) => (p.kind === "town" ? townShape(p.sides) : p.kind === "lane" ? laneLine(p.sides, mill ? [50, 72] : [50, 50]) : null));
+  const towns = shapes.filter((_, i) => parts[i].kind === "town");
+  const paths = shapes.filter((_, i) => parts[i].kind === "lane");
+  let seed = 77 + k * 131;
+  const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+
+  // which part every point of a fine grid belongs to; meadows spread from the half sides
+  const G = 34, step = S / G, at = (i) => [(i % G + .5) * step, (Math.floor(i / G) + .5) * step];
+  const owner = new Int8Array(G * G).fill(-1);
+  for (let i = 0; i < G * G; i++) {
+    const p = at(i);
+    const t = shapes.findIndex((s, n) => parts[n].kind === "town" && inside(p, s));
+    if (t >= 0) owner[i] = t;
+    else if (paths.some((line) => line.some((q) => dist(p, q) < 6)) || (meet && dist(p, [50, 50]) < 11)) owner[i] = -2;
+    else if (mill && dist(p, [50, 47]) < 23) owner[i] = parts.findIndex((q) => q.kind === "mill");
+  }
+  const HALF = [[25, 0], [75, 0], [100, 25], [100, 75], [75, 100], [25, 100], [0, 75], [0, 25]];
+  parts.forEach((p, n) => p.halves.forEach((h) => {
+    const [x, y] = HALF[h].map((v) => Math.min(G - 1, Math.floor(v / step)));
+    const todo = [y * G + x];
+    while (todo.length) {
+      const i = todo.pop();
+      if (owner[i] !== -1) continue;
+      owner[i] = n;
+      if (i % G) todo.push(i - 1);
+      if (i % G < G - 1) todo.push(i + 1);
+      if (i >= G) todo.push(i - G);
+      if (i < G * (G - 1)) todo.push(i + G);
+    }
+  }));
+  // the roomiest point of each part, where a figure stands
+  const spots = parts.map((p, n) => {
+    if (p.kind === "mill") return [50, 47];
+    if (p.kind === "lane") { const l = shapes[n]; return l[p.sides.length > 1 ? 6 : mill ? 4 : 5]; }
+    let best = [50, 50], room = -1;
+    for (let i = 0; i < G * G; i++) {
+      if (owner[i] !== n) continue;
+      const a = at(i);
+      let r = Math.min(a[0], a[1], S - a[0], S - a[1]) + 4;
+      for (let j = 0; j < G * G; j++) if (owner[j] !== n) r = Math.min(r, dist(a, at(j)));
+      r -= dist(a, [50, 50]) * .02;
+      if (r > room) { room = r; best = a; }
+    }
+    return best;
+  });
+
+  // ---- the picture, one for each quarter turn: houses, stalls and mills stay upright
+  const stand = [];
+  const up = (x, y, svg) => stand.push([x, y, svg]);
+  const field = (x, y) => { const i = Math.floor(y / step) * G + Math.floor(x / step); return parts[owner[i]]?.kind; };
+  let s = `<rect width="100" height="100" fill="${["#c3cf86", "#bccb82", "#c9d28c"][k % 3]}"/>`;
+  // ploughed strips and tufts
+  for (let n = 0; n < 9; n++) {
+    const x = 8 + rnd() * 84, y = 8 + rnd() * 84;
+    if (![[0, 0], [9, 0], [-9, 0], [0, 7], [0, -7]].every(([a, b]) => field(Math.min(99, Math.max(0, x + a)), Math.min(99, Math.max(0, y + b))) === "meadow")) continue;
+    s += n % 3 ? `<path d="M${f1(x - 5)} ${f1(y)}q2.5-5 5 0q2.5-5 5 0" fill="none" stroke="#7f9150" stroke-width="1.6" stroke-linecap="round"/>`
+      : `<path d="M${f1(x - 8)} ${f1(y - 3)}h16M${f1(x - 8)} ${f1(y)}h16M${f1(x - 8)} ${f1(y + 3)}h16" stroke="#e0c667" stroke-width="1.8" stroke-dasharray="3 1.5"/>`;
+  }
+  paths.forEach((l) => {
+    const d = `M${l.map((p) => p.map(f1).join(" ")).join("L")}`;
+    s += `<path d="${d}" fill="none" stroke="#8d7a5c" stroke-width="11"/><path d="${d}" fill="none" stroke="#f3e7cb" stroke-width="7.5"/>`;
+  });
+  if (meet) s += `<circle cx="50" cy="50" r="10" fill="#5f7f4a" stroke="#3f5a33" stroke-width="1.5"/><circle cx="46" cy="48" r="4" fill="#7d9c5c"/><circle cx="54" cy="52" r="4.5" fill="#7d9c5c"/>`;
+  shapes.forEach((shape, n) => {
+    if (parts[n].kind !== "town") return;
+    s += `<path d="${poly(shape)}" fill="#d8b9a0"/><path d="${hedge(shape)}" stroke="#4d6b6a" stroke-width="5" stroke-linecap="round"/><path d="${hedge(shape)}" stroke="#a9c4bd" stroke-width="1.5"/>`;
+    // gabled houses, back to front, clear of the edge and of the figure's spot
+    const roofs = ["#b5533c", "#8c5a7a", "#c97b3d", "#4f7385"], placed = [];
+    for (let y = 9; y < 97; y += 8) {
+      for (let x = 8; x < 97; x += 7) {
+        const p = [x + rnd() * 3 - 1.5, y + rnd() * 3 - 1.5];
+        const clear = [[-6, 0], [6, 0], [0, -9], [-6, 6], [6, 6]].every(([a, b]) => p[0] + a > 1 && p[0] + a < 99 && p[1] + b > 1 && p[1] + b < 99 && inside([p[0] + a, p[1] + b], shape));
+        if (!clear || dist(p, spots[n]) < 13 || placed.some((q) => dist(p, q) < 14)) continue;
+        placed.push(p);
+        const [a, b] = p.map(f1), c = roofs[Math.floor(rnd() * 4)];
+        up(a, b, `<path d="M${f1(a - 4.5)} ${b}h9v6h-9z" fill="#fbf1dc" stroke="#5b4636" stroke-width=".8"/><path d="M${f1(a - 6)} ${b}L${a} ${f1(b - 7)}L${f1(a + 6)} ${b}z" fill="${c}" stroke="#5b4636" stroke-width=".8" stroke-linejoin="round"/><path d="M${f1(a - 1)} ${f1(b + 2.5)}h2v3.5h-2z" fill="#5b4636"/>`);
+      }
+    }
+    if (parts[n].market) {            // a striped stall
+      const c = shape.length === 4 ? [50, 24] : [0, 1].map((i) => spots[n][i] + (CORNER[parts[n].sides[0]][i] - spots[n][i]) * .32);
+      const [x, y] = c.map(f1);
+      up(x, y, `<g transform="translate(${x} ${y}) scale(.85)"><path d="M-9 0v9h18V0z" fill="#fff6e0" stroke="#4a3524"/><path d="M-11-8h22l2 9h-26z" fill="#fff" stroke="#4a3524"/><path d="M-11-8h4.4l-.9 9h-5.5zM-2.2-8h4.4l.5 9h-5.4zM6.6-8h4.4l2 9H7.5z" fill="#1f9a8a"/><circle cx="-4" cy="5" r="2" fill="#e2872f"/><circle cx="1" cy="5" r="2" fill="#c43c3c"/><circle cx="6" cy="5" r="2" fill="#e2b32f"/></g>`);
+    }
+  });
+  if (mill) up(50, 50, MILL);
+  s += `<rect x=".6" y=".6" width="98.8" height="98.8" rx="3" fill="none" stroke="#6b7345" stroke-opacity=".55" stroke-width="1.2"/>`;
+  const svg = [0, 90, 180, 270].map((r) => s + (r ? stand.map(([x, y, g]) => `<g transform="rotate(${-r} ${x} ${y})">${g}</g>`) : stand.map((g) => g[2])).join(""));
+  return { svg, spots, shapes };
+}
+const MILL = `<g><ellipse cx="50" cy="66" rx="23" ry="7" fill="#8ea35c"/><path d="M40 66l4-30h12l4 30z" fill="#fdf4e1" stroke="#5b4636" stroke-width="1.4"/><path d="M42 37q8-13 16 0z" fill="#8a3f5c" stroke="#5b4636" stroke-width="1.4"/><path d="M47 66v-8q3-4 6 0v8z" fill="#5b4636"/>
+  <g stroke="#5b4636" stroke-width="1.4" fill="#f7dfa4"><path d="M50 38l5-20 6 2-9 18zM50 38l20 5-2 6-18-9zM50 38l-5 20-6-2 9-18zM50 38l-20-5 2-6 18 9z"/></g><circle cx="50" cy="38" r="2.6" fill="#5b4636"/></g>`;
+
+let drawn = { kinds: null, list: [] };
+const designs = (ctx) => (drawn.kinds === ctx.kinds ? drawn.list : (drawn = { kinds: ctx.kinds, list: ctx.kinds.map(design) }).list);
+const turned = ([x, y], turn) => { for (let i = 0; i < turn; i++) [x, y] = [100 - y, x]; return [x, y]; };
+
+// A figure: a hooded skittle, 26 wide and 34 high, standing on (0, 0).
+const FIGURE = "M-11 0Q-13-3-10-7L-5-19Q-8-22-7-26Q-5-32 1-34Q0-31 5-29Q8-26 6-21L5-19L10-7Q13-3 11 0Q0 4-11 0Z";
+const figure = (p, cls = "") => `<path class="tl-fig ${cls}" d="${FIGURE}" fill="${COLORS[p]}" stroke="${EDGES[p]}" stroke-width="2" stroke-linejoin="round"/><circle cx="0" cy="-24" r="3.6" fill="#fbe6cf" stroke="${EDGES[p]}"/>`;
+const icon = (p, cls = "") => `<svg class="tl-icon ${cls}" viewBox="-15 -36 30 40" aria-hidden="true">${figure(p)}</svg>`;
+
+const ui = { box: null, ctx: null, view: null, me: null, play: false, onAct: null, legal: [], step: null, opts: {}, pick: null, lit: null, zoom: null, drag: null };
+
+// ------------------------------------------------------------------ the map
+const tileSvg = (d, x, y, turn, cls = "") => `<use href="#tl-k${d}-${turn}" class="${cls}" transform="translate(${x * S} ${y * S}) rotate(${turn * 90} 50 50)"/>`;
+const pct = (p) => (p >= .995 ? "100" : p < .01 ? "<1" : String(Math.round(100 * p)));
+
+// The map and the ring of places around it, so that it holds still from turn to turn.
+function bounds(view) {
+  const xs = view.tiles.map((t) => t[0]), ys = view.tiles.map((t) => t[1]);
+  const [a, b, c, d] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  return { x: (a - 1.05) * S, y: (b - 1.05) * S, w: (c - a + 3.1) * S, h: (d - b + 3.1) * S };
+}
+
+function mapSvg() {
+  const { view, ctx, legal, pick, opts } = ui, ds = designs(ctx);
+  const lays = legal.filter((m) => m.kind === "lay"), settles = legal.filter((m) => m.kind === "settle" && m.part != null);
+  const demo = opts.demo;
+  const next = ui.play || (demo && !demo.reveal) ? null : Object.values(view.next || {})[0];
+  const last = view.tiles.length - 1, [lx, ly, lk, lt] = view.tiles[last];
+  const spot = (tile, part) => { const [x, y, k, t] = view.tiles[tile], [a, b] = turned(ds[k].spots[part], t); return [x * S + a, y * S + b]; };
+  // the bot's odds by place, added up over the ways to turn the tile
+  const odds = new Map();
+  if (!ui.play) for (const m of (opts.odds || demo?.odds || []).flatMap((r) => r.moves)) {
+    const key = m.kind === "lay" ? `${m.x},${m.y}` : `p${m.part}`;
+    odds.set(key, { ...m, p: (odds.get(key)?.p || 0) + m.p });
+  }
+  const shown = [...odds.values()].filter((m) => m.p >= .03);
+  const cells = new Map(lays.map((m) => [`${m.x},${m.y}`, m]));
+
+  let s = view.tiles.map(([x, y, k, t]) => tileSvg(k, x, y, t)).join("");
+  if (last > 0 && view.phase !== "over") s += `<rect class="tl-last" x="${lx * S + 1.5}" y="${ly * S + 1.5}" width="97" height="97" rx="4"/>`;
+  if (ui.lit != null && view.held[ui.lit]) {
+    const h = view.held[ui.lit];
+    for (const [i, g] of h.parts) {
+      const [x, y, k, t] = view.tiles[i], shape = ds[k].shapes[g];
+      const at = `transform="translate(${x * S} ${y * S}) rotate(${t * 90} 50 50)"`;
+      if (h.kind === "town") s += `<path class="tl-lit" d="${poly(shape)}" ${at}/>`;
+      else if (h.kind === "lane") s += `<path class="tl-lit tl-line" d="M${shape.map((p) => p.map(f1).join(" ")).join("L")}" ${at}/>`;
+      else { const [a, b] = spot(i, g); s += `<circle class="tl-lit" cx="${f1(a)}" cy="${f1(b)}" r="${h.kind === "mill" ? 26 : 11}"/>`; }
+    }
+  }
+  for (const [key, m] of cells) {
+    if (pick && pick.x === m.x && pick.y === m.y) continue;
+    s += `<g class="tl-place" data-place="${key}" role="button" tabindex="0" aria-label="Lay the tile at ${m.x} east, ${m.y} south"><rect x="${m.x * S + 5}" y="${m.y * S + 5}" width="90" height="90" rx="8"/><path d="M${m.x * S + 50} ${m.y * S + 36}v28M${m.x * S + 36} ${m.y * S + 50}h28"/></g>`;
+  }
+  if (pick) s += `<g class="tl-ghost" data-place="${pick.x},${pick.y}" role="button" tabindex="0" aria-label="Turn the tile">${tileSvg(view.now, pick.x, pick.y, pick.turn)}<rect x="${pick.x * S}" y="${pick.y * S}" width="100" height="100" rx="4"/></g>`;
+  if (next?.kind === "lay") s += `<g class="tl-ghost">${tileSvg(view.now, next.x, next.y, next.turn)}<rect x="${next.x * S}" y="${next.y * S}" width="100" height="100" rx="4"/></g>`;
+  const owner = new Map();
+  view.held.forEach((h, i) => h.parts.forEach(([a, b]) => owner.set(`${a},${b}`, i)));
+  s += view.folk.map(([p, i, g]) => {
+    const [x, y] = spot(i, g), n = owner.get(`${i},${g}`), h = view.held[n];
+    const lies = h.kind === "meadow";           // folk in a meadow lie down, as they stay to the end
+    const label = `${ctx.seats[p].name}: ${h.kind}, ${h.kind === "meadow" ? "" : `${many(h.tiles, "tile")}, `}${many(h.worth, "point")} if the game ended now`;
+    return `<g class="tl-folk" data-held="${n}" transform="translate(${f1(x)} ${f1(y)})"><title>${esc(label)}</title><g transform="${lies ? "rotate(-90) translate(0 17)" : "translate(0 16)"}">${figure(p)}</g></g>`;
+  }).join("");
+  s += settles.map((m) => settleSpot(m, spot(last, m.part))).join("");
+  if (next?.kind === "settle" && next.part != null) {
+    const [x, y] = spot(last, next.part);
+    s += `<g class="tl-spot tl-chosen" transform="translate(${f1(x)} ${f1(y)})"><circle r="17"/><g transform="translate(0 12) scale(.75)">${figure(view.turn)}</g></g>`;
+  }
+  for (const m of shown) {
+    if (m.kind === "settle" && m.part == null) continue;
+    const [x, y] = m.kind === "lay" ? [m.x * S + 50, m.y * S + (next?.x === m.x && next?.y === m.y ? 12 : 50)] : spot(last, m.part).map((v, i) => v + (i ? -20 : 0));
+    s += `<g class="tl-odds" transform="translate(${f1(x)} ${f1(y)})"><rect x="-23" y="-13" width="46" height="26" rx="13"/><text y="7">${pct(m.p)}%</text></g>`;
+  }
+  const b = ui.zoom || bounds(view);
+  return `<svg class="tl-map" viewBox="${[b.x, b.y, b.w, b.h].map(f1).join(" ")}" role="group" aria-label="The land so far, ${many(view.tiles.length, "tile")}"><defs>${[...new Set(s.match(/(?<=#tl-k)\d+-\d/g))].map((id) => { const [k, r] = id.split("-"); return `<g id="tl-k${id}">${ds[k].svg[r]}</g>`; }).join("")}</defs>${s}</svg>`;
+}
+function settleSpot(m, [x, y]) {
+  const word = `Settle ${partWord(ui.ctx, ui.view.tiles.at(-1)[2], m.part)}`;
+  return `<g class="tl-spot" data-act="${m.index}" role="button" tabindex="0" transform="translate(${f1(x)} ${f1(y)})" aria-label="${word}"><title>${word}</title><circle r="13"/><g transform="translate(0 9) scale(.58)">${figure(ui.me)}</g></g>`;
+}
+const partWord = (ctx, k, g) => ({ town: "in the town", lane: "on the lane", mill: "at the mill", meadow: "in the meadow" })[ctx.kinds[k].parts[g].kind];
+
+// ------------------------------------------------------------------ the panel
+const small = (k, turn = 0, over = "") => `<svg class="tl-tile${over ? " tl-big" : ""}" viewBox="0 0 100 100"${over ? "" : ` aria-hidden="true"`}><g transform="rotate(${turn * 90} 50 50)">${designs(ui.ctx)[k].svg[turn]}</g>${over}</svg>`;
+
+function promptHtml() {
+  const { view, ctx, legal, pick } = ui;
+  if (view.phase === "over") return `<p>The game is over.</p>`;
+  const who = esc(ctx.seats[view.turn].name);
+  if (!legal.length) {
+    const what = view.phase === "lay" ? "lays this tile" : "may settle someone on the new tile";
+    return `${view.now != null ? small(view.now) : small(view.tiles.at(-1)[2], view.tiles.at(-1)[3])}<p>${ui.play && view.to_act.length ? `Waiting for ${who}, who ${what}.` : `${who} ${what}.`}</p>`;
+  }
+  if (view.phase === "lay") {
+    const ways = pick ? legal.filter((m) => m.x === pick.x && m.y === pick.y) : [];
+    return `${small(view.now, pick?.turn || 0)}<div><p>${pick ? (ways.length > 1 ? "Turn it if you like, then lay it." : "It fits here one way only.") : "Your turn. Pick a marked place for this tile."}</p>
+      <p class="tl-go">${pick ? `<button type="button" class="tl-main" data-act="${pick.index}">Lay it here</button>${ways.length > 1 ? `<button type="button" data-turn>Turn</button>` : ""}<button type="button" data-cancel>Cancel</button>` : ""}</p></div>`;
+  }
+  const t = view.tiles.at(-1);
+  const spots = legal.filter((m) => m.part != null).map((m) => settleSpot(m, turned(designs(ctx)[t[2]].spots[m.part], t[3]))).join("");
+  return `${small(t[2], t[3], spots)}<div><p>Settle someone on the new tile? Pick a spot, or:</p><p class="tl-go"><button type="button" class="tl-main" data-act="${legal.find((m) => m.part == null).index}">Nobody</button></p></div>`;
+}
+
+function seatHtml(p) {
+  const { view, ctx, me } = ui, q = view.players[p], on = view.to_act.includes(p);
+  return `<section class="tl-seat${on ? " tl-on" : ""}" style="--p:${COLORS[p]}">
+    <h3><span>${esc(ctx.seats[p].name)}${ui.play && p === me && ctx.seats[p].name !== "You" ? " (you)" : ""}</span><b>${q.score}</b></h3>
+    <p class="tl-hand" aria-label="${many(q.supply, "figure")} in hand">${Array.from({ length: FOLK }, (_, i) => icon(p, i < q.supply ? "" : "tl-out")).join("")}</p>
+    <p class="tl-by">${["towns", "lanes", "mills", "meadows"].map((k) => `<span>${cap(k)} <b>${q.by[k]}</b></span>`).join("")}</p>
+    <p class="tl-recent">${q.recent.length ? esc(cap(q.recent.join(", "))) : ""}</p></section>`;
+}
+
+function leftHtml() {
+  const { view, ctx } = ui;
+  const kinds = view.left_by_kind.map((n, k) => (n ? `<span title="${many(n, "tile")} like this left">${small(k)}<b>${n}</b></span>` : "")).join("");
+  return `<details class="tl-left"${ui.open ? " open" : ""}><summary>${many(view.left, "tile")} left to draw${view.aside.length ? `, ${view.aside.length} set aside` : ""}</summary><div>${kinds}</div></details>`;
+}
+
+function draw() {
+  const { box, view, opts } = ui;
+  const root = document.createElement("div");
+  root.className = `game-townlands tl${opts.demo ? " tl-demo" : ""}`;
+  root.innerHTML = `<div class="tl-land">${mapSvg()}${opts.demo ? "" : `<div class="tl-zoom"><button type="button" data-zoom="0.75" aria-label="Closer">+</button><button type="button" data-zoom="1.34" aria-label="Further away">−</button><button type="button" data-zoom="0" ${ui.zoom ? "" : "disabled"}>Whole map</button></div>`}</div>
+    <div class="tl-side"><div class="tl-prompt${ui.legal.length ? " tl-yours" : ""}" aria-live="polite">${promptHtml()}</div>${view.players.map((_, p) => seatHtml(p)).join("")}${leftHtml()}</div>`;
+  const old = box.querySelector(":scope > .game-townlands"), scroll = old?.querySelector(".tl-side")?.scrollTop || 0;
+  if (old) old.replaceWith(root); else box.replaceChildren(root);
+  root.querySelector(".tl-side").scrollTop = scroll;
+  root.addEventListener("click", click);
+  root.addEventListener("keydown", keys);
+  root.querySelector(".tl-left").addEventListener("toggle", (e) => { ui.open = e.target.open; });
+  const land = root.querySelector(".tl-land");
+  land.addEventListener("pointerover", (e) => light(e.target.closest("[data-held]")));
+  if (opts.demo) return;
+  land.addEventListener("wheel", (e) => { e.preventDefault(); zoomBy(e.deltaY < 0 ? .85 : 1.18, e); }, { passive: false });
+  land.addEventListener("pointerdown", grab);
+}
+
+function light(el) {
+  const n = el ? +el.dataset.held : null;
+  if (n === ui.lit || ui.drag) return;
+  ui.lit = n;
+  draw();
+}
+
+// ------------------------------------------------------------------ moving about the map
+const svgOf = () => ui.box.querySelector(".tl-map");
+function frame() { const b = svgOf().viewBox.baseVal; return { x: b.x, y: b.y, w: b.width, h: b.height }; }
+function look(b) {
+  ui.zoom = b;
+  svgOf().setAttribute("viewBox", [b.x, b.y, b.w, b.h].map(f1).join(" "));
+  ui.box.querySelector('[data-zoom="0"]').disabled = false;
+}
+function zoomBy(by, e) {
+  const b = frame(), svg = svgOf();
+  if ((by < 1 && b.w < 260) || (by > 1 && b.w > 9000)) return;
+  let c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  if (e) c = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  look({ x: c.x - (c.x - b.x) * by, y: c.y - (c.y - b.y) * by, w: b.w * by, h: b.h * by });
+}
+const fingers = new Map();
+function grab(e) {
+  if (e.button || e.target.closest(".tl-zoom")) return;
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (fingers.size > 1) { ui.drag = { pinch: true, moved: true }; return; }
+  const from = [e.clientX, e.clientY], start = frame(), scale = svgOf().getScreenCTM().a;
+  ui.drag = { moved: false };
+  const move = (m) => {
+    if (!fingers.has(m.pointerId)) return;
+    if (fingers.size === 2) {
+      const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+      const was = gap();
+      fingers.set(m.pointerId, [m.clientX, m.clientY]);
+      const [a, b] = [...fingers.values()];
+      zoomBy(was / Math.max(1, gap()), { clientX: (a[0] + b[0]) / 2, clientY: (a[1] + b[1]) / 2 });
+      return;
+    }
+    fingers.set(m.pointerId, [m.clientX, m.clientY]);
+    if (ui.drag?.pinch) return;
+    const dx = m.clientX - from[0], dy = m.clientY - from[1];
+    if (!ui.drag.moved && Math.hypot(dx, dy) < 6) return;
+    ui.drag.moved = true;
+    look({ ...start, x: start.x - dx / scale, y: start.y - dy / scale });
+  };
+  const up = (m) => {
+    fingers.delete(m.pointerId);
+    if (fingers.size) return;
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    const moved = ui.drag?.moved;
+    ui.drag = null;
+    ui.dragged = moved;                    // the click that ends a drag isn't a click
+    setTimeout(() => { ui.dragged = false; }, 0);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+}
+
+// ------------------------------------------------------------------ choosing
+function pickAt(key) {
+  const ways = ui.legal.filter((m) => m.kind === "lay" && `${m.x},${m.y}` === key);
+  if (!ways.length) return;
+  const i = ui.pick ? ways.findIndex((m) => m.index === ui.pick.index) : -1;
+  ui.pick = ways[(i + 1) % ways.length];
+  draw();
+  ui.box.querySelector(".tl-ghost")?.focus({ preventScroll: true });
+}
+function act(index) {
+  const go = ui.onAct;
+  ui.onAct = null;                         // one move at a time; the next view brings it back
+  go?.(index);
+}
+function click(e) {
+  if (ui.dragged) return;
+  const el = e.target.closest("[data-act], [data-place], [data-turn], [data-cancel], [data-zoom], [data-held]");
+  if (!el) return;
+  const d = el.dataset;
+  if (d.act != null) act(+d.act);
+  else if (d.place != null) pickAt(d.place);
+  else if (d.turn != null) pickAt(`${ui.pick.x},${ui.pick.y}`);
+  else if (d.cancel != null) { ui.pick = null; draw(); }
+  else if (d.held != null) light(el);
+  else if (d.zoom === "0") { ui.zoom = null; draw(); }
+  else zoomBy(+d.zoom);
+}
+function keys(e) {
+  const el = e.target.closest?.("[data-place], .tl-spot");
+  if ((e.key === "Enter" || e.key === " ") && el) {
+    e.preventDefault();
+    if (el.dataset.act != null) act(+el.dataset.act);
+    else if (e.key === "Enter" && el.classList.contains("tl-ghost")) act(ui.pick.index);
+    else pickAt(el.dataset.place);
+  } else if (e.key.toLowerCase() === "r" && ui.pick) pickAt(`${ui.pick.x},${ui.pick.y}`);
+  else if (e.key === "Escape" && ui.pick) { ui.pick = null; draw(); }
+}
+
+function show(box, view, ctx, state) {
+  if (ui.ctx !== ctx) Object.assign(ui, { zoom: null, open: false });
+  if (ui.ctx !== ctx || ui.step !== view.step || ui.play !== state.play || ui.me !== state.me || !state.legal.length) Object.assign(ui, { pick: null, lit: null });
+  Object.assign(ui, { box, view, ctx, step: view.step }, state);
+  draw();
+}
+
+// opts: {seat, odds, final} from the replay viewer, {demo: {odds, reveal}} from the home page.
+export function render(box, view, ctx, opts = {}) {
+  if (opts.demo) ui.zoom = null;
+  show(box, view, ctx, { play: false, me: opts.seat ?? null, legal: [], onAct: null, opts });
+}
+
+// seat null: a spectator, who sees the same table and can't move.
+export function renderPlay(box, view, ctx, opts = {}) {
+  show(box, view, ctx, { play: true, me: opts.seat, legal: opts.locked || opts.seat == null ? [] : view.legal || [], onAct: opts.onAct, opts });
+}

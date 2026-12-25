@@ -1,0 +1,265 @@
+//! What the network sees: a position just after seat `p` moved, before the next draw,
+//! from `p`'s side. `G` numbers about the whole game, and one token of `F` numbers for
+//! every feature that is occupied or can still grow. Three players.
+
+use crate::state::{State, FOLK};
+use crate::tiles::{tables, COUNTS, LANE, MAX_SEGS, MEADOW, MILL, N_KINDS, N_TILES, OPEN, TOWN};
+
+pub const N: usize = 3;
+pub const F: usize = 36;
+pub const G: usize = 2 + N + 2 + N * (FOLK as usize + 1) + 3 * N + 2 * N + N_KINDS + 2;
+
+/// One feature while it is being described.
+#[derive(Clone, Copy, Default)]
+struct Row {
+    root: usize,
+    holes: u8,
+    min_fit: u8,
+    min_close: u8,
+    /// Chance that all its holes get filled, by anyone, and shut, by one player's draws.
+    p_fill: f32,
+    p_shut: f32,
+    rival_folk: u8,
+    own_folk: u8,
+    rival_worth: i32,
+    free_worth: i32,
+    rivals: [bool; 2],
+}
+
+pub struct Encoded {
+    pub global: [f32; G],
+    pub tokens: Vec<[f32; F]>,
+    /// Points each seat (from `p` on) can expect: scored, plus what its features are worth.
+    pub expect: [f32; N],
+}
+
+fn copies(mask: u32, left: &[u8; N_KINDS]) -> u8 {
+    let (mut m, mut c) = (mask, 0);
+    while m != 0 {
+        c += left[m.trailing_zeros() as usize];
+        m &= m - 1;
+    }
+    c
+}
+
+/// Chance to see at least one of `good` tiles in `draws` of `all`.
+fn chance(good: u8, all: usize, draws: f32) -> f32 {
+    if good == 0 || all == 0 {
+        return 0.0;
+    }
+    1.0 - (1.0 - good as f32 / all as f32).max(0.0).powf(draws)
+}
+
+pub fn encode(s: &State, p: usize) -> Encoded {
+    debug_assert_eq!(s.n, N);
+    let t = tables();
+    let left = s.tiles_left();
+    let own = left as f32 / N as f32;
+    let mut row_of = [u16::MAX; N_TILES * MAX_SEGS];
+    let mut rows: Vec<Row> = Vec::with_capacity(64);
+    let mut worth: Vec<i32> = Vec::with_capacity(64);
+
+    // meadows: finished towns, and unfinished ones by root, for each
+    let mut towns: Vec<(usize, usize)> = Vec::with_capacity(96);
+    for i in 0..s.n_tiles {
+        for (g, seg) in s.shape(i).parts().iter().enumerate() {
+            let r = s.root(i, g);
+            if row_of[r] == u16::MAX {
+                let f = s.feat(r);
+                if !f.empty() || (f.open > 0 && f.kind != MILL) || f.kind == MEADOW {
+                    row_of[r] = rows.len() as u16;
+                    rows.push(Row { root: r, min_fit: 99, min_close: 99, p_fill: 1.0, p_shut: 1.0, ..Row::default() });
+                    worth.push(if f.kind == MEADOW { 0 } else { s.worth(r) });
+                }
+            }
+            if seg.towns != 0 {
+                for c in (0..MAX_SEGS).filter(|c| seg.towns >> c & 1 == 1) {
+                    towns.push((r, s.root(i, c)));
+                }
+            }
+        }
+    }
+    towns.sort_unstable();
+    towns.dedup();
+    for &(r, c) in &towns {
+        if s.feat(c).open == 0 {
+            worth[row_of[r] as usize] += 3;
+        }
+    }
+
+    // the empty places: who meets there, and what could fill them
+    let mut here: Vec<(u16, u8, u8)> = Vec::with_capacity(12);     // row, copies that shut it, kind
+    for &(x, y) in &s.edge {
+        let pat = s.pattern(x, y);
+        let fit = copies(t.fit[pat as usize], &s.left);
+        let p_fill = chance(fit, left, left as f32);
+        here.clear();
+        for side in (0..4).filter(|&q| pat >> (2 * q) & 3 != OPEN) {
+            let (a, b) = State::beside(x, y, side);
+            let j = s.tile_at(a, b).unwrap();
+            let (u, o) = (s.shape(j), (side + 2) % 4);
+            if u.edge[o] == TOWN || u.edge[o] == LANE {
+                let r = row_of[s.root(j, u.at_side[o] as usize)];
+                here.push((r, copies(t.close[pat as usize][side], &s.left), u.edge[o]));
+            }
+            if u.edge[o] != TOWN {
+                for h in 0..2 {
+                    let r = row_of[s.root(j, u.at_half[2 * o + h] as usize)];
+                    if !here.iter().any(|q| q.0 == r) {
+                        here.push((r, fit, MEADOW));
+                    }
+                }
+            }
+        }
+        for a in 0..here.len() {
+            let (r, shut, kind) = here[a];
+            if here[..a].iter().any(|q| q.0 == r) {
+                continue;
+            }
+            let w = &mut rows[r as usize];
+            w.holes += 1;
+            w.min_fit = w.min_fit.min(fit);
+            w.min_close = w.min_close.min(shut);
+            w.p_fill *= p_fill;
+            w.p_shut *= chance(shut, left, own);
+            for &(q, _, k) in &here {
+                if q == r || k != kind {
+                    continue;
+                }
+                let (f, v) = (s.feat(rows[q as usize].root), worth[q as usize]);
+                let w = &mut rows[r as usize];
+                if f.empty() {
+                    w.free_worth = w.free_worth.max(v);
+                }
+                w.own_folk = w.own_folk.max(f.folk[p]);
+                for d in 1..N {
+                    let c = f.folk[(p + d) % N];
+                    if c > 0 {
+                        w.rivals[d - 1] = true;
+                        w.rival_folk = w.rival_folk.max(c);
+                        w.rival_worth = w.rival_worth.max(v);
+                    }
+                }
+            }
+        }
+    }
+    // mills: every missing neighbour is a hole
+    for w in rows.iter_mut() {
+        if s.feat(w.root).kind == MILL {
+            let c = s.tiles[w.root / MAX_SEGS];
+            let near = |q: &&(u8, u8)| q.0.abs_diff(c.x) <= 1 && q.1.abs_diff(c.y) <= 1;
+            w.holes = 8 - s.around(c.x, c.y) as u8;
+            for &(x, y) in s.edge.iter().filter(near) {
+                let fit = copies(t.fit[s.pattern(x, y) as usize], &s.left);
+                w.min_fit = w.min_fit.min(fit);
+                w.min_close = w.min_close.min(fit);
+                w.p_fill *= chance(fit, left, left as f32);
+                w.p_shut *= chance(fit, left, own);
+            }
+            w.p_shut *= (own / w.holes.max(1) as f32).min(1.0);
+        }
+    }
+
+    let mut e = Encoded { global: [0.0; G], tokens: Vec::with_capacity(rows.len()), expect: [0.0; N] };
+    let mut sure = [0.0f32; N];
+    for (i, w) in rows.iter().enumerate() {
+        let f = s.feat(w.root);
+        let v = worth[i] as f32;
+        let (mut done, mut near, mut coming, mut full) = (0, 0, 0.0, v);
+        match f.kind {
+            TOWN => full = 2.0 * v,
+            MILL => full = 9.0,
+            MEADOW => {
+                let from = towns.partition_point(|q| q.0 < w.root);
+                for &(_, c) in towns[from..].iter().take_while(|q| q.0 == w.root) {
+                    if s.feat(c).open == 0 {
+                        done += 1;
+                    } else {
+                        near += 1;
+                        coming += rows[row_of[c] as usize].p_shut;
+                    }
+                }
+                full = v + 3.0 * coming;
+            }
+            _ => {}
+        }
+        let sure_of = if f.kind == MEADOW { full } else { v + w.p_shut * (full - v) };
+        for d in 0..N {
+            if f.leads((p + d) % N) {
+                sure[d] += v;
+                e.expect[d] += sure_of;
+            }
+        }
+        if f.empty() && f.kind == MEADOW && w.holes == 0 {
+            continue;       // closed in, and nobody there: it can't matter any more
+        }
+        let mut o = [0.0f32; F];
+        o[f.kind as usize] = 1.0;
+        for d in 0..N {
+            let q = (p + d) % N;
+            o[4 + d] = f.folk[q] as f32 / 2.0;
+            o[7 + d] = f.leads(q) as u8 as f32;
+        }
+        o[10] = f.empty() as u8 as f32;
+        o[11] = f.size() as f32 / 8.0;
+        o[12] = f.markets as f32 / 3.0;
+        o[13] = v / 10.0;
+        o[14] = full / 10.0;
+        o[15] = f.open as f32 / 4.0;
+        o[16] = w.holes as f32 / 4.0;
+        o[17] = (w.holes == 1) as u8 as f32;
+        o[18] = (w.holes == 2) as u8 as f32;
+        o[19] = w.min_fit.min(30) as f32 / 10.0;
+        o[20] = w.min_close.min(30) as f32 / 10.0;
+        o[21] = w.p_shut;
+        o[22] = w.p_fill;
+        o[23] = (w.min_fit == 0) as u8 as f32;
+        o[24] = left as f32 / N_TILES as f32;
+        o[25] = done as f32 / 4.0;
+        o[26] = coming / 4.0;
+        o[27] = near as f32 / 4.0;
+        o[28] = w.rival_folk as f32 / 2.0;
+        o[29] = w.own_folk as f32 / 2.0;
+        o[30] = w.rival_worth as f32 / 10.0;
+        o[31] = w.free_worth as f32 / 10.0;
+        o[32] = w.rivals[0] as u8 as f32;
+        o[33] = w.rivals[1] as u8 as f32;
+        o[34] = sure_of / 10.0;
+        o[35] = (left < 2 * N) as u8 as f32;
+        e.tokens.push(o);
+    }
+
+    let g = &mut e.global;
+    let mut at = 0;
+    let mut put = |v: f32| {
+        g[at] = v;
+        at += 1;
+    };
+    put(left as f32 / N_TILES as f32);
+    put((-(left as f32) / 8.0).exp());
+    let seat = |d: usize| (p + d) % N;
+    let score: [f32; N] = std::array::from_fn(|d| s.score[seat(d)] as f32);
+    (0..N).for_each(|d| put(score[d] / 50.0));
+    (1..N).for_each(|d| put((score[0] - score[d]) / 20.0));
+    for d in 0..N {
+        (0..=FOLK).for_each(|c| put((s.supply[seat(d)] == c) as u8 as f32));
+    }
+    for d in 0..N {
+        e.expect[d] += score[d];
+        sure[d] += score[d];
+    }
+    (0..N).for_each(|d| put(sure[d] / 50.0));
+    (0..N).for_each(|d| put(e.expect[d] / 50.0));
+    (0..N).for_each(|d| put(e.expect[d] / 50.0 * left as f32 / N_TILES as f32));
+    for d in 1..N {
+        put((sure[0] - sure[d]) / 20.0);
+        put((e.expect[0] - e.expect[d]) / 20.0);
+        put(((e.expect[0] - e.expect[d]) / 4.0).tanh() * (1.0 - left as f32 / N_TILES as f32));
+    }
+    (0..N_KINDS).for_each(|k| put(s.left[k] as f32 / COUNTS[k] as f32));
+    // who still draws a tile when the turns left don't come out even
+    put((left % N >= 1) as u8 as f32);
+    put((left % N >= 2) as u8 as f32);
+    debug_assert_eq!(at, G);
+    e
+}
