@@ -421,20 +421,25 @@ def test_replay_views_and_final_table(tmp_path, n):
     assert "Ann" not in json.dumps([PLUGIN.views(log), PLUGIN.meta(log), PLUGIN.context(log)])
 
 
-def test_a_game_through_the_play_api(tmp_path):
+# the trained bot for each number of players, and how often it must beat planners in 30 games
+TRAINED = {2: ("splendor-2p-v1", 18), 3: ("splendor-v2", 15), 4: ("splendor-4p-v1", 12)}
+
+
+@pytest.mark.parametrize("n", TRAINED)
+def test_a_game_through_the_play_api(tmp_path, n):
     root = Path(__file__).resolve().parent.parent
     client = TestClient(create_app(tmp_path, runs_dir=root / "models", samples_dir=root / "samples"))
-    assert {"name": GAME, "title": "Splendor", "n_players": 3} in client.get("/api/play/games").json()
-    bots = client.get(f"/api/play/bots?game={GAME}").json()
-    assert bots[0]["id"] == "agent:splendor-v2/latest.npz"          # the trained bot is offered first
+    assert {"name": GAME, "title": "Splendor", "n_players": 3, "player_counts": [2, 3, 4]} in client.get("/api/play/games").json()
+    bots = client.get(f"/api/play/bots?game={GAME}&players={n}").json()
+    assert bots[0]["id"] == f"agent:{TRAINED[n][0]}/latest.npz"          # the trained bot is offered first
     game = client.post("/api/play/new", json={"game": GAME, "seats": [
-        {"kind": "human", "name": "Ann"}, {"kind": "bot", "bot": "planner"}, {"kind": "bot", "bot": bots[0]["id"]}]}).json()
+        {"kind": "human", "name": "Ann"}, {"kind": "bot", "bot": bots[0]["id"]}, *[{"kind": "bot", "bot": "planner"}] * (n - 2)]}).json()
     head, rng = {"X-Play-Token": game["token"]}, random.Random(1)
     while not game["done"]:
         view = client.get(f"/api/play/{game['id']}/view?seat=0", headers=head).json()["view"]
         move = rng.choice(view["legal"])["index"]
         game = client.post(f"/api/play/{game['id']}/act", headers=head, json={"seat": 0, "action_index": move}).json()
-    assert len(game["final"]["placing"]) == 3
+    assert len(game["final"]["placing"]) == n
     assert client.get(f"/api/logs/{game['log_path']}").json()["game"] == GAME
     assert client.get(f"/rules/{GAME}").status_code == client.get(f"/games/{GAME}").status_code == 200
     about = next(x for x in client.get("/api/games").json() if x["name"] == GAME)["about"]
@@ -443,19 +448,20 @@ def test_a_game_through_the_play_api(tmp_path):
     assert sample["game"] == GAME and len(sample["annotations"]) > 80
 
 
-def test_the_trained_bot_beats_the_scripted_ones():
+@pytest.mark.parametrize("n", TRAINED)
+def test_the_trained_bot_beats_the_scripted_ones(n):
     from tabletop_rl.rl.agents import PolicyAgent, load_npz
-    params, meta = load_npz(Path(__file__).resolve().parent.parent / "models/splendor-v2/latest.npz")
-    assert meta["game"] == GAME and meta["total_games"] == PLUGIN.about["bot"]["trained_games"]
-    bot, env, rng, first = PolicyAgent(params), make_env(GAME), random.Random(0), 0
+    params, meta = load_npz(Path(__file__).resolve().parent.parent / "models" / TRAINED[n][0] / "latest.npz")
+    assert meta["game"] == GAME and (n != 3 or meta["total_games"] == PLUGIN.about["bot"]["trained_games"])
+    bot, env, rng, first = PolicyAgent(params), make_env(GAME, n_players=n), random.Random(0), 0
     for seed in range(30):
         env.reset(seed)
         while not env.done:
             p, = env.to_act()
-            env.step({p: bot.act(env, p, rng) if p == seed % 3 else env.scripted("planner")(env, p, rng)})
+            env.step({p: bot.act(env, p, rng) if p == seed % n else env.scripted("planner")(env, p, rng)})
         keys = env.state.rank_keys()
-        first += keys[seed % 3] == max(keys)
-    assert first >= 15                                              # 78% over thousands of games
+        first += keys[seed % n] == max(keys)
+    assert first >= TRAINED[n][1]
 
 
 def test_a_head_start_from_a_scripted_bot(tmp_path):

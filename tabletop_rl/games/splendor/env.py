@@ -82,6 +82,7 @@ _HERE = _FACTS[:, 0]
 class SplendorEnv:
     name = "splendor"
     scripted_names = tuple(BOTS)
+    player_counts = tuple(LAYOUTS)
     eval_opponents = ("planner", "shopper")      # the trainer's quick in-training eval
 
     def __init__(self, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP, n_players: int = N):
