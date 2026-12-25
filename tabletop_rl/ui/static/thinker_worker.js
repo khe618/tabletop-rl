@@ -3,6 +3,7 @@
 
 let engine = null;      // {room, load, think, memory}
 let speed = 0;          // positions looked at per millisecond, on this device
+let measured = false;
 
 const TRY = 300;        // positions of the first look, which only measures the speed
 const FEWEST = 3000;    // positions a move below which the server is the better thinker
@@ -33,18 +34,23 @@ function look(position, positions, ms) {
   const at = engine.room(4 * n);
   const [action, value, done, ...shares] = new Float32Array(engine.memory.buffer.slice(at, at + 4 * n));
   const took = performance.now() - from;
-  if (done >= TRY) speed = done / Math.max(took, 1);
   const probs = {};
   for (let i = 0; i < shares.length; i += 2) probs[shares[i]] = shares[i + 1];
-  return { action, value, probs, positions: done, took };
+  const forced = shares.length === 2;             // the only move takes no search, so no time
+  if (!forced) speed = done / Math.max(took, 1);
+  return { action, value, probs, forced };
 }
 
 // A search spends its positions by a plan made at the start, so ask only for
 // as many as there is time for.
 function think({ position, positions, ms }) {
-  if (!speed) for (let i = 0; i < 3; i++) look(position, TRY, ms / 4);      // slow until the browser has compiled it well
+  for (let i = 0; !measured && i < 3; i++) {      // slow until the browser has compiled it well
+    const first = look(position, TRY, ms / 4);
+    if (first.forced) return first;
+  }
+  measured = true;
   const most = Math.floor(Math.min(positions, 0.9 * speed * ms));
-  if (speed && most < Math.min(FEWEST, positions)) return { slow: true };
+  if (most < Math.min(FEWEST, positions)) return { slow: true };
   return look(position, most, ms);
 }
 
