@@ -1,6 +1,5 @@
-// Chalkwater's pictures, drawn here as SVG: one scene per card, numbered as in
-// rust/chalkwater_core/src/cards.rs, and the quarry itself, which fills with life as the three
-// tracks rise. A card's scene is 120 by 70, with the ground at about 56.
+// Chalkwater's pictures, drawn here as SVG: one scene per card and founder, numbered as in
+// rust/chalkwater_core/src/cards.rs, the ground and the tiles of the map, and small signs. A card's scene is 120 by 70, with the ground at about 56.
 
 const INK = "#1c3035", CHALK = "#f3f5ef", SHADE = "#cfd8d3", FLINT = "#5c6d72", RUST = "#c14f26", OCHRE = "#e3a02c", TEAL = "#1d9a97", DEEP = "#0f5d6b", MOSS = "#5f8f33", LEAF = "#8fbe46", PINE = "#2f5f3a", BARK = "#6b4a2f", SKIN = "#b9805a";
 
@@ -97,83 +96,88 @@ const SCENES = [
   () => sky("#53707a", "#6e8d95") + rain(4, 118, 26, 26) + cloud(38, 24, 1.5, "#33484f") + cloud(82, 22, 1.7, "#40585f") + p("M62 24 52 40H59L54 54 70 36H63L68 24Z", "#fbe6a2") + pool(56) + each([[24, 60], [58, 63], [94, 60]], ([x, y]) => oval(x, y, 9, 2, "none", 0, 'stroke="#cfeeee" stroke-width="1.200"')),
   () => sky("#e8b483", "#f0cda0") + p("M0 10H40L44 28H74L80 46H120V70H0Z", CHALK) + p("M40 10 44 28H74L80 46H120V52H72L66 34H36L32 10Z", SHADE) + at(66, 34, 1.15, p("M0-26 5-12 18-20 12-6 27-3 13 4 19 17 5 9 0 23-5 9-19 17-13 4-27-3-12-6-18-20-5-12Z", OCHRE) + p("M0-14 3-6 11-9 7-2 14 0 7 3 9 10 2 6 0 13-3 6-10 10-7 3-14 0-7-3-10-9-3-6Z", "#fff3c4")) + each([[36, 6, 20], [92, 12, 50], [100, 30, 10], [30, 46, 70], [84, 4, 35], [52, 4, 0]], ([x, y, a]) => p(`M${x - 4} ${y - 3}h7l2 5-5 4-5-2Z`, "#fff", `stroke="${FLINT}" stroke-width="1" transform="rotate(${a} ${x} ${y})"`)) + cloud(58, 62, 1.1, "#e7dccb") + cloud(82, 64, .9, "#f1e9dc"),
   () => sky("#a9d6df", "#dcefd2") + grass(LEAF, 54) + line("M0 10Q30 24 60 12T120 8", INK, 1.2) + each([[10, 14, RUST], [24, 17.5, OCHRE], [38, 17, TEAL], [52, 14, RUST], [68, 11, OCHRE], [82, 10.5, TEAL], [97, 10, RUST], [111, 9, OCHRE]], ([x, y, c]) => p(`M${x - 4} ${y}H${x + 4}L${x} ${y + 9}Z`, c)) + p("M30 60V42H84V60Z", "#fff") + p("M24 43 57 24 90 43Z", RUST) + p("M40 34 57 24 57 43H35ZM74 34 57 24 57 43", "none") + p("M46 30.500 57 24 68 30.500 72 43H42Z", CHALK) + p("M50 60V48H64V60Z", INK) + at(18, 64, .85, person(TEAL, OCHRE)) + at(100, 64, .95, person(OCHRE, INK, arm("M-4-20-12-28", OCHRE))) + at(112, 65, .6, person(RUST, TEAL)),
+  // the second half: power, rail, study, villages
+  () => sky("#a9d6df", "#cbe7e6") + sun(100, 14, 9) + grass(LEAF, 58) + p("M8 62V40H60V62Z", CHALK) + p("M4 40 18 20H70L60 40Z", RUST) + p("M62 40 72 20 106 34V62H60V40Z", SHADE) + each([[17, 24], [33, 24], [49, 24]], ([x, y]) => p(`M${x} ${y + 12} ${x + 6} ${y}H${x + 19}L${x + 13} ${y + 12}Z`, "#1d3f73") + line(`M${x + 6.5} ${y + 12}L${x + 12.5} ${y}M${x + 3} ${y + 6}H${x + 16}`, "#7fa6d8", .9)) + box(16, 46, 9, 9, "#fbe6a2") + box(34, 46, 10, 16, INK) + tuft(110, 64, 1.2, MOSS),
+  () => sky("#cfe6ee", "#dcefd2") + p("M0 52Q34 34 66 46T120 40V70H0Z", LEAF) + p("M0 62Q50 50 120 58V70H0Z", MOSS) + each([[26, 46, 1, 10], [64, 48, 1.3, 40], [100, 42, .9, 75]], ([x, y, k, a]) => at(x, y, k, p("M-1.800 0-.8-30H.8L1.800 0Z", "#fff") + each([0, 120, 240], (b) => p("M-1.300-30Q-2.600-40 0-51 1.600-40 1.300-30Z", "#fff", `transform="rotate(${a + b} 0 -30)" stroke="${FLINT}" stroke-width=".5"`)) + dot(0, -30, 1.8, FLINT))) + cloud(84, 12, .6),
+  () => sky("#cfe9d8") + grass(MOSS, 40) + pool(54) + p("M4 58V24H46V58Z", "#d9c7a2") + p("M0 25 25 6 50 25Z", RUST) + box(12, 32, 9, 9, INK) + box(28, 32, 9, 9, INK) + dot(70, 40, 24, "none", `stroke="${BARK}" stroke-width="4"`) + dot(70, 40, 16, "none", `stroke="${BARK}" stroke-width="2"`) + each([0, 45, 90, 135, 180, 225, 270, 315], (a) => p("M68.500 40V13H71.500V40ZM64 12H76V17H64Z", "#8a6238", `transform="rotate(${a} 70 40)"`)) + dot(70, 40, 4, INK) + p("M92 20H120V27H94Q90 34 92 54H84Q82 24 92 20Z", "#7fd3c8") + line("M96 24H118M88 32V50", "#fff", 1.6),
+  () => sky("#d5e8f0") + box(0, 0, 120, 58, "#e6dcc0") + line("M0 14H120M0 28H120M0 42H120", "#cdbf98", 1) + grass(LEAF, 58) + each([18, 66], (x) => `<rect x="${x}" y="24" width="38" height="34" rx="3" fill="#fff" stroke="${FLINT}" stroke-width="1.500"/>` + dot(x + 15, 41, 12, INK) + each([0, 72, 144, 216, 288], (a) => oval(x + 15, 35, 2.8, 6, SHADE, 0, `transform="rotate(${a} ${x + 15} 41)"`)) + dot(x + 15, 41, 2.4, RUST) + line(`M${x + 31} 31V51`, FLINT, 1.6)) + line("M37 24V10H120M85 24V10", RUST, 3) + line("M8 20Q4 15 8 10T8 0", OCHRE, 1.8),
+  () => sky("#f0d9a8") + cliff(74, 0) + chalk(50) + line("M0 62H120M0 56H60Q76 56 88 62", INK, 2) + line(Array.from({ length: 14 }, (_, i) => `M${3 + i * 9} 60V65`).join(""), BARK, 2.6) + p("M14 52V34H50V52Z", FLINT) + line("M20 34V52M28 34V52M36 34V52M44 34V52", "#40535a", 1.4) + each([[20, 30], [30, 29], [40, 30], [26, 26], [36, 25]], ([x, y]) => p(`M${x - 6} ${y + 5}L${x - 3} ${y - 2} ${x + 4} ${y - 3} ${x + 7} ${y + 5}Z`, y % 2 ? "#7b4a35" : "#935a3e")) + dot(22, 55, 3.6, INK) + dot(42, 55, 3.6, INK) + line("M66 56V26", INK, 2.6) + box(60, 22, 18, 6, RUST) + dot(63, 25, 1.8, "#fbe6a2"),
+  () => sky("#16283c", "#1f3f55") + dot(20, 12, 6, "#f4efd2") + each([[40, 8], [58, 16], [78, 7], [104, 12]], ([x, y]) => dot(x, y, .9, "#fff")) + box(0, 52, 120, 18, "#22313a") + line("M0 60H120", SHADE, 1.6) + p("M120 40 70 34 70 54 120 70Z", "#fbe6a2", 'opacity=".5"') + p("M30 56V28H58L70 40V56Z", RUST) + p("M50 32H57L65 40H50Z", "#fbe6a2") + dot(68, 48, 3, "#fff") + box(-4, 32, 30, 24, "#3d5560") + line("M4 32V56M14 32V56", "#22313a", 1.6) + each([4, 18, 38, 58], (x) => dot(x, 58, 4, "#0d161c") + dot(x, 58, 1.4, SHADE)),
+  () => sky("#cbe7e6", "#dcefd2") + grass(MOSS, 50) + line("M0 63H120", INK, 2.2) + each([8, 46, 84], (x, i) => p(`M${x} 40H${x + 32}L${x + 28} 56H${x + 4}Z`, i % 2 ? PINE : RUST) + p(`M${x + 1} 40Q${x + 8} 28 ${x + 16} 31T${x + 31} 40Z`, "#51371f") + tuft(x + 10, 34, .7) + tuft(x + 20, 34, .8) + dot(x + 9, 59, 3.8, INK) + dot(x + 23, 59, 3.8, INK)) + line("M40 52H46M78 52H84", INK, 2) + each([[22, 22], [60, 18], [98, 22]], ([x, y]) => line(`M${x} ${y}q-4-5 0-9t0-9`, "#fff", 1.8, 'opacity=".8"')),
+  () => sky("#cfe6e2") + p("M0 34Q60 20 120 32V70H0Z", LEAF) + chalk(56) + line("M0 63H120", INK, 2.2) + each([4, 62], (x) => `<rect x="${x}" y="28" width="52" height="24" rx="12" fill="${TEAL}"/>` + `<rect x="${x + 6}" y="31" width="38" height="4" rx="2" fill="#8adbd0"/>` + box(x + 21, 24, 10, 5, INK) + box(x + 2, 52, 48, 4, INK) + dot(x + 10, 59, 4, INK) + dot(x + 42, 59, 4, INK) + at(x + 26, 42, .7, p("M0-9C5-2 7 1 7 3.500A7 6 0 0 1-7 3.500C-7 1-5-2 0-9Z", "#fff"))) + line("M56 52H62", INK, 2),
+  () => box(0, 0, 120, 70, "#5a2b1b") + `<rect x="8" y="8" width="104" height="32" rx="5" fill="#a9d6df"/>` + p("M8 34Q40 18 70 28T112 26V35A5 5 0 0 1 107 40H13A5 5 0 0 1 8 35Z", LEAF) + p("M8 8H22Q22 28 8 36ZM112 8H98Q98 28 112 36Z", RUST) + box(0, 48, 120, 22, "#fff") + line("M0 49H120", SHADE, 2) + oval(36, 56, 14, 4, SHADE) + oval(36, 55, 9, 2.4, LEAF) + p("M78 54C70 54 70 42 76 41H88C94 42 94 54 86 54Z", OCHRE) + line("M93 45Q99 45 97 50T90 51", OCHRE, 2) + line("M80 36Q78 32 80 29T80 23", "#fff", 1.6) + p("M56 54V40H61V54Z", "#7fd3c8") + flower(58, 41, 12, RUST),
+  () => sky("#f3cf9b", "#cfe9d8") + p("M0 60Q60 46 120 60V70H0Z", MOSS) + p("M0 26H120V66H108V46A11 11 0 0 0 86 46V66H74V46A11 11 0 0 0 52 46V66H40V46A11 11 0 0 0 18 46V66H6V40H0Z", CHALK) + line("M0 31H120", SHADE, 2) + box(0, 24, 120, 3, FLINT) + p("M36 23V10H56L62 16V23Z", RUST) + box(48, 12, 7, 5, "#fbe6a2") + box(10, 12, 23, 11, PINE) + each([14, 21, 28], (x) => box(x - 1, 14, 4, 4, "#fbe6a2")) + line("M32 21H37", INK, 2) + line("M0 63Q60 52 120 64", TEAL, 4),
+  () => sky("#a9cfdf", "#d8ecd0") + grass(LEAF, 58) + p("M26 60V34H58V60Z", "#fff") + line("M26 40H58M26 46H58M26 52H58", SHADE, 1.8) + p("M23 34 42 26 61 34Z", FLINT) + line("M30 60V66M54 60V66", INK, 2.4) + line("M86 64V16", INK, 2.6) + line("M72 16H100", INK, 2) + each([72, 100], (x) => p(`M${x - 5} 16A5 5 0 0 0 ${x + 5} 16Z`, RUST)) + p("M80 26H98L104 30 98 34H80Z", OCHRE) + cloud(24, 14, .8) + line("M46 18Q56 12 64 18T80 8", "#fff", 1.8),
+  () => sky("#e6dcc0") + box(0, 48, 120, 22, "#a97b45") + line("M0 49H120", BARK, 2) + each([[14, 1], [30, 0], [46, 2]], ([x, i]) => `<rect x="${x}" y="18" width="10" height="32" rx="5" fill="#fff" stroke="${FLINT}" stroke-width="1"/>` + p(`M${x + 1} ${28 + i * 3}H${x + 9}V45A4 4 0 0 1 ${x + 1} 45Z`, ["#8a6238", "#51371f", OCHRE][i]) + box(x + 1, 24 + i * 3, 8, 5, "#a8dbd2")) + p("M78 50H106V46H96Q104 34 94 24L97 18 90 14 80 32 87 36 91 29Q96 38 90 46H78Z", INK) + p("M90 14 94 7 100 10 97 18Z", RUST) + dot(83, 42, 3, OCHRE),
+  () => sky("#cbe7e6", "#dcefd2") + grass(MOSS, 56) + `<rect x="34" y="8" width="44" height="56" rx="3" fill="${BARK}"/>` + box(38, 14, 36, 46, "#fff") + box(48, 5, 16, 7, FLINT) + each([20, 31, 42, 53], (y, i) => line(`M44 ${y}l2.500 2.500 5-5`, i < 3 ? PINE : SHADE, 2) + line(`M56 ${y}H70`, FLINT, 1.8)) + at(98, 58, .8, p("M-14 0C-16-14 4-18 10-10L16-12 14-4 8 0Z", BARK) + line("M-13-3Q-24-6-22-16", BARK, 4) + dot(9, -8, 1.4, "#fff") + p("M4-13 6-19 10-13Z", BARK)) + tuft(16, 64, 1.4, LEAF) + p("M14 40Q20 34 26 40 20 46 14 40Z", OCHRE) + line("M20 36V45", INK, 1),
+  () => sky("#8a6238") + box(0, 0, 120, 70, "#8a6238") + line("M0 16H120M0 36H120M0 56H120", "#754f28", 1.4) + p("M16 12 100 6 106 58 20 64Z", "#efe0bd") + p("M100 6Q108 8 106 16L98 14Z", "#cdb98a") + line("M26 48Q40 34 54 42T86 24 98 26", TEAL, 2.6) + line("M30 22Q44 16 52 24T70 20M34 28Q46 24 52 30", BARK, 1.2) + line("M70 50H92M70 45H86", BARK, 1.2) + line("M38 54 46 50 54 56 62 48 60 36", RUST, 1.8, 'stroke-dasharray="3 3"') + line("M56 32 64 40M64 32 56 40", RUST, 2.4) + at(88, 38, .8, dot(0, 0, 8, "none", `stroke="${BARK}" stroke-width="1.200"`) + p("M0-9 2.500 0 0 9-2.500 0Z", INK)),
+  () => box(0, 0, 120, 70, "#7b4a35") + box(8, 6, 34, 26, "#1f3f55") + each([[14, 12], [22, 20], [34, 10], [30, 26], [16, 27], [38, 22]], ([x, y]) => dot(x, y, 1.3, "#fff")) + line("M25 6V32M8 19H42", CHALK, 2) + box(56, 8, 54, 32, "#fff") + p("M58 38Q70 20 84 30T108 20V38Z", LEAF) + p("M58 38Q80 32 108 34V38Z", TEAL) + dot(98, 15, 3.4, OCHRE) + at(50, 64, 1, person(PINE, INK, line("M5-20 24-36", BARK, 2))) + each([[74, 72, RUST], [90, 73, TEAL], [106, 72, OCHRE], [20, 73, RUST]], ([x, y, c]) => p(`M${x - 9} ${y}Q${x - 8} ${y - 13} ${x} ${y - 13}T${x + 9} ${y}Z`, c) + dot(x, y - 17, 5, BARK)),
+  () => sky("#a9d6df", "#dcefd2") + cliff(0, 4) + grass(LEAF, 58) + each([[46, 1, RUST], [74, 0, FLINT], [102, 1, RUST]], ([x, i, c]) => p(`M${x - 13} 62V${40 - i * 2}H${x + 13}V62Z`, "#fff") + p(`M${x - 16} ${41 - i * 2}L${x} ${24 - i * 2} ${x + 16} ${41 - i * 2}Z`, c) + box(x + 5, 24 - i * 2, 4, 8, FLINT) + box(x - 9, 45, 7, 7, "#fbe6a2") + box(x + 2, 46, 7, 16, PINE)) + tuft(60, 65, .9, MOSS) + tuft(88, 65, .9, MOSS) + line("M54 18Q50 13 54 9T52 2", "#fff", 1.8),
+  () => sky("#cbe7e6", "#e4e3b0") + p("M0 28H34V46H72V60H120V70H0Z", CHALK) + p("M26 28H34V46H28ZM64 46H72V60H66Z", SHADE) + p("M0 27H34V31H0ZM34 45H72V49H34ZM72 59H120V63H72Z", MOSS) + each([[3, 27, RUST], [18, 27, OCHRE], [38, 45, TEAL], [54, 45, RUST], [78, 59, OCHRE], [94, 59, TEAL]], ([x, y, c]) => p(`M${x} ${y}V${y - 15}H${x + 14}V${y}Z`, c) + p(`M${x - 1} ${y - 15}L${x + 7} ${y - 22} ${x + 15} ${y - 15}Z`, INK) + box(x + 2, y - 11, 4, 4, "#fbe6a2") + box(x + 8, y - 9, 4, 9, "#fff")) + at(112, 60, .5, tree(MOSS)),
+  () => sky("#a9d6df", "#e6dcc0") + p("M0 36V16H24V36ZM30 36V10H58V36ZM64 36V18H92V36ZM96 36V12H120V36Z", "#cdbf98") + p("M0 16 12 8 24 16ZM30 10 44 2 58 10ZM64 18 78 10 92 18ZM96 12 108 4 120 12Z", RUST) + box(0, 36, 120, 34, SHADE) + line("M0 48H120M0 60H120M20 36 14 70M60 36V70M100 36 106 70", "#b9c5c0", 1) + each([[14, 40, RUST], [52, 44, TEAL], [88, 40, PINE]], ([x, y, c]) => line(`M${x + 2} ${y}V${y + 20}M${x + 24} ${y}V${y + 20}`, BARK, 2) + p(`M${x - 2} ${y + 2}L${x + 2} ${y - 7}H${x + 24}L${x + 28} ${y + 2}Z`, c) + p(`M${x + 6} ${y + 2}L${x + 8} ${y - 7}H${x + 13}V${y + 2}Z`, "#fff") + box(x, y + 11, 26, 7, "#a97b45") + each([4, 10, 16, 22], (d) => dot(x + d, y + 10, 2.6, d % 8 ? OCHRE : LEAF))),
+  () => sky("#2c4a63", "#3f6277") + dot(104, 12, 6, "#f4efd2") + grass("#2f5f3a", 58) + p("M18 62V28H78V62Z", "#e6dcc0") + p("M12 29 26 10H70L84 29Z", "#51371f") + box(56, 6, 7, 12, FLINT) + each([[25, 34], [44, 34], [63, 34], [25, 48], [63, 48]], ([x, y]) => box(x, y, 9, 8, "#fbd36b") + line(`M${x + 4.5} ${y}V${y + 8}`, BARK, 1)) + box(43, 46, 11, 16, BARK) + line("M88 62V26H104", INK, 2.6) + `<rect x="92" y="29" width="20" height="16" rx="2" fill="${RUST}"/>` + p("M96 42V34H104V42ZM104 36H107V40H104", "#fbe6a2") + p("M95 34Q100 29 105 34Z", "#fff") + p("M43 62 36 70H62L54 62Z", "#fbd36b", 'opacity=".4"'),
+  () => sky("#cfe9d8") + grass(LEAF, 54) + each([[10, PINE], [44, "#51371f"], [78, BARK]], ([x, c], i) => p(`M${x + 2} 46Q${x + 8} ${24 + i * 3} ${x + 16} ${26 + i * 3}T${x + 30} 46Z`, c) + each([0, 7, 14], (d) => box(x, 44 + d, 32, 4.500, "#a97b45")) + box(x, 42, 3, 22, BARK) + box(x + 29, 42, 3, 22, BARK)) + each([[20, 32, RUST], [28, 38, OCHRE], [54, 36, LEAF], [62, 40, RUST]], ([x, y, c]) => oval(x, y, 3, 2, c, 30)) + each([26, 60, 94], (x) => line(`M${x} 22q-4-5 0-9t0-8`, "#fff", 1.8)) + line("M108 64 100 24", BARK, 2.4) + line("M97 24 95 14M100 24V13M103 24 105 14", INK, 1.6),
+  () => sky("#cbe7e6", "#dcefd2") + grass(LEAF, 48) + p("M0 60Q60 50 120 58V70H0Z", "#8a6238") + each([10, 28, 46, 64], (x, i) => at(x, 60 - (i % 2), .75, line("M0 0V-26M0-8-7-18M0-10 7-20", BARK, 2) + dot(-6, -20, 6, MOSS) + dot(6, -22, 6, LEAF) + dot(0, -28, 7, MOSS))) + at(88, 66, 1.05, person(TEAL, OCHRE, arm("M-4-19-14-12M4-19-10-8", TEAL))) + line("M74 62V36M74 50 68 42M74 46 80 38", BARK, 1.8) + dot(68, 40, 3, LEAF) + dot(80, 36, 3, LEAF) + dot(74, 33, 3.4, MOSS) + at(110, 62, .7, barrow()),
+  () => sky("#cfe9d8", "#a8dbd2") + pool(44) + p("M0 46Q20 40 34 46V70H0Z", MOSS) + p("M58 58Q78 24 108 58Z", BARK) + line("M60 56 84 38M68 58 98 44M76 58 72 38M88 58 82 36M104 57 88 40", "#a97b45", 2.4) + p("M14 60C12 44 26 38 38 42 46 36 56 40 57 48L52 54C50 60 44 62 40 62Z", "#7a5434") + p("M16 58Q2 52-4 60 2 68 16 63Z", "#40301f") + dot(49, 45, 1.5, INK) + oval(56, 48, 2, 1.6, INK) + box(52, 51, 3, 4, "#fff") + dot(41, 41, 2.6, "#5c3d24") + line("M46 56 66 60", "#a97b45", 3) + line("M8 66H52", "#7fd3c8", 2),
+  () => sky("#33495a", "#4b5f5a") + grass(PINE, 52) + each([[10, .9], [108, 1]], ([x, k]) => at(x, 56, k, tree("#24503a", "#3b2a1c", "#2f6a48"))) + p("M34 62Q38 30 60 28T86 62Z", "#3b2a1c") + line("M42 58Q46 38 58 32M54 60Q56 42 60 30M68 60Q68 42 62 30M78 58Q76 40 66 32", "#5c4229", 2) + p("M54 62Q55 52 60 50 65 52 66 62Z", OCHRE) + p("M57 62Q58 56 60 55 63 57 63 62Z", "#fff3c4") + cloud(62, 16, 1, "#9fb0b4") + cloud(76, 8, .7, "#b9c7c9") + at(98, 66, .9, person(RUST, INK, line("M-6-14-22-2", BARK, 2))),
+  () => box(0, 0, 120, 70, "#3a2a2a") + box(0, 54, 120, 16, "#51371f") + p("M8 0H30V40H8Z", "#51464a") + p("M12 40V26Q19 18 26 26V40Z", OCHRE) + p("M15 40V31Q19 25 23 31V40Z", "#fff3c4") + p("M26 36 52 44V48L26 41Z", "#ffb52e") + line("M70 6V14", INK, 3) + line("M44 6H100", FLINT, 4) + p("M66 16C66 10 78 10 78 16 88 20 88 38 96 48H48C56 38 56 20 66 16Z", "#c98a2b") + p("M66 16C66 10 74 10 74 14 62 24 64 40 58 48H48C56 38 56 20 66 16Z", "#ebb85a") + line("M54 42H90", "#8f5c05", 2) + dot(72, 51, 4, INK) + at(108, 64, .95, person(TEAL, INK)),
+  // founders
+  () => sky("#a9d6df") + cliff(-10, 0) + chalk(56) + each([[60, 62, 3], [66, 56, 2], [90, 62, 2]], ([x, y, n]) => each(Array.from({ length: n }, (_, i) => i), (i) => box(x + i * 13, y - 6, 12, 7, i % 2 ? "#fff" : SHADE, `stroke="#b4c1bb" stroke-width=".8"`))) + at(48, 64, 1.35, person(RUST, INK, line("M10-6 18-34", BARK, 2.6) + p("M10-36 26-33 25-28 11-31Z", FLINT) + arm("M4-20 14-20", RUST))) + sun(104, 14),
+  () => sky("#cfe6e2", "#dcefd2") + grass(LEAF, 50) + p("M56 70 74 40H80L104 70Z", SHADE) + line("M62 70 76 40M96 70 78 40M66 62H92M70 54H86M73 47H82", BARK, 2.4) + p("M64 40V14H90V40Z", PINE) + p("M61 15Q77 4 93 15Z", INK) + box(68, 18, 18, 9, "#fbe6a2") + dot(69, 35, 2.4, "#fff") + dot(85, 35, 2.4, "#fff") + box(74, 30, 6, 10, RUST) + at(28, 64, 1.25, person("#1d3f73", "#1d3f73", arm("M4-20 14-30", "#1d3f73") + line("M14-30V-42", BARK, 1.6) + box(14, -42, 9, 7, PINE))),
+  () => sky("#e6dcc0") + box(0, 44, 120, 26, "#a97b45") + line("M0 45H120", BARK, 2) + each([8, 34, 60, 86], (x, i) => p(`M${x} 44Q${x - 3} 22 ${x + 4} 16H${x + 20}Q${x + 27} 22 ${x + 24} 44Z`, ["#efe0bd", "#e3cf9f", "#efe0bd", "#e3cf9f"][i]) + oval(x + 12, 16, 9, 3, [PINE, OCHRE, RUST, BARK][i]) + at(x + 12, 34, .8, [tuft(0, 5, .9, MOSS), flower(0, 6, 9, RUST), flower(0, 6, 9, "#8d5bb5"), tuft(0, 5, .9, PINE)][i])) + p("M42 60H78L74 54H46Z", FLINT) + line("M60 54V48", FLINT, 2) + each([[52, 65], [58, 66], [66, 65], [71, 66]], ([x, y]) => oval(x, y, 2, 1.3, "#51371f", 20)),
+  () => sky("#cfe6ee", "#dcefd2") + grass(LEAF, 58) + at(22, 60, 1.05, p("M-1.800 0-.8-30H.8L1.800 0Z", "#fff") + each([15, 135, 255], (b) => p("M-1.300-30Q-2.600-40 0-51 1.600-40 1.300-30Z", "#fff", `transform="rotate(${b} 0 -30)" stroke="${FLINT}" stroke-width=".5"`)) + dot(0, -30, 1.8, FLINT)) + each([[54, RUST, OCHRE], [76, TEAL, RUST], [98, OCHRE, INK]], ([x, a, b]) => at(x, 64, 1.1, person(a, b, arm("M-4-20-10-12M4-20 10-12", a)))) + p("M80 2 68 20H76L70 32 88 14H79L85 2Z", OCHRE, `stroke="#fff" stroke-width="1.500"`),
+  () => sky("#d9b98a") + box(0, 0, 120, 70, "#51371f") + box(6, 6, 50, 40, "#efe0bd") + at(31, 27, .75, p("M0 2C-6-16-22-24-29-20-31-10-22 0-4 4-16 4-22 12-18 19-10 22-3 14 0 6ZM0 2C6-16 22-24 29-20 31-10 22 0 4 4 16 4 22 12 18 19 10 22 3 14 0 6Z", TEAL) + line("M0-6V14", INK, 3)) + box(64, 6, 24, 30, "#efe0bd") + at(76, 33, .62, line("M0 0V-30", PINE, 2) + each([6, 12, 18, 24], (h) => p(`M0-${h}Q-10-${h + 2}-11-${h + 9}-3-${h + 6} 0-${h}ZM0-${h}Q10-${h + 2} 11-${h + 9} 3-${h + 6} 0-${h}Z`, MOSS))) + box(94, 6, 22, 40, "#7fd3c8") + at(105, 40, .7, p("M-6 0Q-10-16 0-22 10-16 6 0Z", BARK) + dot(-3, -16, 2.6, "#fff") + dot(3, -16, 2.6, "#fff") + p("M-1-12 0-9 1-12Z", OCHRE)) + box(0, 54, 120, 16, BARK) + dot(76, 52, 9, "#cfeeee", `stroke="${INK}" stroke-width="2.400"`) + line("M82 59 92 68", INK, 3.4),
+  () => sky("#a9d6df", "#dcefd2") + grass(LEAF, 56) + p("M22 60V30H98V60Z", "#e6dcc0") + p("M16 31 60 10 104 31Z", RUST) + box(53, 2, 14, 16, "#fff") + dot(60, 10, 5, "#fff", `stroke="${INK}" stroke-width="1.400"`) + line("M60 10V6.500M60 10 62.500 11", INK, 1.2) + each([30, 42, 72, 84], (x) => box(x, 37, 6, 14, "#fff") + box(x + 1, 38, 4, 12, "#4f7f92")) + p("M53 60V44A7 7 0 0 1 67 44V60Z", INK) + each([[12, RUST], [36, TEAL], [84, OCHRE], [110, PINE]], ([x, c]) => at(x, 67, .7, person(c, INK))),
+  () => sky("#bfe4e2") + pool(40) + stones(0, 42, 12, 2) + at(38, 50, 1.2, dot(0, -9, 6, SKIN) + p("M-6-10Q-6-18 0-18T6-10Z", RUST) + p("M-11 3Q-10-3 0-3T11 3Z", SKIN) + line("M-10 1-20-10", SKIN, 3)) + at(82, 58, 1.2, dot(0, -9, 6, "#8a5a3a") + p("M-6-10Q-6-18 0-18T6-10Z", OCHRE) + p("M-11 3Q-10-3 0-3T11 3Z", "#8a5a3a")) + line("M18 56H58M62 65H104M10 64H30", "#8adbd0", 2) + line("M108 40V8M116 40V8M108 14H116M108 22H116M108 30H116", INK, 2) + cloud(28, 14, .7),
+  () => sky("#cfe9d8") + grass(MOSS, 46) + p("M14 46V22H72V46Z", "#e6dcc0") + p("M10 22 20 10H66L76 22Z", FLINT) + each([20, 32, 48, 60], (x) => box(x, 27, 6, 8, "#4f7f92")) + box(40, 30, 7, 16, INK) + p("M30 70Q38 54 44 46H49Q56 56 66 70Z", CHALK) + at(94, 66, 1.35, person(PINE, INK, line("M9 0 7-16", BARK, 2) + p("M-4-22 0-12 4-22Z", "#fff") + p("M0-20-1.500-13 0-11 1.500-13Z", RUST)) + p("M-5-31H5V-41H-5Z", INK)) + at(14, 62, .55, tree(PINE)),
 ];
 
 export const picture = (k) => `<svg class="cw-art" viewBox="0 0 120 70" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SCENES[k]()}</svg>`;
 
-// ------------------------------------------------------------------ the quarry
-// 720 by 250: the terraces on the left, the pond in the pit, the meadow on the right.
-const lerp = (a, b, t) => a + (b - a) * t;
+// ------------------------------------------------------------------ the valley
+// A hexagon is 100 across, point up, around 0 0. bonus: stone, iron, seedlings, cards.
+const HEX = "M0-57.700 50-28.900V28.900L0 57.700-50 28.900V-28.900Z";
+const inside = "M0-53 46-26.500V26.500L0 53-46 26.500V-26.500Z";
 
-function terraces(n) {
-  let out = box(0, 206, 290, 44, "#dfe6e1") + p("M290 206 306 250H290Z", "#c4d0cb");
-  for (let i = 0; i < 8; i += 1) {                    // eight ledges, planted from the lowest up
-    const y = 206 - i * 22, x = 262 - i * 25, on = i < n;
-    out += p(`M0 ${y}H${x}L${x + 9} ${y + 23}H0Z`, i % 2 ? "#e9eeea" : CHALK) + p(`M${x - 13} ${y}H${x}L${x + 9} ${y + 23}H${x - 6}Z`, "#c4d0cb")
-      + line(`M${x * .1} ${y + 12}H${x * .32}M${x * .45} ${y + 15}H${x * .8}`, "#c9d4cf", 1.4, 'stroke-dasharray="14 7"');
-    if (on) {
-      out += p(`M0 ${y - 2}H${x - 2}Q${x + 7} ${y - 1} ${x + 3} ${y + 5}Q${x - 6} ${y + 4} ${x - 14} ${y + 8}T${x - 40} ${y + 6} ${x * .5} ${y + 8} 0 ${y + 6}Z`, i % 2 ? MOSS : "#6f9f3b")
-        + tuft(x - 12, y, .8) + tuft(x * .55, y, .9) + (i % 3 === 0 ? at(x * .72, y, .72, tree(PINE, BARK, MOSS)) : i % 3 === 1 ? flower(x * .75, y, 9, "#fff") + flower(x * .8, y, 12, "#e79ac0") + flower(x * .35, y, 9, "#8d5bb5") : at(x * .3, y, .6, tree(MOSS)));
-    }
-  }
-  return out;
+export function ground(hollow, bonus) {
+  const marks = [...Array(bonus[0]).fill("stone"), ...Array(bonus[1]).fill("iron"), ...Array(bonus[2]).fill("seedlings"), ...Array(bonus[3]).fill("card")];
+  const signs = each(marks, (what, i) => { const x = (i - (marks.length - 1) / 2) * 34; return at(x, 0, 1.55, BARE[what]); });
+  return p(HEX, "#8fa39a") + p(inside, hollow ? "#c3dfe0" : "#e8ece2") + (hollow ? line("M-28 28Q-14 18 0 28T28 28M-24-30Q-12-38 0-30T24-30", "#93c3c6", 3) : line("M-24-28h14M10 32h16", "#cbd3c8", 3)) + signs;
 }
 
-function pond(n) {
-  // nothing but a puddle at first; at eight the pit is full
-  const y = lerp(238, 176, n / 8), left = lerp(312, 268, n / 8), right = lerp(420, 486, n / 8);
-  const water = p(`M${left} ${y}H${right}L${lerp(432, 432, 1)} 250H304Z`, TEAL) + p(`M${left + 6} ${y + 12}H${right - 9}L428 250H308Z`, "#15838a") + (n > 3 ? p(`M${left + 14} ${y + 30}H${right - 20}L424 250H312Z`, DEEP) : "")
-    + line(`M${left + 14} ${y + 5}h26M${left + 74} ${y + 7}h34M${right - 44} ${y + 4}h22`, "#8adbd0", 1.8);
-  const life = [
-    "", "", reeds(left + 14, y + 5, .62), lily(left + 62, y + 5, .7, "") + lily(left + 88, y + 8, .8), reeds(right - 14, y + 5, .72), at(left + 120, y - 26, .8, dragonfly(RUST), 40),
-    lily(left + 116, y + 9, .9, "#f7c6cf"), at(right - 58, y + 3, .8, p("M-16 0C-14-10-2-10 4-7 6-13 14-14 17-9L23-7 17-5C17-1 14 0 10 0Z", BARK) + dot(13, -9, 1.2, "#fff")), at(left + 40, y + 2, .8, p("M-20 0Q-12-7-2-3 2-12 11-10 18-9 17-3 13 1 9 0Z", "#7a5434") + dot(12, -6, 1.2, INK) + oval(17, -4, 1.8, 1.4, INK)),
-  ];
-  return p("M262 250V196L300 214 312 238 420 238 438 206 486 188V250Z", "#dfe6e1") + p("M300 214 312 238H420L438 206 430 250H304Z", "#b9c7c1") + water + life.slice(0, n + 1).join("");
-}
-
-function meadow(n) {
-  let out = p("M480 250V170Q560 150 640 158T720 150V250Z", "#d5dcd3") + p("M480 250V206Q570 188 720 200V250Z", "#c6cfc6") + line("M510 184h26M566 176h34M640 178h28M536 226h40M622 222h46", "#aebbb3", 2, 'stroke-dasharray="12 6"');
-  const beds = [[600, 236], [530, 232], [672, 234], [566, 208], [640, 208], [510, 200], [698, 204], [604, 180]];
-  // each step greens more of the ground, from the front to the back
-  out += `<g fill="${LEAF}">${beds.slice(0, n).map(([x, y], i) => `<ellipse cx="${x}" cy="${y}" rx="${i < 3 ? 62 : 50}" ry="${i < 3 ? 26 : 20}" ${i % 2 ? `fill="#7fb03f"` : ""}/>`).join("")}</g>`;
-  const plants = [
-    ([x, y]) => tuft(x - 20, y, 1.4, MOSS) + tuft(x + 6, y + 6, 1.4, MOSS) + tuft(x + 26, y - 4, 1.2, MOSS),
-    ([x, y]) => poppy(x - 14, y + 8, 18) + poppy(x + 4, y + 10, 22) + flower(x + 18, y + 6, 16, "#fff"),
-    ([x, y]) => flower(x - 14, y + 8, 18, "#3f6fc9") + flower(x + 2, y + 10, 22, "#8d5bb5") + poppy(x + 16, y + 6, 16),
-    ([x, y]) => at(x, y + 4, 1.05, tree(MOSS)),
-    ([x, y]) => at(x, y + 4, .8, line("M-8 0V-8M8 0V-8", INK, 2.6) + oval(0, -13, 14, 9, "#fff") + oval(-15, -15, 5, 4, INK)) + at(x + 30, y - 2, .55, line("M-8 0V-8M8 0V-8", INK, 2.6) + oval(0, -13, 14, 9, "#fff") + oval(-15, -15, 5, 4, INK)),
-    ([x, y]) => at(x - 4, y + 2, 1.25, tree(PINE, BARK, MOSS)) + flower(x + 24, y + 6, 13, "#e79ac0"),
-    ([x, y]) => at(x, y + 2, 1.2, tree("#6f9f3b")) + flower(x - 24, y + 6, 13, "#e79ac0"),
-    ([x, y]) => at(x, y + 2, 1.5, tree(MOSS)) + at(x - 40, y - 30, .5, bee()),
-  ];
-  for (const i of [7, 6, 5, 4, 3, 2, 1, 0]) if (i < n) out += plants[i](beds[i]);
-  return out;
-}
-
-// tracks: how high the terraces, the pond and the meadow are, 0 to 8. The more life, the bluer the day.
-export function quarry([a, b, c]) {
-  const t = (a + b + c) / 24, mix = (x, y) => `rgb(${x.map((v, i) => Math.round(lerp(v, y[i], t))).join(" ")})`;
-  const far = p("M250 180Q340 120 430 138T600 120 720 132V250H250Z", mix([190, 199, 194], [142, 178, 128])) + p("M300 196Q420 150 520 162T720 158V250H300Z", mix([203, 211, 206], [116, 160, 98]));
-  return `<svg class="cw-quarry" viewBox="0 0 720 250" preserveAspectRatio="xMidYMax slice" role="img" aria-label="The quarry: terraces at ${a}, pond at ${b}, meadow at ${c} of 8">${box(0, 0, 720, 250, mix([205, 214, 214], [150, 210, 226]))}
-    ${dot(590, 48, 22, mix([226, 230, 224], [253, 236, 170]))}${cloud(420, 50, 1.6, "#fff")}${cloud(650, 84, 1.2, "#fff")}${t > .3 ? bird(480, 74, 1.3) + bird(504, 62, 1) : ""}${t > .6 ? bird(360, 88, 1.2) + bird(384, 98, .9) : ""}
-    ${far}${terraces(a)}${meadow(c)}${pond(b)}</svg>`;
+export function tile(kind, owner) {
+  if (kind === 0) return p(HEX, "#8fa39a") + p(inside, TEAL) + line("M-32-14Q-20-22-8-14T16-14M-14 12Q-2 4 10 12T34 12M-26 32Q-16 26-6 32T14 32", "#8adbd0", 4) + at(16, -26, 1.1, lily(0, 0, 1));
+  const post = `<circle cx="28" cy="24" r="13" fill="${owner}" stroke="#fff" stroke-width="4"/>`;
+  if (kind === 1) return p(HEX, "#8fa39a") + p(inside, LEAF) + at(-20, 30, 1.25, tree(PINE, BARK, MOSS)) + at(16, 10, 1.05, tree(MOSS)) + tuft(4, 40, 1.4, MOSS) + post;
+  return p(HEX, "#8fa39a") + p(inside, "#e0d3b0") + each([[-22, 4, RUST], [6, -14, FLINT]], ([x, y, c]) => p(`M${x - 15} ${y + 24}V${y}H${x + 15}V${y + 24}Z`, "#fff") + p(`M${x - 20} ${y + 2}L${x} ${y - 18} ${x + 20} ${y + 2}Z`, c) + box(x - 10, y + 6, 8, 8, "#e3a02c") + box(x + 2, y + 8, 8, 16, INK)) + tuft(-4, 42, 1.4, MOSS) + post;
 }
 
 // ------------------------------------------------------------------ small signs
 const svg = (inner, name = "") => `<svg class="cw-i" viewBox="-10 -10 20 20" ${name ? `role="img" aria-label="${name}"` : 'aria-hidden="true"'}>${inner}</svg>`;
-export const GOOD = [
-  svg(p("M-8 3-5-5 2-8 8-2 7 6-2 8Z", "#fff", `stroke="${INK}" stroke-width="1.600" stroke-linejoin="round"`) + p("M-5-5 0 0 8-2 7 6-2 8Z", "#c3cfca") + line("M-5-5 0 0 8-2M0 0-2 8", INK, 1.1), "stone"),
-  svg(p("M0-9C5-2 7 1 7 3.500A7 6 0 0 1-7 3.500C-7 1-5-2 0-9Z", TEAL, `stroke="${INK}" stroke-width="1.600" stroke-linejoin="round"`) + line("M-3.500 4Q-3 6.500-.5 7", "#fff", 1.4), "water"),
-  svg(p("M-1 9C-9 5-7-4 0-9 8-4 8 5-1 9Z", OCHRE, `stroke="${INK}" stroke-width="1.600" stroke-linejoin="round"`) + line("M-1 8Q-2 0 0-5", INK, 1.2), "seed"),
-];
+const EDGE = `stroke="${INK}" stroke-width="1.600" stroke-linejoin="round"`;
+const BARE = {
+  coins: dot(0, 0, 8.4, OCHRE, EDGE) + dot(0, 0, 5.2, "none", 'stroke="#8f5c05" stroke-width="1.300"'),
+  stone: p("M-8 3-5-5 2-8 8-2 7 6-2 8Z", "#fff", EDGE) + p("M-5-5 0 0 8-2 7 6-2 8Z", "#c3cfca") + line("M-5-5 0 0 8-2M0 0-2 8", INK, 1.1),
+  iron: p("M-9 6-6-2H6L9 6Z", "#6d7f94", EDGE) + p("M-6-2-3-6H9L6-2Z", "#a9b8c8", EDGE) + p("M6-2 9-6 9.500 5 9 6Z", "#4e5e72"),
+  seedlings: line("M0 9V-1", PINE, 2.4) + p("M0 1C-9 2-10-6-9-8-2-9 1-4 0 1ZM0-1C0-8 5-9 9-9 10-3 6 1 0-1Z", LEAF, EDGE),
+  power: p("M2-9.500-7 2H-1L-3 9.500 7-2H1Z", "#ffd23f", EDGE),
+  heat: p("M0 9C-8 9-8 1-4-3-3-1-2-1-2-3-2-6 0-8 2-9.500 2-5 8-2 7 4 6 8 3 9 0 9Z", "#e2582b", EDGE) + p("M0 8C-3 8-3 4 0 1 3 4 3 8 0 8Z", "#ffd23f"),
+  card: `<rect x="-6" y="-8" width="12" height="16" rx="2" fill="#fff" ${EDGE}/>` + line("M-3-3H3M-3 1H3", FLINT, 1.4),
+};
+export const GOOD = ["coins", "stone", "iron", "seedlings", "power", "heat"].map((k) => svg(BARE[k], k));
+const disc = (c, inner, name) => svg(dot(0, 0, 9.4, c) + inner, name);
 export const TAG = [
-  svg(dot(0, 0, 9.4, RUST) + p("M-5.500 5.500 1.500-1.500", "none") + line("M-5 5 2-2", "#fff", 2.6) + p("M-1-5 3-6.500 6.500-3 5 1 2-1Z", "#fff"), "Works"),
-  svg(dot(0, 0, 9.4, "#14798a") + line("M-6-2.500Q-3-5.500 0-2.500T6-2.500M-6 2.500Q-3-.5 0 2.500T6 2.500", "#fff", 2), "Wetland"),
-  svg(dot(0, 0, 9.4, "#4c7d28") + p("M-5 5C-6-4 0-6 6-6 6 1 3 6-3 4L-5 6.500Z", "#fff") + line("M-4 5 2-2", "#4c7d28", 1.3), "Plant"),
-  svg(dot(0, 0, 9.4, "#b0730c") + dot(0, 2.4, 3.3, "#fff") + dot(-4.6, -1.2, 1.7, "#fff") + dot(-1.8, -4.4, 1.7, "#fff") + dot(1.8, -4.4, 1.7, "#fff") + dot(4.6, -1.2, 1.7, "#fff"), "Animal"),
+  disc(RUST, line("M-5 5 2-2", "#fff", 2.6) + p("M-1-5 3-6.500 6.500-3 5 1 2-1Z", "#fff"), "Works"),
+  disc("#4a5a75", line("M-3-6-6 6M3-6 6 6M-4-3H4M-5 1.500H5", "#fff", 1.9), "Rail"),
+  disc("#7a4aa0", p("M1.500-7-5 1.500H-.5L-2 7 5-1.500H.5Z", "#fff"), "Power"),
+  disc("#1d3f73", dot(-1.5, -1.5, 3.8, "none", 'stroke="#fff" stroke-width="2"') + line("M1.500 1.500 5.500 5.500", "#fff", 2.4), "Study"),
+  disc("#4c7d28", p("M-5 5C-6-4 0-6 6-6 6 1 3 6-3 4L-5 6.500Z", "#fff") + line("M-4 5 2-2", "#4c7d28", 1.3), "Plant"),
+  disc("#b0730c", dot(0, 2.4, 3.3, "#fff") + dot(-4.6, -1.2, 1.7, "#fff") + dot(-1.8, -4.4, 1.7, "#fff") + dot(1.8, -4.4, 1.7, "#fff") + dot(4.6, -1.2, 1.7, "#fff"), "Animal"),
+  disc("#14798a", line("M-6-2.500Q-3-5.500 0-2.500T6-2.500M-6 2.500Q-3-.5 0 2.500T6 2.500", "#fff", 2), "Wetland"),
+  disc("#7d5a3c", p("M-5.500 5.500V0H-6.500L0-6 6.500 0H5.500V5.500H1.500V1.500H-1.500V5.500Z", "#fff"), "Village"),
 ];
 export const SIGN = {
-  card: svg(`<rect x="-6" y="-8" width="12" height="16" rx="2" fill="#fff" stroke="${INK}" stroke-width="1.600"/>` + line("M-3-3H3M-3 1H3", FLINT, 1.4), "card"),
+  card: svg(BARE.card, "card"),
   star: svg(p("M0-9 2.700-3 9-2.500 4.200 1.800 5.600 8.500 0 5-5.600 8.500-4.200 1.800-9-2.500-2.700-3Z", OCHRE, `stroke="${INK}" stroke-width="1.300" stroke-linejoin="round"`), "points"),
-  up: svg(p("M0-8 7 0H3V8H-3V0H-7Z", PINE), "raise"),
+  flag: svg(line("M-5 9V-9", INK, 2) + p("M-4-8.500H7L4-4 7 .5H-4Z", RUST), "standing"),
 };

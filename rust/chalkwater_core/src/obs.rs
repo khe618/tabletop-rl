@@ -86,6 +86,12 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
 
     for k in 0..KINDS {
         let (c, at) = (&CARDS[k], s.place[k]);
+        // all 0 for a card that the seat can't see, so that a network can leave it out
+        let known = !matches!(at, Place::Deck | Place::Discard | Place::Out) && !matches!(at, Place::Hand(i) | Place::Look(i) if i as usize == q);
+        if !known {
+            (0..ITEM).for_each(|_| o.put(0.0));
+            continue;
+        }
         let theirs = at == Place::Built(q as u8);
         [Place::Hand(p as u8), Place::Look(p as u8), mine].iter().for_each(|&x| o.flag(at == x));
         o.flag(theirs);

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>How to play Chalkwater · tabletop-rl</title>
-  <meta name="description" content="The rules and all 48 cards of Chalkwater, an engine-building card game about bringing a chalk quarry back to life.">
+  <meta name="description" content="The rules and all 72 cards of Chalkwater, an engine-building card game for two that plays by the rules of Terraforming Mars.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
@@ -13,7 +13,11 @@
     header { background: #1c3035; color: #fff; }
     header > div { max-width: 880px; margin: 0 auto; padding: 20px 24px 26px; }
     header a { color: inherit; }
-    header svg { display: block; width: 100%; height: clamp(150px, 24vw, 300px); }
+    #map { max-width: 520px; padding: 14px; border-radius: 8px; background: #1c3035; }
+    #map svg { display: block; width: 100%; }
+    .note { padding: 10px 16px; border-radius: 6px; background: #ffe1a3; }
+    table { border-collapse: collapse; margin: 0 0 14px; }
+    td, th { padding: 5px 18px 5px 0; border-bottom: 1px solid #b6c4bf; text-align: left; vertical-align: top; }
     main { max-width: 880px; margin: 0 auto; padding: 4px 24px 64px; }
     main > p, main > ul { max-width: 660px; }
     h1 { font-size: clamp(36px, 5.5vw, 52px); font-weight: 800; line-height: 1.05; margin: 22px 0 0; }
@@ -23,13 +27,13 @@
     li { margin-bottom: 8px; }
     :focus-visible { outline: 3px solid #ffb52e; outline-offset: 2px; }
     .cw-i { width: 1.2em; height: 1.2em; vertical-align: -.25em; }
-    #cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 14px; }
-    #cards article { border-radius: 6px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px #b6c4bf; font-size: 16.5px; line-height: 1.3; }
-    #cards .cw-art { display: block; width: 100%; aspect-ratio: 120 / 52; }
-    #cards div { padding: 8px 12px 11px; }
-    #cards h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 3px; font-size: 19px; line-height: 1.2; }
-    #cards h3 span { font-weight: 700; white-space: nowrap; }
-    #cards strong { display: block; font-size: 15.5px; }
+    #cards, #founders { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 14px; }
+    :is(#cards, #founders) article { border-radius: 6px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px #b6c4bf; font-size: 16.5px; line-height: 1.3; }
+    :is(#cards, #founders) .cw-art { display: block; width: 100%; aspect-ratio: 120 / 52; }
+    :is(#cards, #founders) div { padding: 8px 12px 11px; }
+    :is(#cards, #founders) h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 3px; font-size: 19px; line-height: 1.2; }
+    :is(#cards, #founders) h3 span { font-weight: 700; white-space: nowrap; }
+    :is(#cards, #founders) strong { display: block; font-size: 15.5px; }
   </style>
 </head>
 <body>
@@ -37,57 +41,94 @@
     <div>
       <a href="/games/chalkwater">Back to Chalkwater</a>
       <h1>How to play Chalkwater</h1>
-      <p>The last truck left the chalk quarry years ago. Two wardens now bring it back to life: they terrace the cliffs, fill the pond and sow a meadow. You share the quarry, but only one of you gets the credit for each step.</p>
+      <p>The last truck left the chalk valley years ago, and nothing grows there now. Two founders bring it back to life. You both warm it, plant it and fill its pools, but each step counts for the one who takes it.</p>
     </div>
-    <div id="quarry" style="max-width:none;padding:0"></div>
   </header>
   <main>
-    <h2>What you have</h2>
-    <p>There are three goods: <span data-good="0"></span> stone, <span data-good="1"></span> water and <span data-good="2"></span> seed. You start with 14 stone, 2 water and 2 seed. From the second season on, you get 5 stone, 1 water and 1 seed at the start of every season, and more once your cards add to it. What you don’t spend, you keep.</p>
+    <p class="note" style="margin-top:22px">Chalkwater plays by the rules of the board game Terraforming Mars, for two players. The cards, the map, the names and the pictures are our own, so what you know about its cards won’t help you here. It isn’t made or endorsed by the publisher of Terraforming Mars.</p>
 
-    <h2>A season</h2>
+    <h2>The aim</h2>
+    <p>Three gauges show how alive the valley is: <b>warmth</b> (from −20° to 18°, in steps of 2°), <b>cover</b> (from 0% to 14%) and <b>pools</b> (nine). Each time you raise one, your <b>standing</b> goes up by 1. Standing is worth points, and it is also your income. The game ends after the year in which all three gauges are full. The most points win.</p>
+
+    <h2>What you have</h2>
     <ul>
-      <li><b>Goods.</b> Both players get what their yields give them. Four new cards go up on the notice board. Those left from last season are discarded.</li>
-      <li><b>Plans.</b> Look at three cards and keep one. In the first season, look at six and keep three. The others are discarded, face up.</li>
-      <li><b>Work.</b> Take turns, with one action each, until you have both passed. The player who passes first starts the next season.</li>
+      <li><span data-good="0"></span> <b>Coins</b> pay for cards and orders.</li>
+      <li><span data-good="1"></span> <b>Stone</b> is worth 2 coins each toward <span data-tag="0"></span> Works cards.</li>
+      <li><span data-good="2"></span> <b>Iron</b> is worth 3 coins each toward <span data-tag="1"></span> Rail cards.</li>
+      <li><span data-good="3"></span> <b>Seedlings:</b> 8 of them make a grove.</li>
+      <li><span data-good="4"></span> <b>Power</b> runs some of your cards. What is left turns into heat every year.</li>
+      <li><span data-good="5"></span> <b>Heat:</b> 8 of it raise the warmth a step.</li>
     </ul>
+    <p>Stone and iron are spent for you, before coins, as long as none of their worth is wasted. More are used only if you couldn’t pay otherwise.</p>
+
+    <h2>The start</h2>
+    <p>Your standing is 20. You get two founders and choose one, which says what you start with. Then you look at ten cards and buy any of them, for 3 coins each.</p>
+
+    <h2>A year</h2>
+    <ul>
+      <li><b>Research</b> (not in the first year). Look at four cards and buy any of them, for 3 coins each. There is no limit to your hand.</li>
+      <li><b>Work.</b> Take turns, with one or two actions each. If you take none, you have passed and are out for the year. The other player may go on alone. The year ends when both have passed.</li>
+      <li><b>Income.</b> Your power turns into heat. Then you get coins for your standing, and everything your cards bring you every year.</li>
+    </ul>
+    <p>The player who starts changes every year.</p>
 
     <h2>Actions</h2>
     <ul>
-      <li><b>Build a card</b> from your hand by paying its price. You can also build one straight from the notice board, for 2 stone more. Some cards need a track to be high enough, or still low enough.</li>
-      <li><b>Use a card</b> you have built, if it says “once a season”.</li>
-      <li><b>Raise a track:</b> the terraces for 7 stone, the pond for 5 water, or the meadow for 5 seed.</li>
-      <li><b>Swap</b> 2 of one good for 1 of another.</li>
-      <li><b>Sell a card</b> from your hand for 2 stone.</li>
-      <li><b>Pass.</b> You are done for this season. The other player may go on alone.</li>
+      <li><b>Play a card</b> from your hand. Some need a gauge to be high enough or still low enough, or tags on your other cards.</li>
+      <li><b>Use a card</b> in play that says “once a year”.</li>
+      <li><b>Give a standing order</b>, as often as you can pay for it (see below).</li>
+      <li><b>Plant a grove</b> for 8 seedlings, or <b>warm the valley</b> for 8 heat.</li>
+      <li><b>Sell cards</b> from your hand, any number, for 1 coin each.</li>
+      <li><b>Claim an honour</b> or <b>open a contest</b>.</li>
     </ul>
+    <table id="orders"></table>
 
-    <h2>The three tracks</h2>
-    <p>Each track has 8 steps. Every step you raise, by paying for it or with a card, is worth 2 points to you. Three steps of each track give the player who raises them something more:</p>
-    <ul>
-      <li>the 3rd: 1 more of that track’s good every season,</li>
-      <li>the 5th: draw a card,</li>
-      <li>the 8th: 3 more points.</li>
+    <h2>The valley</h2>
+    <div id="map"></div>
+    <ul style="margin-top:14px">
+      <li><b>Pools</b> go in the twelve blue hollows, and nothing else does. A pool belongs to nobody.</li>
+      <li><b>Groves</b> raise the cover by 1%. A grove goes beside one of your own groves or villages if there is room. It is worth 1 point.</li>
+      <li><b>Villages</b> can’t be beside another village. At the end, a village is worth 1 point for every grove beside it, whoever planted it.</li>
+      <li>A tile brings what is drawn on its spot: stone, iron, seedlings or a card. It also brings 2 coins for every pool beside it.</li>
     </ul>
-    <p>A full track can’t be raised any further.</p>
+    <p>Some steps give the player who reaches them something more. Warmth at −14° and at −10°: 1 heat more every year. Warmth at 10°: a pool. Cover at 8%: a step of warmth. Once a gauge is full, it can’t be raised and gives no more standing, but you can still place groves.</p>
 
-    <h2>Cards you have built</h2>
-    <p>They stay in front of you and go on working. Each has one or two kinds: <span data-tag="0"></span> Works, <span data-tag="1"></span> Wetland, <span data-tag="2"></span> Plant or <span data-tag="3"></span> Animal. Other cards count them. Cards without a kind are used once and then discarded.</p>
+    <h2>Cards</h2>
+    <p>Cards you play stay in front of you, and their tags count for other cards. The exception is a <b>job</b>. It does its work once, and after that its tags no longer count.</p>
+    <p>A card can make you lose a yearly yield. You can’t play it if you don’t have that yield. Only your yearly coins can go below zero, to −5.</p>
+
+    <h2>Honours</h2>
+    <p>An honour costs 8 coins and is worth 5 points. The first player to reach what it asks and to pay for it gets it. Only three of the five can be claimed.</p>
+    <table id="honours"></table>
+
+    <h2>Contests</h2>
+    <p>The first contest costs 8 coins to open, the second 14 and the third 20. No more than three are opened. At the end, the player who has the most of what it counts gets 5 points, whoever opened it. If you are level, you both do.</p>
+    <table id="contests"></table>
 
     <h2>The end</h2>
-    <p>The game ends after the season in which the last of the three tracks is finished, or after season 10. Add up the points for your steps and your cards. The most points win. On a tie, the player who built more cards wins, and if that is equal too, the player who went second in the first season.</p>
+    <p>After the year in which all three gauges are full, you get your income once more. You can turn seedlings into groves one last time. Then add up your standing, honours, contests, groves, villages and the points on your cards. If you are level, the player with more coins wins.</p>
 
     <h2>All cards</h2>
     <div id="cards"></div>
+    <h2>Founders</h2>
+    <div id="founders"></div>
   </main>
   <script type="module">
-    import { GOOD, TAG, picture, quarry } from "/static/games/chalkwater_art.js";
+    import { GOOD, TAG, ground, picture, tile } from "/static/games/chalkwater_art.js";
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-    document.getElementById("quarry").innerHTML = quarry([6, 7, 6]);
+    const $ = (id) => document.getElementById(id);
     document.querySelectorAll("[data-good]").forEach((e) => { e.innerHTML = GOOD[e.dataset.good]; });
     document.querySelectorAll("[data-tag]").forEach((e) => { e.innerHTML = TAG[e.dataset.tag]; });
-    const { cards } = await (await fetch("/api/games/chalkwater/reference")).json();
-    document.getElementById("cards").innerHTML = cards.map((c, k) => `<article>${picture(k)}<div><h3>${esc(c.name)}<span>${c.cost.map((n, i) => (n ? `${n}${GOOD[i]}` : "")).join(" ")}</span></h3>${c.need ? `<strong>${esc(c.need)}</strong>` : ""}${c.tags.map((t) => TAG[t]).join(" ")} ${esc(c.text)}${c.job ? " Used once." : ""}</div></article>`).join("");
+    const { cards, cells, orders, honours, contests } = await (await fetch("/api/games/chalkwater/reference")).json();
+    const placed = { 28: [0], 32: [0], 38: [0], 27: [1, "#c14f26"], 37: [1, "#c14f26"], 36: [2, "#c14f26"], 40: [1, "#14798a"], 47: [2, "#14798a"] };
+    $("map").innerHTML = `<svg viewBox="0 0 900 809" role="img" aria-label="The map with pools, groves and villages on it">${cells.map((c, i) => `<g transform="translate(${(Math.abs(c.row - 4) + 2 * c.at) * 50 + 50} ${c.row * 86.6 + 58})">${placed[i] ? tile(...placed[i]) : ground(c.hollow, c.bonus)}</g>`).join("")}</svg>`;
+    $("orders").innerHTML = `<tr><th>Standing order</th><th>Price</th><th></th></tr>${orders.map((o) => `<tr><td>${esc(o.name)}</td><td>${o.price}${GOOD[0]}</td><td>${esc(o.text)}</td></tr>`).join("")}`;
+    $("honours").innerHTML = honours.map((h) => `<tr><td><b>${esc(h.name)}</b></td><td>${esc(h.text)}</td></tr>`).join("");
+    $("contests").innerHTML = contests.map((h) => `<tr><td><b>${esc(h.name)}</b></td><td>${esc(h.text)}</td></tr>`).join("");
+    const article = (c, k) => `<article>${picture(k)}<div><h3>${esc(c.name)}${c.founder ? "" : `<span>${c.cost}${GOOD[0]}</span>`}</h3>${c.need ? `<strong>Needs ${esc(c.need)}</strong>` : ""}${c.tags.map((t) => TAG[t]).join(" ")} ${esc(c.text)}${c.job ? " <i>A job.</i>" : ""}</div></article>`;
+    const all = cards.map(article);
+    $("cards").innerHTML = all.filter((_, k) => !cards[k].founder).join("");
+    $("founders").innerHTML = all.filter((_, k) => cards[k].founder).join("");
   </script>
 </body>
 </html>

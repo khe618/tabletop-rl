@@ -8,7 +8,8 @@ With ``items`` (a game's ``ITEMS``: ``(start, things, width, action starts)`` fo
 of like things in the observation) every thing in a set goes through the same weights and
 the same head for its actions, wherever it lies. With ``item_ids`` every thing also has
 numbers of its own, added where its facts come in: for sets whose things are always the same
-ones, such as all cards of a game, which then needn't say in the observation what each is.
+ones, such as all cards of a game, which then needn't say in the observation what each is. Of
+those, a thing whose facts are all 0 isn't there: it is left out, which saves most of the work.
 ``numpy_params()`` exports the weights for the torch-free numpy forward in
 ``npolicy`` that rollout workers run.
 """
@@ -66,22 +67,30 @@ class ItemLayers(nn.Module):
 
     def enter(self, obs):
         rest = obs[:, self.rest]
-        about, parts, things, at = self.ctx(rest)[:, None], [rest], [], 0
+        about, parts, things, at = self.ctx(rest), [rest], [], 0
         for (s, k, w, _), read in zip(self.groups, self.read):
-            x = read(obs[:, s:s + k * w].reshape(-1, k, w)) + about
-            if self.own is not None:
-                x = x + self.own[at:at + k]
+            x = obs[:, s:s + k * w].reshape(-1, k, w)
+            if self.own is None:
+                x = torch.relu(self.mix(torch.relu(read(x) + about[:, None])))
+            else:
+                x = x.reshape(-1, w)
+                here = x.any(1).nonzero().squeeze(1)
+                y = read(x.index_select(0, here)) + about.index_select(0, here // k) + self.own.index_select(0, at + here % k)
+                y = torch.relu(self.mix(torch.relu(y)))
+                x = y.new_zeros(len(x), y.shape[1]).index_copy(0, here, y).view(-1, k, y.shape[1])
                 at += k
-            x = torch.relu(self.mix(torch.relu(x)))
             things.append(x)
             parts += [x.sum(1) / k, x.amax(1)]
         return torch.cat(parts, 1), things
 
-    def leave(self, h, things, logits):
-        view, at, new = self.z(h)[:, None], [], []
+    def leave(self, h, things, logits, mask):
+        view, at, new = self.z(h), [], []
         for (_, k, _, acts), x, act in zip(self.groups, things, self.act):
             if acts:
-                y = act(torch.relu(self.out(x) + view))
+                # only the things that something can be done with
+                here = torch.stack([mask[:, a:a + k] for a in acts]).any(0).view(-1).nonzero().squeeze(1)
+                y = act(torch.relu(self.out(x.flatten(0, 1).index_select(0, here)) + view.index_select(0, here // k)))
+                y = y.new_zeros(len(h) * k, len(acts)).index_copy(0, here, y).view(-1, k, len(acts))
                 at += [a + i for a in acts for i in range(k)]
                 new.append(y.transpose(1, 2).flatten(1))
         return logits.index_copy(1, torch.tensor(at, device=h.device), torch.cat(new, 1)) if at else logits
@@ -130,7 +139,7 @@ class PolicyNet(nn.Module):
             h = torch.relu(self.norm(h))
         logits = self.pi(h)
         if self.items:
-            logits = self.items.leave(h, things, logits)
+            logits = self.items.leave(h, things, logits, mask)
         logits = logits.masked_fill(~mask, MASK_VALUE)
         return logits, self.v(h).squeeze(-1)
 

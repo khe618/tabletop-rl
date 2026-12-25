@@ -1,94 +1,142 @@
 // Chalkwater: the table for replays (render) and play (renderPlay). The views come from
-// tabletop_rl/games/chalkwater/plugin.py; ctx.cards says what every card is. The pictures are
-// in chalkwater_art.js.
+// tabletop_rl/games/chalkwater/plugin.py; ctx says what every card, cell, order, honour and
+// contest is. The pictures are in chalkwater_art.js.
 //
-// A card in hand or on the notice board is built with a click; one that is already built is used
-// with its button. Only moves in view.legal can be made.
+// A card in hand is played with a click, one in play is used with its button, and a tile goes
+// where the map is lit. Only moves in view.legal can be made. Selling is a mode of the hand
+// ("cw-selling"), so that the cards aren't cluttered with buttons.
 
-import { GOOD, SIGN, TAG, picture, quarry } from "./chalkwater_art.js";
+import { GOOD, SIGN, TAG, ground, picture, tile as hexTile } from "./chalkwater_art.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 const pct = (p) => `${Math.round(100 * p)}%`;
+const minus = (n) => String(n).replace("-", "−");
+const plus = (n) => (n < 0 ? minus(n) : `+${n}`);
 const SHOWN = .005;                // odds below this aren't written on the table
-const TRACK = ["Terraces", "Pond", "Meadow"];
+const TILES = ["pool", "grove", "village"], OWNER = ["#c14f26", "#14798a"];
+const GAUGE = [
+  { name: "Warmth", now: (n) => `${minus(2 * n - 20)}°`, full: "18°", marks: { 3: [5, "1 heat more every year"], 5: [5, "1 heat more every year"], 15: ["pool", "place a pool"] } },
+  { name: "Cover", now: (n) => `${n}%`, full: "14%", marks: { 8: ["warm", "a step of warmth"] } },
+  { name: "Pools", now: (n) => `${n}`, full: "9", marks: {} },
+];
 
 const oddsTag = (p, next) => (p >= SHOWN ? `<b class="cw-odds">${pct(p)}</b>` : next ? `<b class="cw-odds">played</b>` : "");
-const price = (cost) => cost.map((n, i) => (n || (i === 0 && !cost[1] && !cost[2]) ? `<span>${GOOD[i]}${n}</span>` : "")).join("");
 const hint = (c) => `${c.name}${c.need ? ` (needs ${c.need})` : ""}: ${c.text}`;
+const paid = ([coins, stone, iron]) => [[coins, 0], [stone, 1], [iron, 2]].filter(([n]) => n).map(([n, i]) => `${n}${GOOD[i]}`).join(" ") || "nothing";
+
+// A move's button, or what the replay says about it. what: a move's kind and number.
+function choice(s, m, inside, label, cls = "") {
+  const act = s.legal.find((x) => x.kind === m.kind && x.n === m.n), odds = s.odds(m.kind, null, m.n), next = s.next(m.kind, null, m.n);
+  const tag = oddsTag(odds, next);
+  return act ? `<button type="button" class="${cls} cw-go" data-act="${act.index}" aria-label="${esc(label)}">${inside}</button>`
+    : `<div class="${cls}${next ? " cw-next" : ""}">${inside}${tag}</div>`;
+}
 
 // ------------------------------------------------------------------ cards
-// Full size. act: the move that a click makes.
-function card(ctx, k, { act = null, verb = "", cost, base, odds = 0, next = false, off = false, foot = "" } = {}) {
-  const c = ctx.cards[k], now = cost || c.cost;
-  const cheap = base && now[0] < base[0];
-  const inside = `${picture(k)}<span class="cw-price${cheap ? " cw-cheap" : ""}">${price(now)}</span><span class="cw-tags">${c.tags.map((t) => TAG[t]).join("")}</span>
-    <span class="cw-name">${esc(c.name)}</span>${c.need ? `<span class="cw-need">${esc(c.need)}</span>` : ""}<span class="cw-text">${esc(c.text)}${c.job ? " <i>Used once.</i>" : ""}</span>${oddsTag(odds, next)}`;
+function card(s, p, k) {
+  const { ctx, view, legal } = s, c = ctx.cards[k], q = view.seats[p], acting = view.to_act[0] === p, founder = c.founder;
+  const [cost, met, pay] = q.costs[k] || [c.cost, true, null];
+  const looking = q.look.includes(k), kind = looking ? "take" : "play";
+  const act = acting && legal.find((m) => m.kind === kind && m.card === k), sell = acting && legal.find((m) => m.kind === "sell" && m.card === k);
+  const next = acting && s.next(kind, k), odds = acting ? s.odds(kind, k) : 0;
+  const verb = founder ? "Choose" : looking ? "Buy" : "Play";
+  const inside = `${picture(k)}${founder ? "" : `<span class="cw-price${cost < c.cost ? " cw-cheap" : ""}">${GOOD[0]}${cost}</span>`}<span class="cw-tags">${c.tags.map((t) => TAG[t]).join("")}</span>
+    <span class="cw-name">${esc(c.name)}</span>${c.need ? `<span class="cw-need${met ? "" : " cw-unmet"}">Needs ${esc(c.need)}</span>` : ""}<span class="cw-text">${esc(c.text)}${c.job ? " <i>A job: played once.</i>" : ""}</span>
+    ${act && !looking && pay && (pay[1] || pay[2]) ? `<span class="cw-pay">Pay ${paid(pay)}</span>` : ""}${oddsTag(odds, next)}`;
   const face = act ? `<button type="button" class="cw-face" data-act="${act.index}" aria-label="${esc(`${verb} ${hint(c)}`)}">${inside}</button>` : `<div class="cw-face">${inside}</div>`;
-  return `<div class="cw-card cw-k${c.job ? "j" : c.tags[0]}${act ? " cw-can" : ""}${next ? " cw-next" : ""}${off ? " cw-dim" : ""}">${face}${foot}</div>`;
+  const sellOdds = acting ? s.odds("sell", k) : 0, sellNext = acting && s.next("sell", k);
+  const foot = sell ? `<button type="button" class="cw-sell" data-act="${sell.index}" aria-label="Sell ${esc(c.name)} for 1 coin">Sell for 1${GOOD[0]}</button>`
+    : sellOdds >= SHOWN || sellNext ? `<span class="cw-sell cw-told${sellNext ? " cw-next" : ""}">Sell ${sellOdds >= SHOWN ? pct(sellOdds) : ""}</span>` : "";
+  const off = acting && legal.length > 0 && !act && !(sell && view.phase === "sale");
+  return `<div class="cw-card cw-k${c.job ? "j" : c.tags[0] ?? "n"}${act ? " cw-can" : ""}${next ? " cw-next" : ""}${off ? " cw-dim" : ""}">${face}${foot}</div>`;
 }
 
-// What an ability does, in signs: "1 water, arrow, 4 stone".
-function ability(u) {
-  const goods = (x) => x.map((n, i) => (n ? `${n}${GOOD[i]}` : "")).join("");
-  const get = goods(u.get) + u.raise.map((n, t) => (n ? `${SIGN.up}${TRACK[t]}` : "")).join("") + (u.draw ? SIGN.card : "") + (u.mark ? "+1" : "");
-  return `${goods(u.pay)}${u.pay.some((n) => n) ? `<em>to</em>` : ""}${get}`;
-}
-
-// A card that has been built: its picture and name, how many markers, and its button.
-function tile(s, p, k) {
-  const { ctx, view } = s, c = ctx.cards[k], q = view.seats[p], n = q.markers[k], used = q.used.includes(k);
-  const act = p === view.to_act[0] && s.legal.find((m) => m.kind === "use" && m.card === k);
-  const odds = p === view.to_act[0] ? s.odds("use", k) : 0, next = p === view.to_act[0] && s.next("use", k);
-  const use = !c.ability ? "" : act ? `<button type="button" class="cw-use" data-act="${act.index}" aria-label="Use ${esc(hint(c))}">${ability(c.ability)}</button>`
-    : `<span class="cw-use${used ? " cw-used" : ""}${next ? " cw-next" : ""}">${ability(c.ability)}</span>`;
-  return `<div class="cw-tile" tabindex="0" aria-label="${esc(hint(c))}">${picture(k)}<span class="cw-tname">${esc(c.name)}</span>${n ? `<b class="cw-mark" title="${esc(many(n, "marker"))}">${n}</b>` : ""}${use}${oddsTag(odds, next)}
+// A card in play: its picture and name, how many markers, and its button.
+function built(s, p, k) {
+  const { ctx, view } = s, c = ctx.cards[k], q = view.seats[p], n = q.markers[k], used = q.used.includes(k), acting = p === view.to_act[0];
+  const act = acting && s.legal.find((m) => m.kind === "use" && m.card === k), feed = acting && view.phase === "feed" && s.legal.find((m) => m.kind === "take" && m.card === k);
+  const odds = acting ? s.odds("use", k) + (view.phase === "feed" ? s.odds("take", k) : 0) : 0, next = acting && (s.next("use", k) || (view.phase === "feed" && s.next("take", k)));
+  const does = c.ability ? c.text.match(/Once a year: (.*?)\./)[1].replace(", then", ",") : "";
+  const use = feed ? `<button type="button" class="cw-use" data-act="${feed.index}">add the markers here</button>` : !c.ability ? ""
+    : act ? `<button type="button" class="cw-use" data-act="${act.index}" aria-label="Use ${esc(hint(c))}">${esc(does)}</button>`
+      : `<span class="cw-use${used ? " cw-used" : ""}${next ? " cw-next" : ""}">${esc(does)}</span>`;
+  return `<div class="cw-tile${c.founder ? " cw-founder" : ""}" tabindex="0" aria-label="${esc(hint(c))}">${picture(k)}<span class="cw-tname">${esc(c.name)}</span>${n ? `<b class="cw-mark" title="${esc(`${n} ${c.marker[n === 1 ? 0 : 1]}`)}">${n}</b>` : ""}${use}${oddsTag(odds, next)}
     <div class="cw-pop">${c.tags.map((t) => TAG[t]).join("")}<b>${esc(c.name)}</b><p>${esc(c.text)}</p></div></div>`;
 }
 
-// ------------------------------------------------------------------ the quarry and its tracks
-function quarryHtml(s) {
-  const { ctx, view } = s;
-  const track = (t) => {
-    const at = view.tracks[t], act = s.legal.find((m) => m.kind === "work" && m.track === t), full = at === ctx.top;
-    const dots = Array.from({ length: ctx.top }, (_, i) => {
-      const n = i + 1, e = ctx.extra.indexOf(n);
-      const sign = e === 0 ? GOOD[t] : e === 1 ? SIGN.card : e === 2 ? SIGN.star : "";
-      const says = e === 0 ? `Step ${n}: 1 more ${ctx.goods[t]} every season` : e === 1 ? `Step ${n}: draw a card` : e === 2 ? `Step ${n}: 3 more points` : `Step ${n}`;
-      return `<li class="${n <= at ? "cw-on" : ""}" title="${says}">${sign || n}</li>`;
-    }).join("");
-    const odds = s.odds("work", null, t), next = s.next("work", null, t);
-    const inside = full ? "Finished" : `Raise for ${ctx.work[t]}${GOOD[t]}`;
-    const button = act ? `<button type="button" class="cw-raise" data-act="${act.index}" aria-label="Raise the ${ctx.tracks[t]} for ${ctx.work[t]} ${ctx.goods[t]}">${inside}</button>` : `<span class="cw-raise${next ? " cw-next" : ""}">${inside}</span>`;
-    return `<div class="cw-track cw-t${t}"><h3>${TRACK[t]}<b>${at}</b></h3><ol aria-label="${TRACK[t]} at ${at} of ${ctx.top}">${dots}</ol><div class="cw-do">${button}${oddsTag(odds, next)}</div></div>`;
+// ------------------------------------------------------------------ the valley
+function mapHtml(s) {
+  const { ctx, view } = s, placing = TILES.indexOf(view.phase);
+  const cells = ctx.cells.map((c, i) => {
+    const x = (Math.abs(c.row - 4) + 2 * c.at) * 50 + 50, y = c.row * 86.600 + 58, on = view.tiles[i];
+    const act = s.legal.find((m) => m.kind === "place" && m.n === i), odds = s.odds("place", null, i), next = s.next("place", null, i);
+    const brings = c.bonus.map((n, g) => (n ? many(n, ["stone", "iron", "seedling", "card"][g]) : "")).filter(Boolean).join(", ");
+    const at = `${"ABCDEFGHI"[c.row]}${c.at + 1}`, says = on ? `${at}: ${TILES[on[0]]}${on[0] ? `, ${ctx.seats[on[1]].name}` : ""}` : `${at}: ${c.hollow ? "a hollow, only for pools" : "free"}${brings ? `, brings ${brings}` : ""}`;
+    const light = act || next ? `<path class="cw-light" d="M0-51 44-25.500V25.500L0 51-44 25.500V-25.500Z"/>` : "";
+    const tag = odds >= SHOWN || next ? `<g class="cw-hexodds"><rect x="-30" y="-19" width="60" height="38" rx="19"/><text y="10">${odds >= SHOWN ? pct(odds) : "here"}</text></g>` : "";
+    return `<g transform="translate(${x} ${y})" class="cw-hex${act ? " cw-can" : ""}${next ? " cw-next" : ""}" ${act ? `data-act="${act.index}" tabindex="0" role="button" aria-label="${esc(`Place a ${TILES[placing]} at ${says}`)}"` : ""}><title>${esc(says)}</title>${on ? hexTile(on[0], OWNER[on[1]]) : ground(c.hollow, c.bonus)}${light}${tag}</g>`;
+  });
+  const gauge = (g, i) => {
+    const n = view.gauges[i], top = ctx.tops[i];
+    const sign = (m) => (m === "pool" ? `<i class="cw-pooldot"></i>` : m === "warm" ? GOOD[5] : m != null ? `+${GOOD[m]}` : "");
+    const steps = Array.from({ length: top }, (_, j) => { const m = g.marks[j + 1]; return `<li class="${j < n ? "cw-on" : ""}"${m ? ` title="At this step: ${m[1]}"` : ""}>${m ? sign(m[0]) : ""}</li>`; }).join("");
+    return `<div class="cw-gauge cw-t${i}"><h3>${g.name}</h3><ol aria-label="${g.name}: ${n} of ${top} steps">${steps}</ol><p><b>${g.now(n)}</b> of ${g.full}</p></div>`;
   };
-  return `<section class="cw-pit" aria-label="The quarry">${quarry(view.tracks)}<div class="cw-tracks">${[0, 1, 2].map(track).join("")}</div></section>`;
+  return `<section class="cw-valley" aria-label="The valley"><div class="cw-gauges">${GAUGE.map(gauge).join("")}</div><svg class="cw-map" viewBox="0 0 900 809">${cells.join("")}</svg></section>`;
 }
 
-function boardHtml(s) {
-  const { ctx, view } = s, p = s.seatFor();
-  const list = view.board.map((k) => {
-    const act = s.legal.find((m) => m.kind === "build" && m.card === k);
-    return card(ctx, k, { act, verb: "Build", cost: view.seats[p].costs[k], odds: s.odds("build", k), next: s.next("build", k), off: s.legal.length > 0 && !view.keep && !act });
-  });
-  return `<section class="cw-board"><h3>Notice board <small>anyone can build these, for 2 stone more (included)</small></h3><div class="cw-cards">${list.join("") || `<p class="cw-empty">Nothing left this season</p>`}</div></section>`;
+// ------------------------------------------------------------------ what coins, seedlings and heat can do
+function ordersHtml(s) {
+  const { ctx } = s;
+  const order = (o, i) => `<li>${choice(s, { kind: "order", n: i }, `<b>${esc(o.name)}</b><span>${esc(o.text)}</span><em>${o.price}${GOOD[0]}</em>`, `${o.name} for ${o.price} coins: ${o.text}`, "cw-row")}</li>`;
+  const turn = [["plant", 3, "Plant a grove", "place a grove"], ["warm", 5, "Warm the valley", "a step of warmth"]]
+    .map(([kind, g, name, text]) => `<li>${choice(s, { kind, n: 0 }, `<b>${name}</b><span>${text}</span><em>8${GOOD[g]}</em>`, `${name} for 8 ${ctx.goods[g]}: ${text}`, "cw-row")}</li>`).join("");
+  return `<section class="cw-office cw-orders"><div><h3>Standing orders</h3><ul>${ctx.orders.map(order).join("")}</ul></div><div><h3>From your stores</h3><ul>${turn}</ul></div></section>`;
+}
+
+function goalsHtml(s) {
+  const { ctx, view } = s;
+  const owner = (p) => `<i class="cw-flag" style="background:${OWNER[p]}"></i>`;
+  const both = (f) => [0, 1].map((p) => `<span class="cw-val cw-v${p}">${f(p)}</span>`).join("");
+  const honour = (h, i) => {
+    const by = view.honours[i];
+    return `<li>${choice(s, { kind: "honour", n: i }, `<b>${esc(h.name)}</b><span>${esc(h.text)}</span>${by != null ? `<em>${owner(by)}5${SIGN.star}</em>` : `<em>${both((p) => Math.min(view.seats[p].reached[i], h.needs))}</em>`}`, `Claim the honour of ${h.name} for 8 coins`, `cw-row${by != null ? " cw-taken" : ""}`)}</li>`;
+  };
+  const contest = (c, i) => {
+    const by = view.contests[i];
+    return `<li>${choice(s, { kind: "contest", n: i }, `<b>${esc(c.name)}</b><span>${esc(c.text)}</span><em>${both((p) => minus(view.seats[p].contests[i]))}</em>`, `Open the contest for ${c.name} for ${view.contest_price} coins: ${c.text}`, `cw-row${by != null ? " cw-taken" : ""}`)}</li>`;
+  };
+  const honoursLeft = 3 - view.honours.filter((x) => x != null).length;
+  return `<section class="cw-office cw-goals"><div><h3>Honours <small>${honoursLeft ? `8 coins, 5 points, ${honoursLeft} left` : "all three claimed"}</small></h3><ul>${ctx.honours.map(honour).join("")}</ul></div>
+    <div><h3>Contests <small>${view.contest_price ? `open one for ${view.contest_price} coins; the most wins 5 points at the end` : "all three open"}</small></h3><ul>${ctx.contests.map(contest).join("")}</ul></div></section>`;
 }
 
 // ------------------------------------------------------------------ the players
 function goodsHtml(ctx, q) {
-  return `<span class="cw-goods">${q.goods.map((n, i) => `<span title="${n} ${ctx.goods[i]}, and ${q.yields[i]} more every season">${GOOD[i]}<b>${n}</b><small>+${q.yields[i]}</small></span>`).join("")}</span>`;
+  return `<span class="cw-goods">${q.goods.map((n, i) => {
+    const more = i ? q.yields[i] : q.standing + q.yields[0];
+    const why = i ? `${minus(more)} more every year` : `${more} more every year: ${q.standing} for standing, ${plus(q.yields[0])} besides`;
+    return `<span title="${n} ${ctx.goods[i]}, and ${why}">${GOOD[i]}<b>${n}</b><small>${plus(more)}</small></span>`;
+  }).join("")}</span>`;
 }
 
-function seatHtml(s, p, mine) {
+function seatHtml(s, p) {
   const { ctx, view } = s, q = view.seats[p], acting = view.to_act[0] === p;
-  const tags = q.tags.map((n, t) => (n ? `<span title="${n} with ${ctx.tags[t]}">${TAG[t]}${n}</span>` : "")).join("");
-  const state = view.over ? "" : q.passed ? `<span class="cw-state">Passed</span>` : "";
-  const first = !view.over && view.first === p ? `<span class="cw-state cw-light" title="Moves first this season">First this season</span>` : "";
-  // what can be used comes first
-  const built = [...q.built].sort((a, b) => !ctx.cards[a].ability - !ctx.cards[b].ability || a - b);
-  return `<section class="cw-seat cw-p${p}${acting ? " cw-acting" : ""}${mine ? " cw-mine" : ""}" aria-label="${esc(ctx.seats[p].name)}">
-    <div class="cw-who"><h3><i></i>${esc(ctx.seats[p].name)}</h3><span class="cw-points" title="Points so far">${SIGN.star}${q.points}</span>${goodsHtml(ctx, q)}<span class="cw-count">${tags}</span>${mine ? "" : `<span class="cw-state cw-light">${many(q.hand_size, "card")} in hand</span>`}${first}${state}</div>
-    <div class="cw-built">${built.map((k) => tile(s, p, k)).join("") || `<p class="cw-empty">Nothing built yet</p>`}</div></section>`;
+  const tags = q.tags.map((n, t) => (n ? `<span title="${many(n, `${ctx.tags[t]} tag`)}">${TAG[t]}${n}</span>` : "")).join("");
+  const state = view.over ? "" : q.passed ? `<span class="cw-state">Passed</span>` : view.first === p ? `<span class="cw-state cw-pale">Starts this year</span>` : "";
+  return `<section class="cw-seat cw-p${p}${acting ? " cw-acting" : ""}" aria-label="${esc(ctx.seats[p].name)}">
+    <div class="cw-who"><h3><i class="cw-flag" style="background:${OWNER[p]}"></i>${esc(ctx.seats[p].name)}</h3><span class="cw-points" title="Points so far">${SIGN.star}${q.points}</span><span class="cw-points" title="Standing">${SIGN.flag}${q.standing}</span><span class="cw-points" title="Cards in hand">${SIGN.card}${q.hand_size}</span>${state}</div>
+    ${goodsHtml(ctx, q)}<span class="cw-count">${tags || `<small>No tags yet</small>`}</span></section>`;
+}
+
+function builtHtml(s, p) {
+  const { ctx, view } = s, q = view.seats[p], c = ctx.cards;
+  // founders first, then what can be used
+  const list = [...q.built].sort((a, b) => c[b].founder - c[a].founder || c[b].ability - c[a].ability || a - b);
+  const jobs = q.done.length ? `<p class="cw-jobs" title="${esc(q.done.map((k) => c[k].name).join(", "))}">${many(q.done.length, "job")} done: ${esc(q.done.map((k) => c[k].name).join(", "))}</p>` : "";
+  const name = ctx.seats[p].name;
+  return `<section class="cw-play cw-p${p}"><h3><i class="cw-flag" style="background:${OWNER[p]}"></i>${name === "You" ? "Your cards" : `${esc(name)}: cards`} in play</h3><div class="cw-built">${list.map((k) => built(s, p, k)).join("") || `<p class="cw-empty">None yet</p>`}</div>${jobs}</section>`;
 }
 
 // ------------------------------------------------------------------ what now
@@ -98,84 +146,82 @@ function nowHtml(s) {
     const w = view.leader, name = ctx.seats[w].name;
     return `<div class="cw-now"><p class="cw-ask">${name === "You" ? "You win" : `${esc(name)} wins`}, ${view.seats[w].points} points to ${view.seats[1 - w].points}.</p></div>`;
   }
-  const p = view.to_act[0], who = esc(ctx.seats[p].name), mine = legal.length > 0;
-  const words = mine ? (view.keep ? `Choose ${view.keep === 1 ? "a card" : `${view.keep} cards`} to keep. The rest are discarded.` : view.seats[1 - p].passed ? "The other player has passed. Go on until you pass too." : "Your move: build, use a card, raise a track, or pass.")
-    : `${s.play && !s.spectator ? "Waiting. " : ""}${who} ${view.keep ? "is choosing cards to keep" : "is to move"}.`;
-  const pass = legal.find((m) => m.kind === "pass"), swaps = legal.filter((m) => m.kind === "swap");
-  const passOdds = s.odds("pass"), passNext = s.next("pass");
-  const passHtml = pass ? `<button type="button" class="cw-pass" data-act="${pass.index}">Pass for the season</button>`
-    : !s.play && (passOdds >= SHOWN || passNext) ? `<span class="cw-pass${passNext ? " cw-next" : ""}">Pass${oddsTag(passOdds, passNext)}</span>` : "";
-  const swapText = (g) => `2${GOOD[g[0]]}<em>for</em>1${GOOD[g[1]]}`;
-  const shown = s.play ? [] : s.moves("swap").filter((m) => m.next || m.p >= .1);
-  const swapHtml = swaps.length ? `<details class="cw-swap" data-open="swap"><summary>Swap goods</summary><div>${swaps.map((m) => `<button type="button" data-act="${m.index}" aria-label="Swap 2 ${ctx.goods[m.goods[0]]} for 1 ${ctx.goods[m.goods[1]]}">${swapText(m.goods)}</button>`).join("")}</div></details>`
-    : shown.map((m) => `<span class="cw-pass${m.next ? " cw-next" : ""}">${swapText(m.goods)}${oddsTag(m.p, m.next)}</span>`).join("");
-  return `<div class="cw-now${mine ? " cw-yours" : ""}"><p class="cw-date"><b>Season ${view.season}</b> of ${ctx.seasons}</p>${goodsHtml(ctx, view.seats[s.me])}<p class="cw-ask" aria-live="polite">${words}</p>${swapHtml}${passHtml}</div>`;
+  const p = view.to_act[0], who = esc(ctx.seats[p].name), mine = legal.length > 0, q = view.seats[p];
+  const ask = {
+    founder: "Choose who you are. You see your first ten cards below the two.", research: `Buy any of these cards, for 3 coins each. You have ${q.goods[0]}.`, sale: "Sell as many cards as you like. It counts as one action.",
+    feed: "Choose the card that gets the markers.", last: "The valley is alive. Turn the seedlings you have left into groves.",
+    work: view.acted ? "One more action, or end your turn." : view.seats[1 - p].passed ? "The other player has passed. Go on until you pass too." : "Your turn: one or two actions, or pass for the year.",
+  }[view.phase] || `Place the ${view.phase} where the map is lit.`;
+  const doing = { founder: "is choosing a founder", research: "is buying cards", sale: "is selling cards", last: "is planting the last groves", feed: "is adding markers", work: "is to move" }[view.phase] || `is placing a ${view.phase}`;
+  const words = mine ? ask : `${s.play && !s.spectator ? "Waiting. " : ""}${who} ${doing}.`;
+  const label = { research: "Done buying", sale: "Done selling", last: "Finish" }[view.phase] || (view.acted ? "End turn" : "Pass for the year");
+  const done = legal.find((m) => m.kind === "done"), odds = s.odds("done"), next = s.next("done");
+  const doneHtml = done ? `<button type="button" class="cw-pass" data-act="${done.index}">${label}</button>`
+    : !s.play && (odds >= SHOWN || next) ? `<span class="cw-pass${next ? " cw-next" : ""}">${label}${oddsTag(odds, next)}</span>` : "";
+  const sell = view.phase === "work" && legal.some((m) => m.kind === "sell") ? `<button type="button" class="cw-toggle" aria-pressed="false">Sell cards</button>` : "";
+  const full = view.gauges.every((n, i) => n === ctx.tops[i]);
+  return `<div class="cw-now${mine ? " cw-yours" : ""}"><p class="cw-date"><b>Year ${view.year}</b>${full ? " the last" : ""}</p><p class="cw-ask" aria-live="polite">${words}</p>${sell}${doneHtml}</div>`;
 }
 
 function handHtml(s, p) {
-  const { ctx, view, legal } = s, q = view.seats[p], acting = view.to_act[0] === p;
-  const looking = q.look.length > 0 && view.keep > 0;
-  const look = !looking ? "" : `<section class="cw-look"><h3>New plans</h3><div class="cw-cards">${q.look.map((k) => card(ctx, k, { act: legal.find((m) => m.kind === "keep" && m.card === k), verb: "Keep", cost: q.costs[k], base: ctx.cards[k].cost,
-    odds: acting ? s.odds("keep", k) : 0, next: acting && s.next("keep", k) })).join("")}</div></section>`;
-  const list = (q.hand || []).map((k) => {
-    const act = acting && legal.find((m) => m.kind === "build" && m.card === k), sell = acting && legal.find((m) => m.kind === "sell" && m.card === k);
-    const sellOdds = acting ? s.odds("sell", k) : 0, sellNext = acting && s.next("sell", k);
-    const foot = sell ? `<button type="button" class="cw-sell" data-act="${sell.index}" aria-label="Sell ${esc(ctx.cards[k].name)} for 2 stone">Sell for 2${GOOD[0]}</button>`
-      : sellOdds >= SHOWN || sellNext ? `<span class="cw-sell${sellNext ? " cw-next" : ""}">Sell ${sellOdds >= SHOWN ? pct(sellOdds) : ""}</span>` : "";
-    return card(ctx, k, { act, verb: "Build", cost: q.costs[k], base: ctx.cards[k].cost, foot, odds: acting ? s.odds("build", k) : 0, next: acting && s.next("build", k), off: acting && legal.length > 0 && !view.keep && !act });
-  });
-  const hand = q.hand ? list.join("") || `<p class="cw-empty">No cards in hand</p>` : `<p class="cw-empty">${many(q.hand_size, "card")} in hand</p>`;
-  return `${look}<section class="cw-hand"><h3>Hand</h3><div class="cw-cards">${hand}</div></section>`;
+  const { ctx, view } = s, q = view.seats[p], c = ctx.cards;
+  const founders = q.look.filter((k) => c[k].founder), look = q.look.filter((k) => !c[k].founder);
+  const row = (list) => `<div class="cw-cards">${list.map((k) => card(s, p, k)).join("")}</div>`;
+  const now = view.phase === "founder" ? founders : look;
+  const looking = !now.length ? "" : `<section class="cw-look"><h3>${view.phase === "founder" ? "Your founder" : "Cards to buy"}</h3>${row(now)}</section>`;
+  const later = view.phase === "founder" && look.length ? `<section class="cw-hand"><h3>Your first ten cards <small>you can buy these next</small></h3>${row(look)}</section>` : "";
+  if (later) return looking + later;
+  const hand = !q.hand ? `<p class="cw-empty">${many(q.hand_size, "card")} in hand</p>` : q.hand.length ? row([...q.hand].sort((a, b) => !q.costs[a]?.[1] - !q.costs[b]?.[1] || q.costs[a]?.[0] - q.costs[b]?.[0])) : `<p class="cw-empty">No cards in hand</p>`;
+  return `${looking}<section class="cw-hand"><h3>${s.play ? "Your hand" : `${esc(ctx.seats[p].name)}: hand`}</h3>${hand}</section>`;
 }
 
 // ------------------------------------------------------------------ drawing
 function draw(box, s) {
-  const { view } = s, me = s.me;
-  const root = document.createElement("div");
-  root.className = `game-chalkwater cw${s.opts.demo ? " cw-demo" : ""}${view.keep && s.legal.length ? " cw-planning" : ""}`;
-  root.innerHTML = `<div class="cw-table">${seatHtml(s, 1 - me, false)}<div class="cw-middle">${quarryHtml(s)}${boardHtml(s)}</div>${nowHtml(s)}${seatHtml(s, me, true)}<div class="cw-own">${handHtml(s, me)}</div></div>`;
+  const { view, me } = s, mine = s.legal.length > 0;
   const old = box.querySelector(":scope > .game-chalkwater");
-  const scroll = old?.scrollTop || 0, hadFocus = old?.contains(document.activeElement), open = old?.querySelector(".cw-swap[open]");
+  const root = document.createElement("div");
+  const placing = TILES.includes(view.phase);
+  const selling = mine && view.phase === "work" && old?.classList.contains("cw-selling");
+  root.className = `game-chalkwater cw${s.opts.demo ? " cw-demo" : ""}${mine && placing ? " cw-placing" : ""}${view.phase === "sale" || selling ? " cw-selling" : ""}`;
+  root.innerHTML = `<div class="cw-table"><div class="cw-seats">${seatHtml(s, 0)}${seatHtml(s, 1)}</div>${nowHtml(s)}<div class="cw-side">${mapHtml(s)}${ordersHtml(s)}</div><div class="cw-side"><div class="cw-own">${handHtml(s, me)}</div>${goalsHtml(s)}</div><div class="cw-plays">${builtHtml(s, me)}${builtHtml(s, 1 - me)}</div></div>`;
+  const scroll = old?.scrollTop || 0, hadFocus = old?.contains(document.activeElement);
   if (old) old.replaceWith(root); else box.replaceChildren(root);
-  if (open) root.querySelector(".cw-swap")?.setAttribute("open", "");
   root.scrollTop = scroll;
+  root.querySelector(".cw-toggle")?.setAttribute("aria-pressed", String(Boolean(selling)));
   if (hadFocus) root.querySelector("[data-act]")?.focus({ preventScroll: true });
-  root.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-act]");
-    if (!e.target.closest(".cw-swap")) root.querySelector(".cw-swap[open]")?.removeAttribute("open");
+  const go = (b) => {
     if (!b || !s.onAct) return;
-    const go = s.onAct;
+    const act = s.onAct;
     s.onAct = null;                  // one move at a time; the next view brings it back
     root.classList.add("cw-sent");
-    go(+b.dataset.act);
+    act(+b.dataset.act);
+  };
+  root.addEventListener("click", (e) => {
+    const t = e.target.closest(".cw-toggle");
+    if (t) t.setAttribute("aria-pressed", String(root.classList.toggle("cw-selling")));
+    else go(e.target.closest("[data-act]"));
   });
   root.addEventListener("keydown", (e) => {
-    const swap = root.querySelector(".cw-swap[open]");
-    if (e.key === "Escape" && swap) { swap.open = false; swap.firstElementChild.focus(); e.stopPropagation(); }
+    const cell = e.target.closest(".cw-hex[data-act]");
+    if (cell && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go(cell); }
   });
 }
 
 function table(view, ctx, opts, more) {
   const next = more.play || (opts.demo && !opts.demo.reveal) ? null : Object.values(view.next || {})[0];
   const moves = (opts.demo?.odds || opts.odds || []).find((r) => r.seat === view.to_act[0])?.moves || [];
-  const is = (m, kind, k, t) => m?.kind === kind && (k == null || m.card === k) && (t == null || m.track === t);
+  const is = (m, kind, k, n) => m?.kind === kind && (k == null || m.card === k) && (n == null || m.n === n);
   return {
     view, ctx, opts, ...more,
-    next: (kind, k, t) => is(next, kind, k, t),
-    odds: (kind, k, t) => moves.find((m) => is(m, kind, k, t))?.p || 0,
-    // every move of a kind that has odds or is played next
-    moves: (kind) => {
-      const all = moves.filter((m) => m.kind === kind && m.p >= SHOWN).map((m) => ({ ...m, next: m.index === next?.index }));
-      return next?.kind === kind && !all.some((m) => m.next) ? [...all, { ...next, p: 0, next: true }] : all;
-    },
-    // whose prices the board shows: the player to act, or in play one's own
-    seatFor: () => (more.play || !view.to_act.length ? more.me : view.to_act[0]),
+    next: (kind, k, n) => is(next, kind, k, n),
+    odds: (kind, k, n) => moves.find((m) => is(m, kind, k, n))?.p || 0,
   };
 }
 
 // opts: {seat, odds, final} from the replay viewer, {demo: {odds, reveal}} from the home page.
+// Without a seat, the hand shown is that of the player to move.
 export function render(box, view, ctx, opts = {}) {
-  draw(box, table(view, ctx, opts, { play: false, spectator: true, me: opts.demo ? 0 : opts.seat ?? 0, legal: [], onAct: null }));
+  draw(box, table(view, ctx, opts, { play: false, spectator: true, me: opts.seat ?? view.to_act[0] ?? view.leader, legal: [], onAct: null }));
 }
 
 // seat null: a spectator.
