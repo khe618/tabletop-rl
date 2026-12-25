@@ -118,7 +118,8 @@ class DominionPlugin:
         "sample": "@samples/dominion/dominion-v1-agent-selfplay_seed14.json",      # scripts/make_play_sample.py
         "learned": ("It began knowing only the rules and learned by playing against itself, with ten different kingdom "
                     "cards in every game. Before each move it plays out a turn or two in 64 ways, without seeing your "
-                    "hand."),
+                    "hand. Tables for three and four have bots of their own, which each started from the bot for one player "
+                    "fewer and practiced at their size of table."),
         "bot": {
             "name": "dominion-v1",
             "trained_games": 844800,
