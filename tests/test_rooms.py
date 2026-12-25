@@ -217,7 +217,7 @@ def test_lobby_with_bots_and_options(client, app):
     for seed in ("x", 9, 0):
         assert client.post(f"/api/rooms/{rid}/options", json={"seed": seed}, headers=H).status_code == 400
     r = client.post(f"/api/rooms/{rid}/options", json={"options": POWER_SETUP}, headers=H)
-    assert r.status_code == 200 and r.json()["options"] == POWER_SETUP and r.json()["seed"] is None
+    assert r.status_code == 200 and r.json()["options"] == {**POWER_SETUP, "n_players": 3} and r.json()["seed"] is None
     assert client.get(f"/api/rooms/{rid}", headers=H).json()["seed"] is None
     assert client.post(f"/api/rooms/{rid}/seats/2", json={"kind": "bot", "bot": "greedy"}, headers=H).status_code == 200
     v0 = client.get(f"/api/rooms/{rid}").json()["version"]

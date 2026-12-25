@@ -27,6 +27,7 @@ from .play import GONE_NAME, PlayError, PlayManager, Session
 from .rooms import RoomManager
 
 LIVE_SECONDS = 5 * 60       # a game without a move by a person for longer isn't listed
+STEPS = 12                  # moves before now that come along, to show a bot's turn move by move
 FIRST_WAIT = 10.0           # seconds the first look at a game may wait for its bots
 
 _SEAT = re.compile(r"^P\d+ ")
@@ -70,7 +71,7 @@ class LiveGames:
         if s.lock.acquire(timeout=0 if s.watched else FIRST_WAIT):
             try:
                 names = self._names(s)
-                state = (s.step, sorted(s.chosen), [x.kind for x in s.seats], names, s.log_path)
+                state = (s.moves, sorted(s.chosen), [x.kind for x in s.seats], names, s.log_path)     # a move may be taken back
                 version = f"{s.step}-{zlib.crc32(repr(state).encode()):08x}"
                 if s.watched is None or s.watched[0] != version:
                     s.watched = (version, json.dumps({"version": version, **self._show(s, names)}))
@@ -94,4 +95,5 @@ class LiveGames:
         return {"game_title": s.plugin.title, "renderer": f"/static/{s.plugin.renderer}",
                 "stylesheet": f"/static/{s.plugin.stylesheet}" if s.plugin.stylesheet else None,
                 "context": s.plugin.play_context(s.env, names), "status": status,
-                "view": s.plugin.play_view(s.env, None, s.prev, s.step), "history": list(s.public_history or [])}
+                "view": s.plugin.play_view(s.env, None, s.prev, s.step), "history": list(s.public_history or []),
+                "steps": self.play._missed(s, None, s.step - STEPS)}

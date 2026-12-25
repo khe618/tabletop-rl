@@ -29,8 +29,9 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
-from tabletop_rl.rl.env import GAMES_PACKAGE
+from tabletop_rl.rl.env import GAMES_PACKAGE, make_env
 
+from .play import table_size
 from .saved import SavedGames, Unavailable
 
 log = logging.getLogger(__name__)
@@ -42,13 +43,21 @@ KEEP = 64
 MAX_LIVE = 200          # games being played
 
 
-
 def fingerprint(raw: dict) -> str:
     """Of the game itself, so that a result is never shown for another game
     saved under the same name. Not of the names in it: those can change."""
     game = {k: raw.get(k) for k in ("seed", "initial", "actions", "annotations", "review")}
     game = json.loads(json.dumps(game))         # the same whether or not it has been through a file
     return hashlib.sha256(json.dumps(game, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def still_true(known: dict, raw: dict) -> dict:
+    """What a live game's block says about positions that ``raw`` still goes through: some
+    games let people take moves back. ``known["actions"]``: the moves it was made from."""
+    old, new = (json.loads(json.dumps(x)) for x in (known.get("actions") or [], raw["actions"]))
+    same = next((i for i, (a, b) in enumerate(zip(old, new)) if a != b), min(len(old), len(new)))
+    return {**known, "wins": {i: w for i, w in (known.get("wins") or {}).items() if int(i) <= same},
+            "moves": {i: m for i, m in (known.get("moves") or {}).items() if int(i) < same}}
 
 
 class Analyses:
@@ -80,7 +89,7 @@ class Analyses:
                     self._keep(key, block)
                 hit = self._known(key)
                 if hit is None:
-                    if self._factory(game) is None or len(self._queue) >= MAX_QUEUE or self._closing:
+                    if self._factory(game, raw) is None or len(self._queue) >= MAX_QUEUE or self._closing:
                         return {"state": "off", "progress": 0.0, "block": None}
                     self._queue[key] = (game, raw, None)
                     self._wake()
@@ -147,12 +156,16 @@ class Analyses:
             self._cv.notify_all()
 
     # ------------------------------------------------------------- working
-    def _factory(self, game: str) -> Any:
+    def _bots(self, game: str, raw: dict) -> list[dict]:
+        """The trained bots for a game with as many players as this one."""
+        return self.play.agents.listing(game, table_size(raw, make_env(game).spec.n_players))
+
+    def _factory(self, game: str, raw: dict) -> Any:
         """The game's analyst class, or None if it, its native module or a
-        trained bot is missing here."""
+        trained bot for this many players is missing here."""
         try:
             path = getattr(importlib.import_module(f"{GAMES_PACKAGE}.{game}"), "ANALYSIS_FACTORY", None)
-            if not path or not self.play.agents.listing(game):
+            if not path or not self._bots(game, raw):
                 return None
             mod, _, attr = path.partition(":")
             return getattr(importlib.import_module(mod), attr)
@@ -184,7 +197,7 @@ class Analyses:
                 continue
             block = None
             try:
-                if self._factory(game) is not None:
+                if self._factory(game, raw) is not None:
                     block = self.analyse(key, game, raw, known)
                     of, _, rel = key.partition(" ")
                     self._store(rel, {**block, "of": of})
@@ -200,7 +213,7 @@ class Analyses:
         """Catch up with a live game. False: the server is stopping."""
         block = known
         try:
-            if self._factory(game) is not None:
+            if self._factory(game, raw) is not None:
                 block = self.analyse(None, game, raw, known)
         except InterruptedError:
             return False
@@ -208,7 +221,7 @@ class Analyses:
             log.exception("could not follow a game of %s", game)
         if block:
             with self._cv:
-                self._parts[sid] = block
+                self._parts[sid] = {**block, "actions": raw["actions"]}
                 while len(self._parts) > MAX_LIVE:      # abandoned games
                     self._parts.popitem(last=False)
         return True
@@ -216,12 +229,14 @@ class Analyses:
     def analyse(self, key: str | None, game: str, raw: dict, known: dict | None = None) -> dict:
         """The block of a log. ``key``: whose progress ``get`` shows (None: nobody's)."""
         t0 = time.perf_counter()
-        bot = self.play.agents.listing(game)[0]["id"]
+        bot = self._bots(game, raw)[0]["id"]
         agent, _, _ = self.play.agents.agent(bot.partition(":")[2])
         if known and known.get("by") != bot:        # another bot was installed meanwhile
             known = None
+        if known:
+            known = still_true(known, raw)
         block: dict = {}
-        for share, part in self._factory(game)(agent.params, self._pause).run(raw, known):
+        for share, part in self._factory(game, raw)(agent.params, self._pause).run(raw, known):
             # a copy: requests read it while the work goes on
             block = json.loads(json.dumps({"v": VERSION, "by": bot, **part}))
             if key is not None:

@@ -18,7 +18,7 @@
 // socket is down the page polls every 3 s and reconnects with backoff
 // (1 s doubling to 15 s), showing a "Reconnecting…" pill.
 
-import { $, afterMoment, BOT, BRIEF, botOptionsHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, reviewLink, SAVED_NOTE, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
+import { $, afterMoment, BOT, botOptionsHtml, BRIEF, countPickerHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, reviewLink, SAVED_NOTE, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
 import { accountName } from "./account.js";
 let signedInAs = "";
 accountName().then((name) => { signedInAs = name; });
@@ -66,8 +66,8 @@ function api(path, { body, seat, host } = {}) {
 }
 
 // A new room with this browser as host in seat 0; returns its id.
-export async function createRoom(game, name) {
-  const d = await api("/api/rooms", { body: { game, name } });
+export async function createRoom(game, name, options = {}) {
+  const d = await api("/api/rooms", { body: { game, name, options } });
   saveName(name);
   saveCreds(d.room.id, { seat: d.seat, seat_token: d.seat_token, host_token: d.host_token });
   return d.room.id;
@@ -77,11 +77,11 @@ export async function createRoom(game, name) {
 let shell = null;   // hooks into the shell: enterRoom(), setRulesGame(game)
 let gen = 0;        // bumped on every open/leave: late async results of an old room are dropped
 const fresh = () => ({
-  active: false, id: null, creds: {}, room: null, at: 0, bots: null,
+  active: false, id: null, creds: {}, room: null, at: 0, bots: null, botsFor: 0,
   ws: null, wsDelay: WS_MIN, wsTimer: null, pollTimer: null, pingTimer: null, tickTimer: null,
   down: false, downAt: 0, stuck: null, briefTimer: null, syncing: false, again: false, gone: false,
   mode: null,          // what the board shows: "lobby" | "game" | "gone"
-  renderer: null, ctx: null, ctxKey: "", view: null, viewVersion: null,
+  renderer: null, ctx: null, ctxKey: "", view: null, viewVersion: null, answered: null,
   busy: false, overDismissed: false, overWaiting: false,
   confirm: null,       // seat whose "remove / free" is awaiting its confirm click
   floatHtml: "",
@@ -353,11 +353,12 @@ function setDown(down) {
 
 // ------------------------------------------------------------------ lobby
 async function loadBots() {
-  if (R.bots) return R.bots;
+  const n = R.room.n_players;     // the host can change it in the lobby
+  if (R.bots && R.botsFor === n) return R.bots;
   const g = gen;
   try {
-    const bots = await api(`/api/play/bots?game=${encodeURIComponent(R.room.game)}`);
-    if (g === gen) R.bots = bots;
+    const bots = await api(`/api/play/bots?game=${encodeURIComponent(R.room.game)}&players=${n}`);
+    if (g === gen) { R.bots = bots; R.botsFor = n; }
     return bots;
   } catch {
     // not cached: a blip must not leave the host without bots for good
@@ -384,11 +385,12 @@ async function renderLobby(g) {
       <section class="lob-about">
         <h1>${esc(title)}</h1>
         ${about.tagline ? `<p class="lob-tag">${esc(about.tagline)}</p>` : ""}
-        <p class="lob-facts">${gameFactsHtml(info, R.room.seats.length)}<span><a href="#play">Choose another game</a></span></p>
+        <p class="lob-facts">${gameFactsHtml(info, R.room)}<span><a href="#play">Choose another game</a></span></p>
         ${about.image ? `<img src="${esc(about.image)}" alt="">` : ""}
       </section>
       <section class="lob-table" aria-labelledby="lobby-title">
         <h2 id="lobby-title"></h2>
+        ${(R.room.chosen || []).map((x) => `<p class="lob-hint lob-chosen">${esc(x)}.</p>`).join("")}
         <div class="room-link">
           <input id="room-url" type="text" readonly value="${esc(roomUrl())}" aria-label="Room link">
           <button class="btn" type="button" data-copy-link>Copy link</button>
@@ -398,6 +400,7 @@ async function renderLobby(g) {
             <input id="join-name" type="text" maxlength="24" autocomplete="off" value="${esc(mine)}"></label>
           <p class="lob-hint">${SAVED_NOTE}</p>
         </div>
+        <div id="lobby-count"></div>
         <ul id="lobby-seats" class="lobby-seats"></ul>
         <div id="lobby-actions" class="lobby-actions"></div>
       </section></div>`;
@@ -425,6 +428,13 @@ function updateLobby() {
   $("lobby-title").textContent = you == null ? "Join the game" : "Invite your friends";
   $("lobby").querySelector(".room-link").hidden = you == null && !host;
   $("lobby-join").hidden = !(you == null && hasOpen);
+  const count = host ? countPickerHtml(room.player_counts, room.n_players) : "";
+  if ($("lobby-count").dataset.for !== String(host && room.n_players)) {      // keeps the focus on it otherwise
+    const focus = $("lobby-count").contains(document.activeElement);
+    $("lobby-count").innerHTML = count;
+    $("lobby-count").dataset.for = String(host && room.n_players);
+    if (focus) $("lobby-count").querySelector(":checked")?.focus();
+  }
   $("lobby-seats").innerHTML = room.seats.map((s, i) => seatRow(s, i, you, host)).join("");
   const filled = !hasOpen;
   let actions;
@@ -514,6 +524,12 @@ function onLobbyClick(e) {
 
 function onLobbyChange(e) {
   const t = e.target;
+  if (t.name === "count") {
+    $("lobby-count").dataset.for = "";      // drawn again from the room, also when the server refuses
+    R.confirm = null;
+    hostCall(`/api/rooms/${rid()}/options`, { options: { ...R.room.options, n_players: Number(t.value) } });
+    return;
+  }
   if (t.dataset.seatKind !== undefined) {
     const seat = Number(t.dataset.seatKind);
     const body = t.value ? { kind: "bot", bot: t.value } : { kind: "open" };
@@ -598,8 +614,10 @@ async function renderGame(g) {
   if (R.viewVersion !== room.version || R.view?.you !== (room.you ?? null)) {
     let data;
     const tok = R.creds.seat_token;
+    // what happened since the table on screen, if it is this seat's
+    const since = R.view && R.view.you === (room.you ?? null) ? `?since=${R.view.status.step}` : "";
     try {
-      data = await api(`/api/rooms/${rid()}/view`, { seat: tok });
+      data = await api(`/api/rooms/${rid()}/view${since}`, { seat: tok });
     } catch (e) {
       if (g !== gen) return;
       if (tok !== R.creds.seat_token) { R.again = true; return; }
@@ -635,10 +653,11 @@ function paintGame() {
   const d = R.view;
   const s = d.status;
   const you = d.you ?? null;
-  const mine = you != null && !s.done && s.waiting.includes(you);
+  // a table already answered may be drawn again before the next one arrives
+  const mine = you != null && !s.done && s.waiting.includes(you) && s.step !== R.answered;
   const board = $("board");
   try {
-    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i) => act(i), locked: !mine, waiting: s.waiting, final: s.done ? s.final : null });
+    R.renderer.renderPlay(board, d.view, R.ctx, { seat: you, onAct: (i, then) => act(i, then), onUndo: you != null && s.undo === you && s.step !== R.answered ? undo : null, locked: !mine, waiting: s.waiting, history: d.history, final: s.done ? s.final : null, steps: d.steps || [] });
   } catch (e) {
     console.error(e);
     board.innerHTML = `<div class="error-box">${you == null
@@ -670,23 +689,28 @@ function paintGame() {
   }
 }
 
-async function act(index) {
+const act = (index, then = []) => send("act", { action_index: index, then }, "Move refused");
+const undo = () => send("undo", {}, "Could not take it back");
+
+async function send(what, body, failed) {
   if (R.busy || !R.creds.seat_token) return;
   const g = gen;   // a late reply must not touch a page that left this room
   const r = R;
-  const step = R.view?.status?.step, token = R.creds.seat_token, path = `/api/rooms/${rid()}/act`;
+  const step = R.view?.status?.step, token = R.creds.seat_token, path = `/api/rooms/${rid()}/${what}`;
   let asked = 0, refused = false;
   r.busy = true;
+  r.answered = r.view?.status.step ?? null;
   document.body.classList.add("play-busy");
   try {
-    await untilAnswered(() => { asked++; return api(path, { body: { action_index: index, step }, seat: token }); },
+    await untilAnswered(() => { asked++; return api(path, { body: { ...body, step }, seat: token }); },
       { alive: () => g === gen && !r.gone, tell: (since, slow) => { r.stuck = since === null ? null : { since, slow }; renderChrome(); } });
   } catch (e) {
     if (g === gen) {
       refused = true;
       // sent more than once: the first may have arrived, so look at the table before complaining
-      if (asked === 1 && e.status !== 409 && !r.gone) toast(`Move refused: ${e.message}`);
+      if (asked === 1 && e.status !== 409 && !r.gone) toast(`${failed}: ${e.message}`);
       R.viewVersion = null;   // redraw the table as the server has it
+      R.answered = null;
     }
   } finally {
     r.busy = false;

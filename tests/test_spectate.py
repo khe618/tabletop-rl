@@ -3,6 +3,7 @@ watcher is told public information only."""
 
 from __future__ import annotations
 
+import json
 import random
 from collections import Counter
 
@@ -125,11 +126,41 @@ def test_watchers_do_not_wait_for_a_thinking_bot(client, app, monkeypatch):
         s.step -= 1
 
 
-@pytest.mark.parametrize("game", ["azul", "carcassonne", "patchwork"])
-def test_every_game_can_be_watched(client, game):
+@pytest.mark.parametrize("game", ["azul", "carcassonne", "catan", "patchwork", "seven_wonders", "splendor", "wingspan"])
+def test_every_game_can_be_watched(client, app, game):
+    play, rng = app.state.play, random.Random(4)
     bots = client.get("/api/play/bots", params={"game": game}).json()
     n = next(g["n_players"] for g in client.get("/api/play/games").json() if g["name"] == game)
     r = client.post("/api/play/new", json={"game": game, "seats": [{"kind": "human", "name": "Kim"}]
                                            + [{"kind": "bot", "bot": bots[-1]["id"]}] * (n - 1)})
-    t = watch(client, r.json()["id"])
-    assert t["view"]["you"] is None and "legal" not in t["view"] and t["view"]["title"]
+    s, seen = play.get(r.json()["id"]), None
+    for _ in range(12):
+        t = watch(client, s.id)
+        assert t["version"] != seen and "legal" not in t["view"] and t["view"]["title"]
+        assert t["view"] == json.loads(json.dumps(play.view(s, None)["view"]))
+        assert all(v["step"] < s.step for v in t["steps"])
+        seen = t["version"]
+        play.act(s, 0, rng.choice([a for a, ok in enumerate(s.env.legal_mask(0)) if ok]))
+
+
+def test_a_move_taken_back_shows(client, app):
+    """The step is the same again after another move, but the table isn't."""
+    play, tried = app.state.play, 0
+    d = client.post("/api/play/new", json={"game": "wingspan", "seats": [
+        {"kind": "human", "name": "Kim"}, {"kind": "human", "name": "Lee"}]}).json()
+    s, rng = play.get(d["id"]), random.Random(5)
+    for _ in range(40):
+        seat = play.status(s)["waiting"][0]
+        legal = [a for a, ok in enumerate(s.env.legal_mask(seat)) if ok]
+        play.act(s, seat, legal[0])
+        one, at = watch(client, s.id)["version"], s.step
+        if s.undos and len(legal) > 1:
+            play.undo(s, seat)
+            assert watch(client, s.id)["version"] != one
+            play.act(s, seat, legal[1])
+            assert s.step != at or watch(client, s.id)["version"] != one
+            tried += 1
+        if not s.env.done and rng.random() < .5:
+            seat = play.status(s)["waiting"][0]
+            play.act(s, seat, rng.choice([a for a, ok in enumerate(s.env.legal_mask(seat)) if ok]))
+    assert tried

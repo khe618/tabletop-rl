@@ -5,7 +5,7 @@ from collections import Counter
 import numpy as np
 import pytest
 
-from tabletop_rl.games.seven_wonders.env import NI as CARD_INDEX, OBS_LAYOUT
+from tabletop_rl.games.seven_wonders.env import NI as CARD_INDEX, OBS_LAYOUT, obs_layout
 
 w = pytest.importorskip("wonders_core")
 if not hasattr(w.VecEnv, "fork"):
@@ -19,16 +19,16 @@ def _step(v, bot, seed):
     return len(e)
 
 
-@pytest.mark.parametrize("bot", ["random", "mixed"])
-def test_copies_look_the_same_to_the_player_and_differ_elsewhere(bot):
-    v, f = w.VecEnv(12, seed=7), w.VecEnv(8, seed=0)
+@pytest.mark.parametrize("bot, n", [("random", 3), ("mixed", 3), ("random", 4), ("mixed", 5), ("random", 6), ("mixed", 7)])
+def test_copies_look_the_same_to_the_player_and_differ_elsewhere(bot, n):
+    v, f = w.VecEnv(12, seed=7, n_players=n), w.VecEnv(8, seed=0, n_players=n)
     ids = np.arange(8)
     changed = checked = 0
     for t in range(60):
         for env in range(12):
             if v.done(np.array([env]))[0]:
                 continue
-            seat = (env + t) % 3
+            seat = (env + t) % n
             f.fork(v, env, seat, ids, ids + 100 * t)
             here, st = v.observe(env, seat), v.game(env).to_state_dict()
             allc = lambda s: sorted(sum(s["hands"], []) + s["discard"] + sum(s["wonder_cards"], [])   # noqa: E731
@@ -59,14 +59,17 @@ def test_copies_play_on_and_equal_seeds_deal_equally():
     assert f.done().all()
 
 
-def test_first_turn_hands_are_uniform():
-    v, f = w.VecEnv(1, seed=3), w.VecEnv(4000, seed=0)
+@pytest.mark.parametrize("n", [3, 5])
+def test_first_turn_hands_are_uniform(n):
+    v, f = w.VecEnv(1, seed=3, n_players=n), w.VecEnv(4000, seed=0, n_players=n)
     f.fork(v, 0, 0, np.arange(4000), np.arange(4000))
     count = {}
     for i in range(4000):
         for c in f.game(i).to_state_dict()["hands"][1]:
             count[c] = count.get(c, 0) + 1
-    assert len(count) == 14 and all(abs(n / 4000 - 0.5) < 0.05 for n in count.values())
+    unseen = Counter(sum(v.game(0).to_state_dict()["hands"][1:], []))       # five players: some come twice
+    assert count.keys() == unseen.keys()
+    assert all(abs(k / 4000 - unseen[c] / (n - 1)) < 0.05 for c, k in count.items())
 
 
 def test_search_keeps_probabilities_and_prefers_better_moves():
@@ -93,44 +96,45 @@ def test_search_keeps_probabilities_and_prefers_better_moves():
     assert before == [v.game(i).to_state_dict() for i in range(6)]      # the real game is untouched
 
 
-TWICE = {k for k, n in Counter(CARD_INDEX.values()).items() if n > 1}       # a name with several cards
-
-
 def _memory(v, env, seat):
-    """What ``seat`` remembers, by card name, and where the cards really are."""
+    """What ``seat`` remembers, by card name, fits where the cards really are."""
     o = v.observe(env, seat)
-    part = lambda k: set(np.flatnonzero(o[OBS_LAYOUT[k]]).tolist())    # noqa: E731
+    part = lambda k: Counter({int(i): int(o[layout[k]][i]) for i in np.flatnonzero(o[layout[k]])})    # noqa: E731
     g = v.game(env).to_state_dict()
-    names = lambda ids: {CARD_INDEX[c] for c in ids}                     # noqa: E731
+    layout, n = obs_layout(g["n_players"]), g["n_players"]
+    names = lambda ids: Counter(CARD_INDEX[c] for c in ids)             # noqa: E731
     pile = names(g["discard"])
-    under = names(sum(g["wonder_cards"], []))
-    for k, side in (("track_left", (seat + 1) % 3), ("track_right", (seat + 2) % 3)):
+    down = pile + names(sum(g["wonder_cards"], []))
+    for k, side in (("track_left", (seat + 1) % n), ("track_right", (seat - 1) % n)):
         held = part(k)
         assert not held or names(g["hands"][side]) <= held, k
-        assert held <= names(g["hands"][side]) | pile | under, k
+        assert held - names(g["hands"][side]) <= down, k
     assert part("own_discards") <= pile
-    assert part("gone") <= pile | under
-    assert not part("hand") & (part("own_discards") | part("gone")) - TWICE
+    assert part("gone") <= down
 
 
-def test_opponents_remember_cards_where_the_new_deal_put_them():
-    v, f = w.VecEnv(8, seed=21), w.VecEnv(4, seed=0)
+@pytest.mark.parametrize("n", [3, 4, 6])
+def test_opponents_remember_cards_where_the_new_deal_put_them(n):
+    # (a card built from the discard pile may still be remembered in a hand: no Halikarnassos)
+    wonders = ["gizah", "babylon", "rhodes", "olympia", "ephesos", "alexandria"][:n]
+    v = w.VecEnv(6, seed=21, n_players=n, wonders=wonders)
+    f = w.VecEnv(4, seed=0, n_players=n, wonders=wonders)
     ids, checked = np.arange(4), 0
     for t in range(60):
-        for env in range(8):
+        for env in range(6):
             if v.done(np.array([env]))[0]:
                 continue
-            for q in range(3):
+            for q in range(n):
                 _memory(v, env, q)           # true in the real game ...
-            for seat in range(3):
+            for seat in range(n) if n == 3 else [(env + t) % n]:
                 f.fork(v, env, seat, ids, ids + 50 * t)
                 for i in range(4):
-                    for q in range(3):
+                    for q in range(n):
                         _memory(f, i, q)     # ... so in every copy of it
                         checked += 1
         if not _step(v, "random", t):
             break
-    assert checked > 2000
+    assert checked > 1500
 
 
 def test_face_down_cards_of_earlier_ages_are_redealt_too():

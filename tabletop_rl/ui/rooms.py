@@ -63,7 +63,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from tabletop_rl.rl.env import make_env
+from tabletop_rl.rl.env import make_env, player_counts
 
 from .play import CANT_REACH, GONE_NAME, PlayError, PlayManager, Session, random_seed
 from .saved import Unavailable
@@ -216,19 +216,41 @@ class RoomManager:
         self._conn_ids = itertools.count(1)
 
     # ------------------------------------------------------------- helpers
-    def _players(self, game: str, options: dict | None) -> int:
-        """The seat count of ``game`` with ``options`` (which must be valid)."""
-        self.play._plugin(game)
+    def _players(self, game: str, options: dict | None) -> tuple[int, dict]:
+        """The seat count of ``game`` with ``options`` (which must be valid), and the
+        options with that count in them if the game has several."""
+        env, options = self.play.table(game, options)
         try:
-            env = make_env(game, **(options or {}))
             env.reset(1)
         except Exception as e:  # noqa: BLE001 - any refusal of the options is the caller's error
             raise PlayError(f"bad options: {e}") from None
-        return env.spec.n_players
+        return env.spec.n_players, options
 
-    def _bot_ids(self, game: str) -> dict[str, str]:
-        """Each bot's id and the name it plays under."""
-        return {b["id"]: f"Bot {b['run']}" if b.get("kind") == "agent" else b["label"] for b in self.play.bots(game)}
+    def _bot_ids(self, game: str, players: int) -> dict[str, str]:
+        """The bots for ``players`` seats: each one's id and the name it plays under."""
+        bots = self.play.bots(game, players)
+        only = sum(b.get("kind") == "agent" for b in bots) == 1        # then its version says nothing
+        return {b["id"]: b["label"] if b.get("kind") != "agent" else "Bot" if only else f"Bot {b['run']}" for b in bots}
+
+    def _resize(self, room: Room, n: int) -> None:
+        """Make it a table for ``n``. Open seats go first, then bots, the last ones first;
+        never a person. Everyone keeps their order, and bots that can't play with ``n``
+        make way for one that can."""
+        people = sum(s.kind == "human" for s in room.seats)
+        if people > n:
+            raise PlayError(f"{people} people have a seat; remove someone to play with {n}", 409)
+        spare = sorted(range(len(room.seats)), key=lambda i: (("open", "bot", "human").index(room.seats[i].kind), -i))
+        gone = set(spare[:max(0, len(room.seats) - n)])
+        stay = [i for i in range(len(room.seats)) if i not in gone]
+        for conn in room.conns.values():
+            if conn.seat is not None:       # sockets belong to people, and people stay
+                conn.seat = stay.index(conn.seat)
+        bots = self._bot_ids(room.game, n)
+        usual = next(iter(bots), None)
+        other = lambda: RoomSeat("bot", bots[usual], bot=usual) if usual else RoomSeat()   # noqa: E731
+        room.seats = [other() if s.kind == "bot" and s.bot not in bots else s for s in (room.seats[i] for i in stay)]
+        room.seats += [RoomSeat() for _ in range(n - len(stay))]
+        room.n_players = n
 
     @staticmethod
     def _seat_index(room: Room, seat: Any) -> int:
@@ -261,7 +283,7 @@ class RoomManager:
         """A new room with its creator (the host) in seat 0.
         Returns ``(room, host_token, seat_token)``."""
         name = clean_name(name)
-        n = self._players(game, options)
+        n, options = self._players(game, options)
         self.cleanup()
         with self._lock:
             if len(self.rooms) >= MAX_ROOMS:
@@ -275,7 +297,7 @@ class RoomManager:
             seats = [RoomSeat() for _ in range(n)]
             seats[0] = RoomSeat("human", name, token_hash=_digest(seat_token), away_since=now, user=user)
             room = Room(id=rid, game=game, title=self.play._plugin(game).title, n_players=n,
-                        options=dict(options or {}), host_hash=_digest(host_token),
+                        options=options, host_hash=_digest(host_token),
                         seats=seats, created=now, touched=now, changed=now, ip=ip)
             self.rooms[rid] = room
         with room.lock:
@@ -474,7 +496,7 @@ class RoomManager:
             elif kind == "bot":
                 if room.state != "lobby":
                     raise PlayError("during a game, replace a player with a bot instead", 409)
-                bots = self._bot_ids(room.game)
+                bots = self._bot_ids(room.game, room.n_players)
                 if bot not in bots:
                     raise PlayError(f"unknown bot {bot!r}")
                 self._drop_seat_conns(room, seat)
@@ -484,7 +506,8 @@ class RoomManager:
             self._changed(room)
 
     def set_options(self, room: Room, body: dict) -> None:
-        """Host, lobby only: ``options`` (game options object or null).
+        """Host, lobby only: ``options`` (game options object or null), whose
+        ``n_players`` sets the number of seats of a game that has several.
         A seed cannot be chosen (it would reveal every hand to the host)."""
         with room.lock:
             if room.state != "lobby":
@@ -496,13 +519,10 @@ class RoomManager:
                 options = body["options"] or {}
                 if not isinstance(options, dict):
                     raise PlayError("options must be an object")
-            n = self._players(room.game, options)
-            if n != len(room.seats):   # a game whose options change its seat count
-                for i in range(n, len(room.seats)):
-                    self._drop_seat_conns(room, i)
-                room.seats = (room.seats + [RoomSeat() for _ in range(n)])[:n]
-                room.n_players = n
-            room.options = dict(options)
+            n, options = self._players(room.game, {"n_players": room.n_players, **options})
+            if n != len(room.seats):
+                self._resize(room, n)
+            room.options = options
             self._changed(room)
 
     def start(self, room: Room) -> None:
@@ -544,7 +564,7 @@ class RoomManager:
                 if away < AWAY_BEFORE_REPLACE:
                     raise PlayError(f"{rs.name} has been away for {int(away)} s; a player can be "
                                     f"replaced after {AWAY_BEFORE_REPLACE} s", 409)
-            if bot not in self._bot_ids(room.game):
+            if bot not in self._bot_ids(room.game, room.n_players):
                 raise PlayError(f"unknown bot {bot!r}")
             name = rs.name or room.session.seats[seat].name
             # swap first: if the bot cannot take the seat, the player keeps it
@@ -553,27 +573,39 @@ class RoomManager:
             room.seats[seat] = RoomSeat("bot", name, bot=bot, replaced_by_bot=True)
             self._after_step(room)
 
-    def act(self, room: Room, token: str | None, index: int, step: int | None = None) -> int:
+    def act(self, room: Room, token: str | None, index: int, then: list[int] | None = None,
+            step: int | None = None) -> int:
         """The move ``index`` by the seat whose token is ``token``; returns that seat."""
         with room.lock:
             seat = self.require_seat(room, token)
             if room.state != "playing":
                 raise PlayError("there is no game in progress", 409)
             self._seen(room, seat)
-            self.play.act(room.session, seat, index, step)
+            self.play.act(room.session, seat, index, then, step)
             self._after_step(room)
             return seat
 
-    def view(self, room: Room, token: str | None) -> dict:
+    def undo(self, room: Room, token: str | None, step: int | None = None) -> int:
+        """Take back the last move of the seat whose token is ``token``."""
+        with room.lock:
+            seat = self.require_seat(room, token)
+            if room.state != "playing":
+                raise PlayError("there is no game in progress", 409)
+            self._seen(room, seat)
+            self.play.undo(room.session, seat, step)
+            self._after_step(room)
+            return seat
+
+    def view(self, room: Room, token: str | None, since: int | None = None) -> dict:
         """The view of the seat whose token is ``token`` (a wrong token is
-        refused), or with no token a spectator's."""
+        refused), or with no token a spectator's (``since`` as in ``PlayManager.view``)."""
         with room.lock:
             seat = self.require_seat(room, token) if token else None
             if room.session is None:
                 raise PlayError("the game has not started", 409)
             if seat is not None:
                 self._seen(room, seat)
-            out = self.play.view(room.session, seat)
+            out = self.play.view(room.session, seat, since)
             out["status"] = self._status(room)
             out["you"] = seat
             out["version"] = room.version
@@ -644,7 +676,9 @@ class RoomManager:
                 "id": room.id, "game": room.game, "game_title": room.title,
                 "renderer": f"/static/{plugin.renderer}",
                 "stylesheet": f"/static/{plugin.stylesheet}" if plugin.stylesheet else None,
-                "n_players": room.n_players, "options": room.options,
+                "n_players": room.n_players, "player_counts": list(player_counts(make_env(room.game))),
+                "options": room.options,
+                "chosen": [c["on"] for c in getattr(plugin, "play_choices", ()) if room.options.get(c["option"])],
                 # the seed determines every hand: shown to everyone once the game is over
                 "seed": room.session.seed if room.state == "over" else None,
                 "state": room.state, "version": room.version, "seats": seats,

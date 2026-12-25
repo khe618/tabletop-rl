@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
 
 from tabletop_rl.ui import play as play_module  # noqa: E402
+from tabletop_rl.rl.env import player_counts  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 from tabletop_rl.ui.play import PlayError, PlayManager  # noqa: E402
 from tabletop_rl.ui.plugins import Registry, discover  # noqa: E402
@@ -202,15 +203,19 @@ def test_a_dead_database_costs_nobody_a_move(tmp_path):
         assert c.get("/api/play/0123456789ab").status_code == 503       # not "gone": it may be there
 
 
-@pytest.mark.parametrize("game", ["seven_wonders", "azul", "carcassonne", "patchwork"])
-def test_every_game_comes_back_the_same(tmp_path, game):
-    """With its trained bots, through JSON, at several moments."""
+@pytest.mark.parametrize("game, players", [("seven_wonders", None), ("seven_wonders", 5), ("azul", None), ("azul", 4), ("carcassonne", None),
+                                           ("patchwork", None)])
+def test_every_game_comes_back_the_same(tmp_path, monkeypatch, game, players):
+    """With its trained bots, through JSON, at several moments. ``players``: not the usual number."""
     if game != GAME:
         pytest.importorskip(f"{game}_core")
+    usual = play_module.make_env(game)
+    if players and players not in player_counts(usual):
+        monkeypatch.setattr(type(usual), "player_counts", (usual.spec.n_players, players), raising=False)
     play = PlayManager(Registry(discover()), tmp_path, MODELS)
     play.samples = 0
-    bot = play.bots(game)[0]["id"]
-    n = play_module.make_env(game).spec.n_players
+    n = players or usual.spec.n_players
+    bot = play.bots(game, n)[0]["id"]
     s = play.new(game, [{"kind": "human", "name": "A"}] + [{"kind": "bot", "bot": bot}] * (n - 1), register=False)
     rng = random.Random(4)
     for turn in range(12):

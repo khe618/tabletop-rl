@@ -13,7 +13,7 @@ from pathlib import Path  # noqa: E402
 
 from tabletop_rl.games.seven_wonders.env import SevenWondersEnv  # noqa: E402
 from tabletop_rl.games.seven_wonders.lookahead import REST, Lookahead, mirror  # noqa: E402
-from tabletop_rl.rl.agents import PolicyAgent, load_npz  # noqa: E402
+from tabletop_rl.rl.agents import PolicyAgent, load_npz, load_params  # noqa: E402
 
 MODEL = Path(__file__).resolve().parents[1] / "models/v2/latest.npz"
 
@@ -40,7 +40,7 @@ def test_the_copy_shows_every_seat_the_same_all_game():
 
 
 def _game(agents, seed):
-    env, rng = SevenWondersEnv(), random.Random(seed)
+    env, rng = SevenWondersEnv(n_players=len(agents)), random.Random(seed)
     env.reset(seed)
     while not env.done:
         acts = {}
@@ -56,6 +56,16 @@ def _game(agents, seed):
 def test_thinks_ahead_through_a_whole_game(params):
     look = Lookahead(params, samples=2, seconds=60)
     _game([PolicyAgent(params, think=look.think)] * 3, 5)
+    st = look.stats()
+    assert st["moves"] > 5 and st["failed"] == st["too_slow"] == 0
+
+
+@pytest.mark.parametrize("n", [4, 7])
+def test_larger_tables_think_ahead_too(n):
+    bot = load_params(MODEL.parents[1] / f"v2-{n}p" / "latest.npz")[0]
+    look = Lookahead(bot, samples=1, seconds=60)
+    assert look.seconds == pytest.approx(60 * 2 / (n - 1))       # the wait for the whole table stays the same
+    _game([PolicyAgent(bot, think=look.think)] + [PolicyAgent(bot)] * (n - 1), 5)
     st = look.stats()
     assert st["moves"] > 5 and st["failed"] == st["too_slow"] == 0
 

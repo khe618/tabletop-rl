@@ -15,7 +15,7 @@ The site is a small HTTP API with a browser front end. An agent plays exactly th
 - Start: `POST {base}/api/play/new` with `{"game": "seven_wonders", "seats": [{"kind": "human", "name": "my-agent"}, {"kind": "bot", "bot": "agent:v2/latest.npz"}, {"kind": "bot", "bot": "agent:v2/latest.npz"}]}`. The reply has `id` and `token`; send the token as the `X-Play-Token` header on later calls.
 - Read: `GET {base}/api/play/{id}/view?seat=0`. Act when `status.waiting` contains your seat; stop when `status.done` is true. Your legal moves are `view.players[0].legal` (or `view.players[0].pay_options` when the game asks how to pay neighbours); each has an `index`.
 - Move: `POST {base}/api/play/{id}/act` with `{"seat": 0, "action_index": <index>}`.
-- Bots available for a game: `GET {base}/api/play/bots?game=seven_wonders`.
+- Bots available for a game: `GET {base}/api/play/bots?game=seven_wonders`. The number of seats sets the number of players: `GET {base}/api/play/games` lists each game's `player_counts`, and `&players=4` gives the bots for a table of four.
 - Limits: unfinished games are kept for up to a week after their last move and rooms for less, there are per-address caps, and the free server sleeps after about 15 idle minutes (the first request then takes several seconds).
 
 ## Blog

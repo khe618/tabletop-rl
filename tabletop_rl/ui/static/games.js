@@ -1,6 +1,6 @@
 // The games page (/games): what is being played right now, then every game.
 
-import { $, esc, gameFactsHtml } from "./common.js";
+import { $, esc } from "./common.js";
 import { friendsHref, getJSON, listedGames, LOAD_ERROR, playHref, shortTitle } from "./site.js";
 
 const LIVE_EVERY = 15;          // seconds between looks at the live games, while the tab is in view
@@ -12,11 +12,12 @@ const picture = (g) => g?.about?.tile || g?.about?.image;
 // ------------------------------------------------------------------ the games
 const item = (g) => {
   const a = g.about, name = esc(shortTitle(g)), pic = picture(g);
+  const facts = [esc(a.players), esc(a.length), g.rules && `<a href="${esc(g.rules)}" target="_blank" rel="noopener">Rules</a>`].filter(Boolean);
   return `<article class="g-card">
     <a class="g-pic" href="${esc(g.hub)}" tabindex="-1" aria-hidden="true">${pic ? `<img src="${esc(pic)}" alt="" loading="lazy">` : esc(g.title[0])}</a>
     <h3><a href="${esc(g.hub)}">${name}</a></h3>
     <p class="g-tag">${esc(a.tagline)}</p>
-    <p class="g-facts">${gameFactsHtml(g)}</p>
+    <p class="g-facts">${facts.map((x) => `<span>${x}</span>`).join("")}</p>
     <div class="s-acts">
       <a class="s-act main" href="${esc(playHref(g))}" aria-label="Play ${name} against the AI">Play the AI</a>
       <a class="s-act" href="${esc(friendsHref(g))}" aria-label="Play ${name} with friends">With friends</a>

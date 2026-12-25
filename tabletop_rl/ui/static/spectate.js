@@ -20,7 +20,7 @@ export function stopWatching() {
 }
 
 export async function watchLive(id, { setRulesGame }) {
-  const w = W = { id, setRulesGame, version: null, ctx: null, ctxKey: "", timer: null, asking: false, changed: Date.now(), over: false };
+  const w = W = { id, setRulesGame, version: null, step: null, ctx: null, ctxKey: "", timer: null, asking: false, changed: Date.now(), over: false };
   document.body.classList.remove("mode-setup");
   document.body.classList.add("mode-play");
   $("step-title").textContent = "Watching";
@@ -88,8 +88,10 @@ async function draw(w, d) {
   const key = JSON.stringify(d.context);
   if (key !== w.ctxKey) { w.ctx = d.context; w.ctxKey = key; }
   const s = d.status;
-  renderer.renderPlay($("board"), d.view, w.ctx, { seat: null, onAct: null, locked: true, waiting: s.waiting, final: s.done ? s.final : null });
+  renderer.renderPlay($("board"), d.view, w.ctx, { seat: null, onAct: null, locked: true, waiting: s.waiting, history: d.history,
+    steps: w.step === null ? [] : d.steps.filter((v) => v.step >= w.step), final: s.done ? s.final : null });
   w.version = d.version;
+  w.step = s.step;
   w.changed = Date.now();
   w.setRulesGame(s.game);
   $("log-meta").textContent = d.game_title;
