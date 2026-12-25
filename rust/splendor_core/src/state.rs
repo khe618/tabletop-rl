@@ -1,6 +1,7 @@
 //! The rules, as in `tabletop_rl/games/splendor/engine.py`, which explains them, for
 //! three players. The state is plain numbers, so a copy is cheap.
 
+use crate::bots::Rng;
 use crate::data::{card, noble, GOLD, N_CARDS, NC};
 use crate::rng::PyRandom;
 
@@ -249,6 +250,32 @@ impl State {
             let margin = (self.seats[p].points as f64 - best).clamp(-clip, clip);
             ((below - above) / (N - 1) as f64) as f32 + (coef * margin) as f32
         })
+    }
+
+    /// Redeal at random what `p` can't know: the order of each deck, and the cards
+    /// the others drew from it into their hands (only their level is public).
+    pub fn redeal(&mut self, p: usize, rng: &mut Rng) {
+        for (lv, deck) in self.decks.iter_mut().enumerate() {
+            let hidden = |r: &Reserved| !r.seen && card(r.card).level == lv;
+            let others = || (0..N).filter(move |&q| q != p);
+            let (mut pool, mut n) = ([0u8; 40], deck.n as usize);
+            pool[..n].copy_from_slice(&deck.cards[..n]);
+            for r in others().flat_map(|q| self.seats[q].hand()).filter(|r| hidden(r)) {
+                pool[n] = r.card;
+                n += 1;
+            }
+            for i in (1..n).rev() {
+                pool.swap(i, rng.below(i + 1));
+            }
+            for q in others() {
+                let seat = &mut self.seats[q];
+                for r in seat.hand[..seat.n_hand as usize].iter_mut().filter(|r| hidden(r)) {
+                    n -= 1;
+                    r.card = pool[n];
+                }
+            }
+            deck.cards[..n].copy_from_slice(&pool[..n]);
+        }
     }
 
     // ---- playing
