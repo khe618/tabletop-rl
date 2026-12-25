@@ -488,7 +488,11 @@ function wire(root) {
     if (e.key === "Escape") { hideTip(); if (ui.told) { endFilm(); return; } if (ui.picked) { ui.picked = null; draw(); } }
   });
   if (matchMedia("(hover: hover)").matches) {
-    root.addEventListener("mouseover", (e) => { const b = e.target.closest("[data-bird]"); if (b && (!b.matches(".bcard") || cut(b))) showTip(b); else hideTip(); });
+    // only where the mouse goes, not what the table puts under one that is still
+    let at = "";
+    const spot = (e) => `${e.clientX},${e.clientY}`;
+    for (const k of ["mousemove", "click"]) root.addEventListener(k, (e) => { at = spot(e); });
+    root.addEventListener("mouseover", (e) => { if (spot(e) === at) return; const b = e.target.closest("[data-bird]"); if (b && (!b.matches(".bcard") || cut(b))) showTip(b); else hideTip(); });
     root.addEventListener("mouseleave", hideTip);
   }
   root.addEventListener("focusin", (e) => { if (e.target.matches("[data-bird]:not(.bcard):focus-visible")) showTip(e.target); });
