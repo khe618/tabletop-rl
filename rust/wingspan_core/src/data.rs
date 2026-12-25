@@ -7,6 +7,8 @@ use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use crate::state::MAX_PLAYERS;
+
 const BIRDS_JSON: &str = include_str!("../../../tabletop_rl/games/wingspan/data/birds.json");
 const BONUS_JSON: &str = include_str!("../../../tabletop_rl/games/wingspan/data/bonus_cards.json");
 const GOALS_JSON: &str = include_str!("../../../tabletop_rl/games/wingspan/data/goals.json");
@@ -256,19 +258,13 @@ pub struct Goal {
     pub back: u8,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct GoalPoints {
-    pub first: u8,
-    pub second: u8,
-    pub tied: u8,
-}
-
 #[derive(Debug)]
 pub struct Data {
     pub birds: Vec<Bird>,
     pub bonus: Vec<Bonus>,
     pub goals: Vec<Goal>,
-    pub goal_points: [GoalPoints; 4],
+    /// By round: points for each place, the first first.
+    pub goal_points: [[u8; MAX_PLAYERS]; 4],
     pub bird_by_id: HashMap<String, u8>,
     pub bonus_by_id: HashMap<String, u8>,
     pub goal_by_id: HashMap<String, u8>,
@@ -570,7 +566,7 @@ fn parse_bonus(v: &Value, birds: &[Bird]) -> Res<Bonus> {
     Ok(Bonus { id, name, condition, scoring })
 }
 
-fn parse_goals(v: &Value) -> Res<(Vec<Goal>, [GoalPoints; 4])> {
+fn parse_goals(v: &Value) -> Res<(Vec<Goal>, [[u8; MAX_PLAYERS]; 4])> {
     let mut o = Obj::new(v, "goals")?;
     let rows = o.get("goals")?.as_array().ok_or("goals: not a list")?;
     let ids: Vec<&str> = rows.iter().filter_map(|g| g["id"].as_str()).collect();
@@ -594,14 +590,14 @@ fn parse_goals(v: &Value) -> Res<(Vec<Goal>, [GoalPoints; 4])> {
         g.end()?;
         goals.push(Goal { id, count, back });
     }
-    let mut points = [GoalPoints::default(); 4];
-    let rows = o.get("two_player_scores")?.as_array().filter(|x| x.len() == 4).ok_or("not four rounds of goal points")?;
+    let mut points = [[0; MAX_PLAYERS]; 4];
+    let rows = o.get("scores")?.as_array().filter(|x| x.len() == 4).ok_or("not four rounds of goal points")?;
     for (i, row) in rows.iter().enumerate() {
         let mut r = Obj::new(row, "goal points")?;
         if r.int("round")? as usize != i + 1 {
             return Err("goal points: rounds out of order".into());
         }
-        points[i] = GoalPoints { first: r.int("first")?, second: r.int("second")?, tied: r.int("tied_first")? };
+        points[i][..3].copy_from_slice(&[r.int("first")?, r.int("second")?, r.int("third")?]);
         r.end()?;
     }
     o.end()?;

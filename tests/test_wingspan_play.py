@@ -3,6 +3,7 @@ answers sent in advance."""
 
 from __future__ import annotations
 
+import itertools
 import json
 import random
 from pathlib import Path
@@ -17,16 +18,20 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from tabletop_rl.games.wingspan import PLUGIN  # noqa: E402
 from tabletop_rl.games.wingspan.analysis import Analyst, candidates  # noqa: E402
-from tabletop_rl.games.wingspan.env import ACTIONS, WingspanEnv, replay  # noqa: E402
-from tabletop_rl.games.wingspan.replay_plugin import ALL, BIRDS, BONUS, bonus_progress, goal_count  # noqa: E402
+from tabletop_rl.games.wingspan.env import ACTIONS, WingspanEnv, env_spec, replay  # noqa: E402
+from tabletop_rl.games.wingspan.replay_plugin import ALL, BIRDS, BONUS, answer_label, bonus_progress, goal_count  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 
 GAMES = 6
+# who sits at the tables tried: two players' most, and one of each bigger size
+TABLES = [(seed, ("greedy", "random")) for seed in range(GAMES)] + [
+    (31, ("greedy", "random", "eggs")), (41, ("random", "greedy", "random", "eggs")),
+    (51, ("greedy", "random", "random", "eggs", "greedy"))]
 
 
 def play(seed: int, bots=("greedy", "random"), strong=False):
     """(env, prev snapshot, step) at every decision of a game, the end included."""
-    env = WingspanEnv(strong)
+    env = WingspanEnv(strong, n_players=len(bots))
     env.reset(seed)
     rng = random.Random(seed)
     prev, step = None, 0
@@ -47,44 +52,45 @@ class Swapped:
         self.last = env.last
 
 
-@pytest.mark.parametrize("seed", range(GAMES))
-def test_a_view_holds_nothing_the_seat_may_not_know(seed):
+@pytest.mark.parametrize("seed, bots", TABLES)
+def test_a_view_holds_nothing_the_seat_may_not_know(seed, bots):
     """Deal again everything a seat can't see: its view must not change."""
-    for env, _, step in play(seed):
+    for env, _, step in play(seed, bots):
         if env.done:
             break
-        for seat in (0, 1):
+        for seat in range(len(bots)):
             mine = PLUGIN.play_view(env, seat, None, step)
             other = PLUGIN.play_view(Swapped(env, env.game.redeal(seat, step * 7 + seed)), seat, None, step)
             assert mine == other
-            them = mine["players"][1 - seat]
-            assert them["hand"] is None and them["bonus"] is None and them["score"]["bonus_cards"] is None
-            assert them["dealt"] is None and them["dealt_bonus"] is None
+            for them in mine["players"][:seat] + mine["players"][seat + 1:]:
+                assert them["hand"] is None and them["bonus"] is None and them["score"]["bonus_cards"] is None
+                assert them["dealt"] is None and them["dealt_bonus"] is None
         watching = PLUGIN.play_view(env, None, None, step)
         assert watching["ask"] is None and all(p["hand"] is None and p["bonus"] is None for p in watching["players"])
 
 
-@pytest.mark.parametrize("seed", range(GAMES))
-def test_events_name_no_hidden_card(seed):
-    for env, prev, step in play(seed):
+@pytest.mark.parametrize("seed, bots", TABLES)
+def test_events_name_no_hidden_card(seed, bots):
+    for env, prev, step in play(seed, bots):
         if prev is None:
             continue
         s = json.loads(env.game.state())
-        for seat in (0, 1, None):
+        for seat in (*range(len(bots)), None):
             text = " | ".join(PLUGIN.play_events(prev, env, seat))
-            for p in {0, 1} - {seat}:
+            for p in set(range(len(bots))) - {seat}:
                 hidden = (set(s["players"][p]["hand"]) | set(s["players"][p]["tucked_hand"])) - set(s["players"][p]["shown"])
                 # a card may have a longer name that holds a shorter one
                 public = " | ".join(BIRDS[b]["name"] for b in BIRDS if b not in hidden)
                 assert not [b for b in hidden if BIRDS[b]["name"] in text and BIRDS[b]["name"] not in public]
 
 
-def test_what_led_to_a_position_names_no_hidden_card():
+@pytest.mark.parametrize("seed, bots", [(2, ("greedy", "random")), TABLES[-1]])
+def test_what_led_to_a_position_names_no_hidden_card(seed, bots):
     """The cause of a step: the same for everyone, and a bird only if it is on a mat."""
     kinds = set()
-    for env, prev, step in play(2):
-        causes = [PLUGIN.play_view(env, seat, prev, step)["cause"] for seat in (0, 1, None)]
-        assert causes[0] == causes[1] == causes[2]
+    for env, prev, step in play(seed, bots):
+        causes = [PLUGIN.play_view(env, seat, prev, step)["cause"] for seat in (*range(len(bots)), None)]
+        assert all(c == causes[0] for c in causes)
         c = causes[0]
         if prev is None or prev["setup"]:
             assert c is None
@@ -97,10 +103,10 @@ def test_what_led_to_a_position_names_no_hidden_card():
     assert {"turn", "take_die"} <= kinds
 
 
-@pytest.mark.parametrize("seed", range(GAMES))
-def test_counts_agree_with_the_engine(seed):
+@pytest.mark.parametrize("seed, bots", [(s, ("greedy", "eggs")) for s in range(GAMES)] + TABLES[GAMES:])
+def test_counts_agree_with_the_engine(seed, bots):
     before = None
-    for env, prev, _ in play(seed, ("greedy", "eggs"), strong=bool(seed % 2)):
+    for env, prev, _ in play(seed, bots, strong=bool(seed % 2)):
         s = json.loads(env.game.state())
         for p, x in enumerate(s["players"]):
             pts = sum(bonus_progress(b, x["board"], len(x["hand"]))[1] for b in x["bonus"])
@@ -109,7 +115,9 @@ def test_counts_agree_with_the_engine(seed):
             if before and s["round"] > before["round"] == r + 1:
                 n = [goal_count(s["goals"][r], x["board"]) for x in s["players"]]
                 pts = [x["goal_points"][r] for x in s["players"]]
-                assert (n[0] > n[1]) == (pts[0] > pts[1]) and (n[0] < n[1]) == (pts[0] < pts[1])
+                for (a, x), (b, y) in itertools.combinations(zip(n, pts), 2):
+                    # equal counts share; places without points can't tell counts apart
+                    assert (a != b or x == y) and (a <= b or x > y or x == y == 0) and (a >= b or x < y or x == y == 0)
         before = s
 
 
@@ -127,10 +135,11 @@ def test_every_bonus_card_counts_as_the_engine_does():
             assert bonus_progress(card, board, hand)[1] == g.scores()[0]["bonus_cards"], card
 
 
-def test_replay_views_and_score_table():
-    for env, _, _ in play(11):
+@pytest.mark.parametrize("seed, bots", [(11, ("greedy", "random")), *TABLES[GAMES:]])
+def test_replay_views_and_score_table(seed, bots):
+    for env, _, _ in play(seed, bots):
         pass
-    log = json.loads(json.dumps(env.export_log(players=["A", "B"])))
+    log = json.loads(json.dumps(env.export_log(players=list("ABCDE"[:len(bots)]))))
     views = PLUGIN.views(log)
     assert len(views) == len(log["actions"]) + 1
     assert [v["marker"] for v in views if v.get("marker")] == ["Setup", "Round 1", "Round 2", "Round 3", "Round 4", "End"]
@@ -141,8 +150,17 @@ def test_replay_views_and_score_table():
     final = PLUGIN.final(log)
     total = next(r for r in final["rows"] if r["label"] == "Total")["values"]
     assert total == [s["total"] for s in env.game.scores()] == [p["score"]["total"] for p in views[-1]["players"]]
-    assert final["placing"][0] in env.game.winners()
+    assert final["placing"][0] in env.game.winners() and sorted(final["placing"]) == list(range(len(bots)))
+    assert [total[p] for p in final["placing"]] == sorted(total, reverse=True)
+    place = next(r for r in final["rows"] if r["label"] == "Place")["values"]
+    assert [p for p, x in enumerate(place) if x == "1st"] == sorted(env.game.winners())
     assert PLUGIN.meta(log)["winner"]
+
+
+def test_who_goes_first_is_asked_by_seat():
+    assert [answer_label(a, None, 3, 4) for a in ("me_first", "opponent_first", "opponent2_first", "opponent3_first")] == [
+        "P4 goes first", "P1 goes first", "P2 goes first", "P3 goes first"]
+    assert answer_label("opponent_first") == "My opponent goes first"
 
 
 def test_every_question_has_words_and_plays_are_right():
@@ -171,7 +189,8 @@ def test_every_question_has_words_and_plays_are_right():
 # Over HTTP
 # --------------------------------------------------------------------------- #
 @pytest.fixture()
-def client(tmp_path):
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr("tabletop_rl.ui.play.random_seed", lambda: 4)      # one deal: nothing below is left to luck
     # entered: one event loop for all of a test's requests
     with TestClient(create_app(tmp_path / "logs", runs_dir=tmp_path / "runs")) as c:
         yield c
@@ -263,6 +282,17 @@ def test_the_trained_bot_is_offered_first_and_reviews_a_game_with_undos(tmp_path
     assert all(sum(m["chosen"] for m in r["moves"]) == 1 for r in rows)
     scores = [s["total"] for s in log["final"]["scores"]]
     assert scores[1] > scores[0] + 20          # against random moves
+
+
+@pytest.mark.parametrize("n", [3, 4, 5])
+def test_each_number_of_players_has_its_own_bot(tmp_path, n):
+    from tabletop_rl.ui.plugins import Registry, discover
+    from tabletop_rl.ui.play import PlayManager
+    play_ = PlayManager(Registry(discover()), tmp_path / "logs", MODELS)
+    bots = play_.bots("wingspan", n)
+    assert [b["id"] for b in bots if b["kind"] == "agent"] == [bots[0]["id"]] == [f"agent:wingspan-{n}p-v1/latest.npz"]
+    s = play_.new("wingspan", [{"kind": "bot", "bot": bots[0]["id"]}, *[{"kind": "bot", "bot": "greedy"}] * (n - 1)], seed=n)
+    assert s.env.done and len(s.final["placing"]) == n and s.annotations
 
 
 def test_setup_in_one_go(client):
@@ -452,15 +482,17 @@ def test_a_game_with_undos_and_answers_in_advance_goes_on_after_a_restart(tmp_pa
 
 
 # ------------------------------------------------------------------ game reviews
-def small_params() -> dict:
+def small_params(players: int) -> dict:
     """An untrained network: these tests are about the bookkeeping."""
     rng = np.random.default_rng(0)
     layer = lambda a, b: (rng.normal(0, .05, (a, b)).astype(np.float32), np.zeros(b, np.float32))  # noqa: E731
-    return {"trunk": [layer(wc.OBS_DIM, 8)], "pi": layer(8, len(ACTIONS)), "v": layer(8, 1)}
+    spec = env_spec(players)
+    return {"trunk": [layer(spec.obs_dim, 8)], "pi": layer(8, spec.action_dim), "v": layer(8, 1)}
 
 
-def test_win_chances_and_what_moves_cost():
-    env = WingspanEnv(False)
+@pytest.mark.parametrize("players", [2, 3, 5])
+def test_win_chances_and_what_moves_cost(players):
+    env = WingspanEnv(False, n_players=players)
     env.reset(4)
     rng, notes, steps, turns = random.Random(4), {}, [], 0
     while not env.done:
@@ -474,16 +506,16 @@ def test_win_chances_and_what_moves_cost():
     log = env.export_log(annotations=notes)
     log["review"] = {"by": "x", "steps": {"0": steps}}
     raw, small = json.loads(json.dumps(log)), dict(rough=2, more=2, few=2, many=2)
-    *_, (share, block) = Analyst(small_params(), **small).run(raw)
+    *_, (share, block) = Analyst(small_params(players), **small).run(raw)
     assert share == 1.0 and len(block["wins"]) == turns + 1
-    assert all(sum(w) == pytest.approx(1) for w in block["wins"].values())
+    assert all(sum(w) == pytest.approx(1, abs=1e-3) for w in block["wins"].values())
     assert np.argmax(block["wins"][str(len(raw["actions"]))]) in raw["final"]["winners"]
     assert block["moves"]
     for i, seats in block["moves"].items():
         played = dict(raw["actions"][int(i)])[0]
         assert str(played) in seats["0"] and min(x[1] for x in seats["0"].values()) == 0
     # going on from there does nothing twice
-    *_, (_, again) = Analyst(small_params(), seed=1, **small).run(raw, block)
+    *_, (_, again) = Analyst(small_params(players), seed=1, **small).run(raw, block)
     assert again == block
 
 

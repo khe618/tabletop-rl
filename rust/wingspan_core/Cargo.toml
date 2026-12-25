@@ -2,7 +2,7 @@
 name = "wingspan_core"
 version = "0.1.0"
 edition = "2021"
-description = "Two-player Wingspan rules engine (base game), exposed to Python via PyO3"
+description = "Wingspan rules engine for two to five players (base game), exposed to Python via PyO3"
 publish = false
 
 [lib]
