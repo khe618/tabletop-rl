@@ -27,6 +27,14 @@ the agents' move probabilities and values as annotations, plus seat names and
 kinds) is written under ``<logs>/play/`` so replay mode lists it, and to the
 database when the server has one (``saved.py``).
 
+Answers in advance. ``act`` takes the seat's next answers too, for a table that
+asks several small questions as one (which cards to keep, how to pay). They are
+given as the questions come up; the first that isn't legal drops the rest.
+
+Undo. A game whose env has ``undo_point(seat)``, ``can_undo(point)`` and
+``undo(point)`` lets a person take back what they last sent, for as long as
+``can_undo`` says that it gives nothing away.
+
 Hidden information is the plugin's job: ``play_view(env, seat, ...)`` must
 return only what ``seat`` may know. This module never sends a seat anything
 else (bot annotations stay server-side until the game is over and saved).
@@ -56,6 +64,7 @@ import secrets
 import threading
 import time
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -265,6 +274,8 @@ class Session:
     annotations: dict[int, dict[int, dict]] = field(default_factory=dict)
     reviewer: Any = None                            # Seat of the agent that reviews people's moves
     reviewed: dict[int, list[int]] = field(default_factory=dict)   # seat -> steps
+    queued: dict[int, list[int]] = field(default_factory=dict)   # answers sent in advance
+    undos: list[dict] = field(default_factory=list)   # what can be taken back, oldest first
     prev: Any = None                                # plugin snapshot before the last step
     history: list[list[str]] = field(default_factory=list)  # per seat
     public_history: list[str] | None = None         # a spectator's (online rooms only)
@@ -294,6 +305,16 @@ def _choices(before: str, env) -> str:
     for p in env.to_act():
         h.update(b"%d:" % p + np.packbits(np.asarray(env.legal_mask(p), dtype=bool)).tobytes())
     return h.hexdigest()
+
+
+def number_bots(seats: list[Seat]) -> None:
+    """Tell bots with the same name apart: "Bot v2 1", "Bot v2 2"."""
+    names = Counter(x.name for x in seats if x.kind == "bot")
+    seen: Counter = Counter()
+    for x in seats:
+        if x.kind == "bot" and names[x.name] > 1:
+            seen[x.name] += 1
+            x.name = f"{x.name} {seen[x.name]}"
 
 
 class PlayManager:
@@ -337,7 +358,8 @@ class PlayManager:
                 except ValueError:   # a plugin without a GameEnv cannot be played
                     continue
                 out.append({"name": p.name, "title": p.title, "n_players": env.spec.n_players,
-                            "player_counts": list(player_counts(env))})
+                            "player_counts": list(player_counts(env)),
+                            **({"choices": p.play_choices} if getattr(p, "play_choices", None) else {})})
         return out
 
     def table(self, game: str, options: dict | None = None, players: int | None = None) -> tuple[Any, dict]:
@@ -370,7 +392,9 @@ class PlayManager:
         default bot first."""
         env, _ = self.table(game, players=players)
         out = self.agents.listing(game, env.spec.n_players)
-        out += [{"id": n, "kind": "scripted", "label": f"{n} (scripted)"} for n in env.scripted_names]
+        first = getattr(self.registry.by_name[game], "first_bot", None)
+        out += [{"id": n, "kind": "scripted", "label": f"{n} (scripted)"}
+                for n in sorted(env.scripted_names, key=lambda n: n != first)]
         return out
 
     # ------------------------------------------------------------- thinking ahead
@@ -431,6 +455,7 @@ class PlayManager:
         ``sessions`` (so the hot-seat endpoints cannot reach it; online rooms
         own theirs) and it also keeps a spectator's history."""
         plugin = self._plugin(game)
+        options = {**getattr(plugin, "play_options", {}), **(options or {})}
         env, _ = self.table(game, options, len(seats))
         n = len(seats)
         if seed is None:
@@ -449,6 +474,7 @@ class PlayManager:
         first = next((x for x in made if x.kind == "human"), None)
         if first is not None:
             first.user = user
+        number_bots(made)
         try:
             env.reset(seed)
         except ValueError as e:         # e.g. an option meant for another number of players
@@ -487,7 +513,7 @@ class PlayManager:
             "token": s.token_hash,
             "seats": [{"kind": x.kind, "name": GONE_NAME if x.user in self._gone else x.name, "bot": x.bot,
                        "user": None if x.user in self._gone else x.user, "late": x.late} for x in s.seats],
-            "moves": s.moves, "chosen": s.chosen, "choices": _choices(s.choices, s.env),
+            "moves": s.moves, "chosen": s.chosen, "queued": s.queued, "choices": _choices(s.choices, s.env),
             "annotations": s.annotations, "reviewed": s.reviewed,
             "reviewer": s.reviewer.bot if s.reviewer else None,
         }
@@ -559,6 +585,7 @@ class PlayManager:
             self._step(s, picks)
         s.chosen = {int(p): int(a) for p, a in d["chosen"].items()}
         check(s.chosen)
+        s.queued = {int(p): [int(a) for a in v] for p, v in d.get("queued", {}).items()}
         if env.done or _choices(s.choices, env) != d["choices"]:
             raise ValueError("the choices are not the same")
         return s
@@ -617,8 +644,10 @@ class PlayManager:
             raise PlayError("this game belongs to another browser (bad or missing token)", 403)
 
     # ------------------------------------------------------------- acting
-    def act(self, s: Session, seat: int, index: int, step: int | None = None) -> None:
-        """``step``: the decision the player was looking at, if known. After a
+    def act(self, s: Session, seat: int, index: int, then: list[int] | None = None,
+            step: int | None = None) -> None:
+        """Seat ``seat`` answers ``index``, and ``then`` to what it is asked next.
+        ``step``: the decision the player was looking at, if known. After a
         restart the game may be a move behind what they saw."""
         with s.lock:
             if s.env.done:
@@ -636,9 +665,30 @@ class PlayManager:
             mask = s.env.legal_mask(seat)
             if not (0 <= index < len(mask)) or not mask[index]:
                 raise PlayError(f"action {index} is not legal for seat {seat}")
+            if hasattr(s.env, "undo_point"):
+                s.undos.append({"seat": seat, "point": s.env.undo_point(seat), "step": s.step, "prev": s.prev, "choices": s.choices,
+                                "history": list(s.history), "public_history": s.public_history})
+            s.queued[seat] = [int(a) for a in then or []]
             s.chosen[seat] = int(index)
             self._review(s, seat)
             self._advance(s)
+            s.undos = [u for u in s.undos if not s.env.done and s.env.can_undo(u["point"])]
+
+    def undo(self, s: Session, seat: int, step: int | None = None) -> None:
+        """Take back what ``seat`` last sent (``step`` as in ``act``)."""
+        with s.lock:
+            if step is not None and step != s.step:
+                raise PlayError("the table has changed; look again", 409)
+            if not s.undos or s.undos[-1]["seat"] != seat or s.seats[seat].kind != "human":
+                raise PlayError("there is nothing to take back", 409)
+            u = s.undos.pop()
+            s.env.undo(u["point"])
+            s.step, s.prev, s.history, s.public_history = u["step"], u["prev"], u["history"], u["public_history"]
+            s.choices, s.chosen, s.queued = u["choices"], {}, {}
+            del s.moves[s.step:]
+            s.annotations = {i: a for i, a in s.annotations.items() if i < s.step}
+            s.reviewed = {p: kept for p, v in s.reviewed.items() if (kept := [i for i in v if i < s.step])}
+            self._keep(s)
 
     def set_seat_bot(self, s: Session, seat: int, bot: str) -> None:
         """Hand seat ``seat`` to bot ``bot`` mid-game (it keeps the seat's
@@ -651,6 +701,8 @@ class PlayManager:
             old = s.seats[seat]
             s.seats[seat] = self._bot_seat(s.game, s.env, s.seed, seat, str(bot or ""), old.name)
             s.seats[seat].user = old.user
+            s.queued.pop(seat, None)
+            s.undos = []
             self._advance(s)
 
     def set_seat_human(self, s: Session, seat: int, name: str, user: int | None = None) -> None:
@@ -701,7 +753,17 @@ class PlayManager:
             pending = env.to_act()
             for p in pending:
                 seat = s.seats[p]
-                if seat.kind != "bot" or p in s.chosen:
+                if p in s.chosen:
+                    continue
+                if seat.kind != "bot":
+                    ahead = s.queued.get(p)
+                    if ahead:
+                        a, mask = ahead.pop(0), env.legal_mask(p)
+                        if 0 <= a < len(mask) and mask[a]:
+                            s.chosen[p] = a
+                            self._review(s, p)
+                        else:
+                            ahead.clear()
                     continue
                 if seat.agent:
                     a, ann = seat.policy.act_annotated(env, p, seat.rng)
@@ -810,6 +872,7 @@ class PlayManager:
             # humans who still owe a choice for the current decision
             "waiting": [p for p in pending if s.seats[p].kind == "human" and p not in s.chosen],
             "chosen": sorted(p for p in s.chosen if s.seats[p].kind == "human"),
+            "undo": s.undos[-1]["seat"] if s.undos and not env.done else None,   # who may take something back
             "done": env.done,
             "log_path": s.log_path,
             "final": s.final,

@@ -35,6 +35,7 @@ observation says which.
 
 from __future__ import annotations
 
+import json
 import random
 from typing import Mapping, Sequence
 
@@ -99,6 +100,25 @@ class WingspanEnv:
         acts = {int(p): int(a) for p, a in actions.items()}
         self.game.step(acts)
         self._actions.append(acts)
+
+    def undo_point(self, seat: int) -> tuple:
+        """Where ``seat`` could come back to (``can_undo``, ``undo``)."""
+        return seat, len(self._actions), self.game.copy(), self._reveals()
+
+    def can_undo(self, point: tuple) -> bool:
+        """Whether only ``point``'s seat has answered since, it is to answer again,
+        and nothing hidden or random has been revealed."""
+        seat, n, _, reveals = point
+        return (n < len(self._actions) and self.to_act() == [seat]
+                and all(list(s) == [seat] for s in self._actions[n:]) and self._reveals() == reveals)
+
+    def undo(self, point: tuple) -> None:
+        _, n, game, _ = point
+        self.game = game.copy()
+        del self._actions[n:]
+
+    def _reveals(self) -> int:
+        return json.loads(self.game.state())["reveals"]
 
     def rewards(self) -> np.ndarray:
         return self.game.rewards(self.margin_coef, self.margin_clip)
