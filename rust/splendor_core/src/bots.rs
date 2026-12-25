@@ -66,13 +66,13 @@ fn best<T, K: PartialOrd>(xs: impl Iterator<Item = T>, key: impl Fn(&T) -> K) ->
 
 /// Gems still missing per color, gold aside.
 fn missing(s: &State, c: u8) -> Gems {
-    let me = &s.seats[s.turn];
+    let me = &s.seats()[s.turn];
     std::array::from_fn(|i| card(c).cost[i].saturating_sub(me.bonus[i] + me.tokens[i]))
 }
 
 /// About how many turns of taking gems that is.
 fn turns(s: &State, miss: &Gems) -> f64 {
-    let gold = s.seats[s.turn].tokens[GOLD] as i32;
+    let gold = s.seats()[s.turn].tokens[GOLD] as i32;
     let total = miss.iter().sum::<u8>() as i32 - gold;
     if total <= 0 {
         return 0.0;
@@ -89,8 +89,8 @@ fn places(s: &State) -> impl Iterator<Item = (usize, u8)> + '_ {
 /// What one more card of each color is worth, in points.
 fn color_worth(s: &State) -> [f64; NC] {
     let mut out = [0.0; NC];
-    let bonus = &s.seats[s.turn].bonus;
-    let lead = s.seats.iter().map(|q| q.points).max().unwrap();
+    let bonus = &s.seats()[s.turn].bonus;
+    let lead = s.seats().iter().map(|q| q.points).max().unwrap();
     let early = (1.0 - lead as f64 / GOAL as f64).max(0.0);
     for (_, c) in places(s) {
         let k = card(c);
@@ -98,7 +98,7 @@ fn color_worth(s: &State) -> [f64; NC] {
             out[i] += (0.06 + 0.035 * k.points as f64) * early;
         }
     }
-    for k in s.nobles.into_iter().flatten() {
+    for &k in s.nobles().iter().flatten() {
         let need: Gems = std::array::from_fn(|i| noble(k)[i].saturating_sub(bonus[i]));
         let all = need.iter().sum::<u8>() as f64;
         for i in (0..NC).filter(|&i| need[i] > 0) {
@@ -110,7 +110,7 @@ fn color_worth(s: &State) -> [f64; NC] {
 
 /// The gems worth most to the wanted cards (weight, missing).
 fn pay_towards(s: &State, wants: &[(f64, Gems)], legal: Mask) -> Option<usize> {
-    let room = TOKEN_LIMIT.saturating_sub(s.seats[s.turn].total());
+    let room = TOKEN_LIMIT.saturating_sub(s.seats()[s.turn].total());
     let (mut choice, mut most) = (None, 0.0);
     for a in (0..RESERVE).filter(|&a| has(legal, a)) {
         let gems: Gems = std::array::from_fn(|c| if a < PAIR { TAKES[a] >> c & 1 } else { 2 * u8::from(a - PAIR == c) });
@@ -128,7 +128,7 @@ fn pay_towards(s: &State, wants: &[(f64, Gems)], legal: Mask) -> Option<usize> {
 
 /// Give back the gem least needed for `target`, and gold last.
 fn give(s: &State, target: Option<u8>) -> usize {
-    let me = &s.seats[s.turn];
+    let me = &s.seats()[s.turn];
     let cost = target.map_or([0; NC], |c| card(c).cost);
     let over = |c: usize| me.tokens[c] as i32 - cost[c].saturating_sub(me.bonus[c]) as i32;
     GIVE + best((0..NC).filter(|&c| me.tokens[c] > 0), |&c| (over(c), me.tokens[c])).unwrap_or(GOLD)
@@ -150,7 +150,7 @@ fn planner(s: &State) -> usize {
         Phase::Noble => return first(legal),
         _ => {}
     }
-    let me = &s.seats[s.turn];
+    let me = &s.seats()[s.turn];
     let worth = color_worth(s);
     let mut plans: Vec<Plan> = places(s)
         .map(|(place, c)| {

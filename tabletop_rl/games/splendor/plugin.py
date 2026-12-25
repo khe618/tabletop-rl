@@ -153,7 +153,7 @@ class SplendorPlugin:
     @staticmethod
     def _replay(log: dict):
         """The game before every step, then finished. Always the same env object."""
-        env = SplendorEnv()
+        env = SplendorEnv(n_players=len(log["players"]))
         env.reset(log["seed"])
         yield env
         for p, a in log["actions"]:
@@ -168,12 +168,12 @@ class SplendorPlugin:
     @staticmethod
     def _placing(env: SplendorEnv) -> list[int]:
         keys = env.state.rank_keys()
-        return sorted(range(N), key=lambda p: keys[p], reverse=True)
+        return sorted(range(env.n), key=lambda p: keys[p], reverse=True)
 
     def meta(self, log: dict) -> dict[str, Any]:
         names, winner = self._names(log), None
         if log.get("final"):
-            best = max(range(N), key=lambda p: (log["final"][p]["total"], -log["final"][p]["bought"]))
+            best = max(range(len(names)), key=lambda p: (log["final"][p]["total"], -log["final"][p]["bought"]))
             winner = f"{names[best]} ({log['final'][best]['total']})"
         return {"title": " vs ".join(log["players"]), "seed": log["seed"], "players": names, "winner": winner,
                 "decisions": len(log["actions"]), "annotated": bool(log.get("annotations"))}
@@ -263,7 +263,7 @@ class SplendorPlugin:
                 "hand": [{"level": g.CARDS[c].level, "card": c if seen or s.done or _sees(viewer, p) else None,
                           "secret": not seen} for c, seen in s.hand[p]],
                 "recent": [event_text(e, viewer) for e in env.recent(p)],
-            } for p in range(N)],
+            } for p in range(env.n)],
             "events": self._events(env, viewer),
         }
 

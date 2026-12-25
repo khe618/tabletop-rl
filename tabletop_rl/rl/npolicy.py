@@ -78,6 +78,14 @@ def _items_out(it: dict, h: np.ndarray, x: np.ndarray, logits: np.ndarray) -> No
         at += k
 
 
+def obs_dim(params: dict) -> int:
+    """How long the observations are that this network reads."""
+    it = params.get("items")
+    if it:
+        return len(it["rest"]) + sum(k * width for (_, k, width, _), _, _ in it["groups"])
+    return params["trunk"][0][0].shape[0]
+
+
 def forward(params: dict, obs: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """``(masked_logits (n, A) float32, value (n,) float32)``."""
     h = np.asarray(obs, dtype=np.float32)
