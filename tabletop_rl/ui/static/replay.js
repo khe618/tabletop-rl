@@ -222,7 +222,7 @@ function movesTable(r, all) {
     : r.moves.filter((m, i) => all || i < 5 || m.chosen);
   const cost = (m) => (m.win == null ? "" : m === best ? evLoss(0) : m.clear ? `<b class="rv-loss">${evLoss(m.loss)}</b>` : `<span title="Too close to the best move to be sure">≈ ${evLoss(m.loss)}</span>`);
   return `<div class="ann-player"><div class="mt${known ? " ev" : ""}">
-    <div class="mt-head"><span class="mt-who" style="--c:var(--seat-${(r.seat % 6) + 1})"><i></i>${esc(seatName(ui.data.meta?.players?.[r.seat] || r.player))}</span>${known ? `<span title="${esc(EV_HELP)}">EV loss</span>` : ""}<span title="How often the bot plays the move">Frequency</span></div>
+    <div class="mt-head"><span class="mt-who" style="--c:var(--seat-${(r.seat % 7) + 1})"><i></i>${esc(seatName(ui.data.meta?.players?.[r.seat] || r.player))}</span>${known ? `<span title="${esc(EV_HELP)}">EV loss</span>` : ""}<span title="How often the bot plays the move">Frequency</span></div>
     ${moves.map((m) => `<div class="mt-row${m.chosen ? " chosen" : ""}"><span class="lbl" title="${esc(m.label)}">${esc(m.label)}${m.chosen ? " <em>played</em>" : ""}</span>
       ${known ? `<span class="mt-cost">${cost(m)}</span>` : ""}<span class="mt-p">${percent(m.p)}</span>
       <i class="mt-bar"><i style="width:${(m.p * 100).toFixed(1)}%"></i></i></div>`).join("")}</div></div>`;
