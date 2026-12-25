@@ -104,10 +104,14 @@ class CatanPlugin:
     about: dict[str, Any] = {
         "tagline": "Settle an island of hexes, trade what you have for what you need, and be the first to ten points.",
         "players": "4 players",
-        "length": "about 15 rounds",
+        "length": "about 18 rounds",
+        "tile": "/static/games/catan_tile.jpg",
         "sample": "@samples/catan/catan-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py
-        "learned": ("It began by watching a simple scripted player, and then learned by playing against itself. "
-                    "Nobody told it where to settle or which trades are good: it does what won it games."),
+        "official_rules": "https://cdn.shopify.com/s/files/1/0024/8617/3749/files/catan-25th-rules_eng-200313.pdf",
+        "learned": ("It began by watching a simple scripted player, and then played 72,000 games, mostly against itself. Nobody told it "
+                    "where to settle or which trades are good: it does what won it games. Against three scripted players, it wins 49% of "
+                    "games, where 25% is even. Before a move, it plays its likeliest choices a turn ahead a few times, each time with other "
+                    "dice and other guesses at the cards it can’t see."),
         "credit": ("An unofficial fan version of Catan, designed by Klaus Teuber. Not affiliated with or endorsed by Catan GmbH or "
                    "Catan Studio. The rules are those of the base game; the artwork and the words are this site’s own."),
     }

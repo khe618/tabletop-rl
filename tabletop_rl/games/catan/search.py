@@ -22,7 +22,7 @@ from tabletop_rl.rl.npolicy import forward
 
 from .env import BOTS, MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, N_PLAYERS, OBS_DIM, _cc
 
-HORIZON = 12       # of the player's own decisions, a turn or two
+HORIZON = 6        # of the player's own decisions, about a turn
 
 
 def make(n: int) -> _cc.VecEnv:
