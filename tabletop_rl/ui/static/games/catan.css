@@ -23,9 +23,9 @@
 :where(.game-catan) .ct-land { stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; }
 :where(.game-catan) .ct-token rect { fill: #fffdf6; stroke: var(--ink); stroke-width: 2; }
 :where(.game-catan) .ct-token text { font-size: 25px; font-weight: 800; text-anchor: middle; fill: var(--ink); }
-:where(.game-catan) .ct-token path { stroke: var(--ink); stroke-width: 3.5; }
+:where(.game-catan) .ct-token circle { fill: var(--ink); }
 :where(.game-catan) .ct-red text { fill: #c92a17; }
-:where(.game-catan) .ct-red path { stroke: #c92a17; }
+:where(.game-catan) .ct-red circle { fill: #c92a17; }
 :where(.game-catan) .ct-hit-now rect { fill: #ffb45e; stroke-width: 3.5; }
 :where(.game-catan) .ct-dock > path { fill: none; stroke: #8d6540; stroke-width: 6; stroke-linejoin: round; stroke-dasharray: 5 3; }
 :where(.game-catan) .ct-dock rect { fill: #fff; stroke: var(--ink); stroke-width: 2; }
@@ -57,13 +57,8 @@
 :where(.game-catan) .ct-dice b { font-size: 25px; margin-left: 4px; }
 :where(.game-catan) .ct-bank span { display: flex; align-items: center; gap: 4px; padding: 1px 7px 1px 3px; border-radius: 6px; background: #eef4fb; color: var(--ink); font-weight: 700; }
 
-/* costs and trading, under the chart */
+/* cards and trading, under the island */
 :where(.game-catan) .ct-desk { grid-area: desk; display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; justify-content: space-between; padding: 8px 12px; border-top: 3px solid var(--ink); }
-:where(.game-catan) .ct-costs { display: flex; flex-wrap: wrap; gap: 4px 18px; }
-:where(.game-catan) .ct-cost { display: flex; align-items: center; gap: 6px; color: var(--soft); }
-:where(.game-catan) .ct-cost > span { display: flex; gap: 5px; }
-:where(.game-catan) .ct-paid { color: var(--ink); font-weight: 800; }
-:where(.game-catan) button.ct-cost { padding: 3px 9px; border: 2px solid var(--ink); border-radius: 7px; background: var(--mark); }
 :where(.game-catan) .ct-cards { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 :where(.game-catan) .ct-choice small { margin-left: 2px; color: var(--soft); }
 :where(.game-catan) .ct-deals span { color: var(--soft); }
@@ -104,6 +99,16 @@
 :where(.game-catan) .ct-yes { padding: 0 7px; border-radius: 5px; background: var(--mark); font-size: 14px; }
 :where(.game-catan) .ct-hand { display: flex; justify-content: space-between; margin: 3px 0; font-size: 18px; font-weight: 700; }
 :where(.game-catan) .ct-hand .ct-i { margin-right: 3px; }
+:where(.game-catan) .ct-build { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin: 6px 0 5px; }
+:where(.game-catan) .ct-build > * { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 4px 2px 5px; border: 2px solid transparent; border-radius: 7px; background: #eaf0f8; color: var(--soft); }
+:where(.game-catan) .ct-build b { display: grid; justify-items: center; font-size: 13px; line-height: 1.1; }
+:where(.game-catan) .ct-build b .ct-i { width: 24px; height: 24px; }
+:where(.game-catan) .ct-cost { display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 1px 2px; max-width: 58px; min-height: 35px; }
+:where(.game-catan) .ct-cost .ct-i { display: block; width: 17px; height: 17px; }
+:where(.game-catan) .ct-cost i { flex-basis: 100%; }
+:where(.game-catan) .ct-lack { opacity: .4; }
+:where(.game-catan) .ct-build .ct-paid { border-color: var(--ink); background: #fff; color: var(--ink); }
+:where(.game-catan) .ct-build button.ct-paid { background: var(--mark); }
 :where(.game-catan) .ct-shut { color: var(--soft); font-size: 16px; }
 :where(.game-catan) .ct-facts { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 14.5px; color: var(--soft); }
 :where(.game-catan) .ct-facts .ct-i { width: 18px; height: 18px; margin-right: 2px; vertical-align: -4px; }
@@ -126,7 +131,8 @@
 :where(.game-catan).ct-tall .ct-seat { margin: 8px 8px 0; }
 :where(.game-catan).ct-tall .ct-seat:last-child { margin-bottom: 12px; }
 :where(.game-catan).ct-tall .ct-desk { padding: 8px; }
-:where(.game-catan).ct-tall .ct-costs { gap: 4px 12px; font-size: 15px; }
+:where(.game-catan).ct-tall .ct-desk { order: 1; margin-top: 8px; }
+:where(.game-catan).ct-tall .ct-seat:not(.ct-mine) { order: 2; }
 
 /* the home page's board: the island and the scores only */
 :where(.game-catan).ct-demo { grid-template: "map" minmax(0, 1fr) "side" auto / minmax(0, 1fr); overflow: hidden; }

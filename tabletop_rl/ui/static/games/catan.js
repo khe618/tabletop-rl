@@ -17,7 +17,8 @@ const none = () => [0, 0, 0, 0, 0];
 const [HALF, SIDE] = [57, 33];     // half the width of a hex, and half its side
 const NARROW = 700;
 const SHOWN = .03;                 // odds below this aren't drawn
-const PIPS = (n) => 6 - Math.abs(7 - n);
+const PIPS = (n) => 6 - Math.abs(7 - n);      // of the 36 ways two dice fall
+const dots = (n) => Array.from({ length: PIPS(n) }, (_, i) => `<circle cx="${f1((i - (PIPS(n) - 1) / 2) * 7.4)}" cy="12" r="2.8"/>`).join("");
 
 const ui = { box: null, view: null, ctx: null, opts: {}, play: false, me: null, legal: [], onAct: null, step: null, pick: null, give: none(), get: none(), queue: [], wide: true };
 
@@ -54,11 +55,11 @@ function mapSvg() {
   let land = "", roads = "", built = "", spots = "";
   ctx.hexes.forEach((c, h) => {
     const t = view.terrain[h], n = view.tokens[h], [x, y] = center(c), can = marks.find((m) => m.hex === h), here = view.robber === h;
-    const about = `${t < 5 ? ctx.resources[t] : "Desert"}${n ? `, on a ${n}` : ""}${here ? ", with the robber" : ""}`;
+    const about = `${t < 5 ? ctx.resources[t] : "Desert"}${n ? `, on a ${n}: ${PIPS(n)} of 36 rolls` : ""}${here ? ", with the robber" : ""}`;
     land += `<g class="ct-hex${state(can)}${next?.hex === h ? " ct-next" : ""}" ${choose(can) || `role="img"`} aria-label="${can ? "Move the robber here: " : ""}${about}"><title>${about}</title>
       <path class="ct-land" d="${hexPath(h, .965)}" fill="${LAND[t]}"/><g transform="translate(${f1(x)} ${f1(y - 14)})">${scene(t)}</g>
-      ${n ? `<g class="ct-token${n === 6 || n === 8 ? " ct-red" : ""}${n === sumNow && !here ? " ct-hit-now" : ""}" transform="translate(${f1(x)} ${f1(y + 25)})"><rect x="-21" y="-16" width="42" height="33" rx="7"/><text y="7">${n}</text><path d="M${-2.5 * PIPS(n)} 12h${5 * PIPS(n)}"/></g>` : ""}
-      ${here ? `<g transform="translate(${f1(x + (n ? 33 : 0))} ${f1(y + (n ? 18 : 22))}) scale(1.150)">${robber()}</g>` : ""}</g>`;
+      ${n ? `<g class="ct-token${n === 6 || n === 8 ? " ct-red" : ""}${n === sumNow && !here ? " ct-hit-now" : ""}" transform="translate(${f1(x)} ${f1(y + 25)})"><rect x="-22" y="-18" width="44" height="37" rx="8"/><text y="4">${n}</text>${dots(n)}</g>` : ""}
+      ${here ? `<g transform="translate(${f1(x + (n ? 38 : 0))} ${f1(y + (n ? 18 : 22))}) scale(1.150)">${robber()}</g>` : ""}</g>`;
   });
   const coast = ctx.hexes.map((_, h) => `<path d="${hexPath(h, 1.150)}"/>`).join("");
   const docks = ctx.harbors.map((e, k) => {
@@ -152,6 +153,23 @@ function oddsHtml() {
 }
 
 // ------------------------------------------------------------------ the players
+// What you can build, under your own cards: a drawing for every card it costs, faint while you lack it.
+function buildHtml() {
+  const { view, ctx, me } = ui, q = view.seats[me], buy = find("buy");
+  if (!ui.play || ui.opts.seat == null || !q.hand || view.over) return "";
+  const things = [["road", "Road", seatIcon(me, "road"), q.left[2]], ["settlement", "Settlement", seatIcon(me, "house"), q.left[0]],
+    ["city", "City", seatIcon(me, "town"), q.left[1]], ["dev", "Card", cardIcon(), view.deck]];
+  return `<div class="ct-build" role="group" aria-label="What you can build">${things.map(([k, name, pic, left]) => {
+    const cost = ctx[k], paid = left > 0 && cost.every((n, r) => q.hand[r] >= n);
+    const cards = cost.flatMap((n, r) => Array.from({ length: n }, (_, i) => `<span class="${i < q.hand[r] ? "" : "ct-lack"}">${icon(r)}</span>`));
+    if (cards.length > 3) cards.splice(2, 0, "<i></i>");       // on to a second row
+    const words = `${k === "dev" ? "Development card" : name}: ${cost.map((n, r) => (n ? `${n} ${resName(r)}` : "")).filter(Boolean).join(", ")}. ${left} left`;
+    const inside = `<b>${pic}${name}</b><span class="ct-cost">${cards.join("")}</span>`, cls = paid ? "ct-paid" : "";
+    return k === "dev" && buy ? `<button type="button" class="${cls}" data-act="${buy.index}" title="Buy one. ${words}" aria-label="Buy a ${words}">${inside}</button>`
+      : `<div class="${cls}" role="img" title="${words}" aria-label="${words}">${inside}</div>`;
+  }).join("")}</div>`;
+}
+
 function seatHtml(p) {
   const { view, ctx, me } = ui, q = view.seats[p], on = view.to_act.includes(p);
   const said = view.phase === "pick" || view.phase === "answer" ? (view.yes[p] ? `<span class="ct-yes">Says yes</span>` : "") : "";
@@ -163,13 +181,14 @@ function seatHtml(p) {
     q.played[0] ? `<span class="${view.army === p ? "ct-best" : ""}" title="Knights played${view.army === p ? ": the largest army, 2 points" : ""}">${many(q.played[0], "knight")}</span>` : "",
     `<span class="${view.longest === p ? "ct-best" : ""}" title="Longest road${view.longest === p ? " of all, 2 points" : ""}">Road ${q.road_len}</span>`,
   ].join("");
-  return `<section class="ct-seat ct-b${p}${on ? " ct-on" : ""}">
+  const build = p === me ? buildHtml() : "";
+  return `<section class="ct-seat ct-b${p}${on ? " ct-on" : ""}${build ? " ct-mine" : ""}">
     <h3><span>${nameOf(p)}${ui.play && p === me && !isYou(p) && ui.opts.seat != null ? " (you)" : ""}</span>${said}<b title="Points, of the ${ctx.win} it takes to win">${q.points}<small>/${ctx.win}</small></b></h3>
-    <p class="ct-hand${q.hand ? "" : " ct-shut"}">${hand}</p><p class="ct-facts">${facts}</p>
+    <p class="ct-hand${q.hand ? "" : " ct-shut"}">${hand}</p>${build}<p class="ct-facts">${facts}</p>
     ${q.news.length ? `<p class="ct-news">${named(q.news.join(". "))}.</p>` : ""}</section>`;
 }
 
-// ------------------------------------------------------------------ the desk: costs, cards and trading
+// ------------------------------------------------------------------ the desk: cards and trading
 const sameOffer = ([a, b]) => String(a) === String(ui.give) && String(b) === String(ui.get);
 // the moves that make the offer, or why it can't be made
 function offerMoves() {
@@ -187,31 +206,26 @@ function offerMoves() {
 
 function deskHtml() {
   const { view, ctx, me, give, get } = ui, q = view.seats[me], hand = q.hand;
-  if (!hand) return "";
-  const buy = find("buy");
-  const costs = [["road", "Road", seatIcon(me, "road")], ["settlement", "Settlement", seatIcon(me, "house")], ["city", "City", seatIcon(me, "town")], ["dev", "Card", cardIcon()]].map(([k, name, pic], i) => {
-    const inside = `${pic}${name}<span>${amounts(ctx[k])}</span>`, paid = ctx[k].every((n, r) => hand[r] >= n) ? " ct-paid" : "";
-    const left = i < 3 ? ` title="${[q.left[2], q.left[0], q.left[1]][i]} left to build"` : "";
-    return k === "dev" && buy ? `<button type="button" class="ct-cost ct-paid" data-act="${buy.index}" title="Buy a development card">${inside}</button>` : `<span class="ct-cost${paid}"${left}>${inside}</span>`;
-  }).join("");
+  if (!hand || !ui.play || ui.opts.seat == null || view.over) return "";
   const cards = q.dev.flatMap((n, k) => {
     const all = n + q.fresh[k], can = find("play", { dev: k });
     if (!all) return [];
     const why = k === 4 ? "A point, hidden until you win" : q.fresh[k] && !n ? "From your next turn on" : view.dev_played ? "One a turn" : "Not now";
     return [`<button type="button" ${can ? `data-act="${can.index}"` : "disabled"} title="${can ? `Play ${ctx.devs[k]}` : why}">${ctx.devs[k]}${all > 1 ? ` × ${all}` : ""}</button>`];
   }).join("");
-  const top = `<div class="ct-costs">${costs}</div>${cards && ui.play ? `<div class="ct-cards"><em>Your cards</em>${cards}</div>` : ""}`;
-  if (!find("end")) return `<div class="ct-desk">${top}</div>`;
+  const top = cards ? `<div class="ct-cards"><em>Your cards</em>${cards}</div>` : "", open = !!find("end");
+  // beside the island it stays, so that the island keeps its size from turn to turn
+  if (!open && !ui.wide) return top && `<div class="ct-desk">${top}</div>`;
   const choice = (what, sel) => `<div class="ct-choice" role="group" aria-label="${what === "give" ? "You give" : "You get"}"><em>${what === "give" ? "You give" : "You get"}</em>${ctx.resources.map((name, r) => {
-    const off = what === "give" ? !hand[r] || get[r] : give[r];
+    const off = !open || (what === "give" ? !hand[r] || get[r] : give[r]);
     return `<button type="button" data-${what}="${r}" aria-pressed="${sel[r] > 0}" aria-label="${name}: ${sel[r]}" title="${name}"${off ? " disabled" : ""}>${icon(r)}${sel[r] || (what === "give" ? `<small>${hand[r]}</small>` : "")}</button>`;
   }).join("")}</div>`;
   const only = (x) => (x.filter(Boolean).length === 1 ? x.findIndex(Boolean) : -1), [g, h] = [only(give), only(get)];
-  const bank = g >= 0 && h >= 0 ? find("bank", { give: g, get: h }) : null, offer = offerMoves(), ready = Array.isArray(offer);
+  const bank = g >= 0 && h >= 0 ? find("bank", { give: g, get: h }) : null, offer = offerMoves(), ready = open && Array.isArray(offer);
   const some = sum(give) + sum(get) > 0;
-  const buttons = `<button type="button" ${ready ? "data-offer" : "disabled"}${ready ? "" : ` title="${offer}"`}>Offer to the others</button>
+  const buttons = `<button type="button" ${ready ? "data-offer" : "disabled"}${ready ? "" : ` title="${open ? offer : "On your turn, after the roll"}"`}>Offer to the others</button>
     <button type="button" ${bank ? `data-act="${bank.index}"` : "disabled"} title="${bank ? "" : "Pick one kind on each side, and have enough of it"}">Bank${g >= 0 ? `: ${q.rates[g]} for 1` : ""}</button>
-    ${some ? `<button type="button" data-clear>Clear</button>` : `<span>Click cards to add them</span>`}`;
+    ${some ? `<button type="button" data-clear>Clear</button>` : `<span>${open ? "Click cards to add them" : "Trade on your turn"}</span>`}`;
   return `<div class="ct-desk">${top}<div class="ct-trade">${choice("give", give)}${choice("get", get)}<div class="ct-deals">${buttons}</div></div></div>`;
 }
 
