@@ -46,9 +46,9 @@ Watching (see ``live.py``)
 
 Online rooms (see ``rooms.py``; seat token in ``X-Seat-Token``, host token in
 ``X-Host-Token``; tokens appear only in the create / join replies)
-``POST /api/rooms``                 ``{game, name, options?}`` -> ``{room, host_token,
-                                    seat: 0, seat_token}`` (the creator hosts and sits in seat 0;
-                                    the seed is always server-random, shown once the game is over)
+``POST /api/rooms``                 ``{game, name, options?, seats?: [{kind: "you"|"bot"|"open", bot?}]}``
+                                    -> ``{room, host_token, seat, seat_token}`` (the creator hosts, and sits
+                                    in seat 0 with the rest open unless ``seats`` says otherwise; the seed is always server-random, shown once the game is over)
 ``GET  /api/rooms/{id}``            public room state (+ ``you`` / ``host`` for valid tokens)
 ``POST /api/rooms/{id}/join``       ``{seat, name}`` -> ``{room, seat, seat_token}``; 409 if taken
 ``POST /api/rooms/{id}/seats/{s}``  host: ``{kind: "open"|"bot", bot?}``
@@ -908,10 +908,10 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             raise HTTPException(400, "options must be an object")
         if body.get("seed") is not None:
             raise HTTPException(400, "a room's seed is always random")
-        room, host_token, seat_token = _play(rooms.create, str(body.get("game", "")), body.get("name"),
-                                             options, client_ip(request), _player(request))
-        return {"room": rooms.public(room, you=0, host=True), "host_token": host_token,
-                "seat": 0, "seat_token": seat_token}
+        room, seat, host_token, seat_token = _play(rooms.create, str(body.get("game", "")), body.get("name"),
+                                                   options, client_ip(request), _player(request), body.get("seats"))
+        return {"room": rooms.public(room, you=seat, host=True), "host_token": host_token,
+                "seat": seat, "seat_token": seat_token}
 
     @app.get("/api/rooms/{rid}")
     def room_get(rid: str, x_seat_token: str | None = Header(None),

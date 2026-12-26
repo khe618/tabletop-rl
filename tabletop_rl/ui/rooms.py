@@ -6,7 +6,7 @@ on ``PlayManager``'s ordinary ``Session`` machinery (same rules, bots, logs).
 The room owns that session: it is not registered with the hot-seat
 ``/api/play`` endpoints.
 
-Secrets. Creating a room returns a host token and seat 0's token; joining a
+Secrets. Creating a room returns a host token and the host's seat token; joining a
 seat returns that seat's token. Only their sha256 digests are stored, and
 they are compared in constant time, always inside the room's lock (so a
 seat cannot change hands between checking a token and using it). A seat's
@@ -232,6 +232,22 @@ class RoomManager:
         only = sum(b.get("kind") == "agent" for b in bots) == 1        # then its version says nothing
         return {b["id"]: b["label"] if b.get("kind") != "agent" else "Bot" if only else f"Bot {b['run']}" for b in bots}
 
+    def _first_seats(self, game: str, n: int, seats: list | None) -> tuple[int, list[RoomSeat]]:
+        """The host's seat in a new room for ``n``, and all its seats (``create``)."""
+        if seats is None:
+            seats = [{"kind": "you"}] + [{"kind": "open"}] * (n - 1)
+        if not isinstance(seats, list) or not all(isinstance(s, dict) for s in seats):
+            raise PlayError("seats must be a list of objects")
+        kinds = [s.get("kind") for s in seats]
+        if len(seats) != n or kinds.count("you") != 1 or not all(k in ("you", "bot", "open") for k in kinds):
+            raise PlayError(f"this table has {n} seats: one 'you', the others 'bot' or 'open'")
+        bots = self._bot_ids(game, n) if "bot" in kinds else {}
+        for s in seats:
+            if s["kind"] == "bot" and not (isinstance(s.get("bot"), str) and s["bot"] in bots):
+                raise PlayError(f"unknown bot {s.get('bot')!r}")
+        return kinds.index("you"), [RoomSeat("bot", bots[s["bot"]], bot=s["bot"]) if s["kind"] == "bot" else RoomSeat()
+                                    for s in seats]
+
     def _resize(self, room: Room, n: int) -> None:
         """Make it a table for ``n``. Open seats go first, then bots, the last ones first;
         never a person. Everyone keeps their order, and bots that can't play with ``n``
@@ -279,11 +295,14 @@ class RoomManager:
 
     # ------------------------------------------------------------- rooms
     def create(self, game: str, name: Any, options: dict | None = None,
-               ip: str | None = None, user: int | None = None) -> tuple[Room, str, str]:
-        """A new room with its creator (the host) in seat 0.
-        Returns ``(room, host_token, seat_token)``."""
+               ip: str | None = None, user: int | None = None,
+               seats: list | None = None) -> tuple[Room, int, str, str]:
+        """A new room. ``seats``: ``{kind: "you" | "bot" | "open", bot?}`` for each seat, the
+        creator's (the host's) being "you"; without it they are in seat 0 and the rest is open.
+        Returns ``(room, seat, host_token, seat_token)``."""
         name = clean_name(name)
         n, options = self._players(game, options)
+        host, made = self._first_seats(game, n, seats)
         self.cleanup()
         with self._lock:
             if len(self.rooms) >= MAX_ROOMS:
@@ -294,15 +313,14 @@ class RoomManager:
                 rid = secrets.token_urlsafe(8)[:10]
             host_token, seat_token = secrets.token_urlsafe(18), secrets.token_urlsafe(18)
             now = self.clock()
-            seats = [RoomSeat() for _ in range(n)]
-            seats[0] = RoomSeat("human", name, token_hash=_digest(seat_token), away_since=now, user=user)
+            made[host] = RoomSeat("human", name, token_hash=_digest(seat_token), away_since=now, user=user)
             room = Room(id=rid, game=game, title=self.play._plugin(game).title, n_players=n,
                         options=options, host_hash=_digest(host_token),
-                        seats=seats, created=now, touched=now, changed=now, ip=ip)
+                        seats=made, created=now, touched=now, changed=now, ip=ip)
             self.rooms[rid] = room
         with room.lock:
             self._keep(room)
-        return room, host_token, seat_token
+        return room, host, host_token, seat_token
 
     def get(self, rid: str) -> Room:
         self.cleanup()
