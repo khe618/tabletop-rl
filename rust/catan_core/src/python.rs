@@ -348,7 +348,6 @@ fn island(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     }
     d.set_item("win", WIN)?;
     d.set_item("turns", TURNS)?;
-    d.set_item("side", SIDE)?;
     Ok(d)
 }
 

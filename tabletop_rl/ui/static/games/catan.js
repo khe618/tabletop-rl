@@ -9,7 +9,7 @@
 // you give and what you get, then the bank or the others. The engine takes an offer card by card,
 // so the clicks on "Offer" go out as a row of moves (ui.queue). Only moves in view.legal can be made.
 
-import { cardIcon, die, house, icon, INK, LAND, robber, scene, SEAT, seatIcon, thing, town } from "./catan_art.js";
+import { cardIcon, die, house, icon, LAND, robber, scene, seatIcon, strip, thing, town } from "./catan_art.js";
 import { motion, SOUNDS } from "./catan_motion.js";
 import { makeTable, readTime } from "./film.js";
 
@@ -78,7 +78,7 @@ function mapSvg() {
   ctx.edges.forEach(([a, b], e) => {
     const [p, q] = [at(a), at(b)], cut = (u, v) => `${f1(u[0] + (v[0] - u[0]) * .2)} ${f1(u[1] + (v[1] - u[1]) * .2)}`, d = `M${cut(p, q)}L${cut(q, p)}`;
     const owner = view.roads[e], can = marks.find((m) => m.edge === e);
-    if (owner != null) roads += `<g class="ct-road" data-at="edge-${e}" data-pop><title>${nameOf(owner)}’s road</title><path d="${d}" stroke="${INK}" stroke-width="16"/><path d="${d}" stroke="#fff" stroke-width="12"/><path d="${d}" stroke="${SEAT[owner]}" stroke-width="${owner === 2 ? 12 : 8}"/></g>`;
+    if (owner != null) roads += `<g class="ct-road" data-at="edge-${e}" data-pop><title>${nameOf(owner)}’s road</title>${strip(owner, d)}</g>`;
     if (can) roads += `<g class="ct-spot${state(can)}" ${choose(can)} aria-label="Build a road here"><path class="ct-hit" d="${d}"/><path class="ct-mark" d="${d}"/></g>`;
     if (next?.edge === e) roads += `<path class="ct-was" d="${d}"/>`;
   });
@@ -197,13 +197,17 @@ function seatHtml(p) {
 }
 
 // ------------------------------------------------------------------ the desk: cards and trading
-const sameOffer = ([a, b]) => String(a) === String(ui.give) && String(b) === String(ui.get);
-// the moves that make the offer, or why it can't be made
+// How many of a resource the others hold together: all that isn't in the bank or your own hand.
+const others = (r) => ui.ctx.each - ui.view.bank[r] - ui.view.seats[ui.me].hand[r];
+// The moves that make the offer, or why it can't be made.
 function offerMoves() {
-  const { view, give, get, me } = ui, hand = view.seats[me].hand;
-  if (!sum(give) || !sum(get)) return "Pick at least a card on each side";
-  if (view.made.some(sameOffer)) return "You made that offer already this turn";
-  if (get.some((n, r) => n > 19 - view.bank[r] - hand[r])) return "The others don’t have that many together";
+  const { view, give, get, me } = ui;
+  if (!find("end")) return view.turn !== me ? "Trade on your turn" : view.phase === "roll" ? "Roll the dice first, then trade" : "Trade when this is done";
+  if (!sum(give) && !sum(get)) return "Click cards to add them";
+  if (!sum(give)) return "Now pick what you give";
+  if (!sum(get)) return "Now pick what you get";
+  const short = get.findIndex((n, r) => n > others(r));
+  if (short >= 0) return others(short) ? `The others have only ${others(short)} ${resName(short)} between them` : `None of the others has any ${resName(short)}`;
   // one for one, two for one and one for two are a single move
   const [g, h] = [give, get].map((x) => (x.filter(Boolean).length === 1 ? x.findIndex(Boolean) : -1));
   const quick = g >= 0 && h >= 0 && find("quick", { give: g, get: h, gives: give[g], gets: get[h] });
@@ -226,14 +230,14 @@ function deskHtml() {
   if (!open && !ui.wide) return top && `<div class="ct-desk">${top}</div>`;
   const choice = (what, sel) => `<div class="ct-choice" role="group" aria-label="${what === "give" ? "You give" : "You get"}"><em>${what === "give" ? "You give" : "You get"}</em>${ctx.resources.map((name, r) => {
     const off = !open || (what === "give" ? !hand[r] || get[r] : give[r]);
-    return `<button type="button" data-${what}="${r}" aria-pressed="${sel[r] > 0}" aria-label="${name}: ${sel[r]}" title="${name}"${off ? " disabled" : ""}>${icon(r)}${sel[r] || (what === "give" ? `<small>${hand[r]}</small>` : "")}</button>`;
+    return `<button type="button" data-${what}="${r}" aria-pressed="${sel[r] > 0}" aria-label="${name}: ${sel[r]}${what === "give" ? ` of your ${hand[r]}` : ""}" title="${name}"${off ? " disabled" : ""}>${icon(r)}${what === "give" ? `<small>${hand[r]}</small>` : ""}${sel[r] ? `<b>${sel[r]}</b>` : ""}</button>`;
   }).join("")}</div>`;
   const only = (x) => (x.filter(Boolean).length === 1 ? x.findIndex(Boolean) : -1), [g, h] = [only(give), only(get)];
-  const bank = g >= 0 && h >= 0 ? find("bank", { give: g, get: h }) : null, offer = offerMoves(), ready = open && Array.isArray(offer);
+  const bank = g >= 0 && h >= 0 ? find("bank", { give: g, get: h }) : null, offer = offerMoves(), ready = Array.isArray(offer);
   const some = sum(give) + sum(get) > 0;
-  const buttons = `<button type="button" ${ready ? "data-offer" : "disabled"}${ready ? "" : ` title="${open ? offer : "On your turn, after the roll"}"`}>Offer to the others</button>
+  const buttons = `<button type="button" ${ready ? "data-offer" : `disabled aria-describedby="ct-why"`}>Offer to the others</button>
     <button type="button" ${bank ? `data-act="${bank.index}"` : "disabled"} title="${bank ? "" : "Pick one kind on each side, and have enough of it"}">Bank${g >= 0 ? `: ${q.rates[g]} for 1` : ""}</button>
-    ${some ? `<button type="button" data-clear>Clear</button>` : `<span>${open ? "Click cards to add them" : "Trade on your turn"}</span>`}`;
+    ${some ? `<button type="button" data-clear>Clear</button>` : ""}${ready ? "" : `<span id="ct-why">${offer}</span>`}`;
   return `<div class="ct-desk">${top}<div class="ct-trade">${choice("give", give)}${choice("get", get)}<div class="ct-deals">${buttons}</div></div></div>`;
 }
 
@@ -284,8 +288,8 @@ function click(e) {
   else if (d.clear != null) [ui.give, ui.get] = [none(), none()];
   else {
     // one more, and round to none again
-    const k = d.give != null ? "give" : "get", r = +d[k], most = k === "give" ? Math.min(ui.view.seats[ui.me].hand[r], ui.ctx.side) : 4;
-    ui[k][r] = ui[k][r] >= most || sum(ui[k]) >= ui.ctx.side ? 0 : ui[k][r] + 1;
+    const k = d.give != null ? "give" : "get", r = +d[k], most = k === "give" ? ui.view.seats[ui.me].hand[r] : Math.max(4, others(r));
+    ui[k][r] = ui[k][r] >= most ? 0 : ui[k][r] + 1;
   }
   draw();
 }

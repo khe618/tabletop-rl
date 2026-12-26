@@ -168,12 +168,13 @@ class CarcassonnePlugin:
         return f"Place a meeple {part_label(kind, turn, a - 1)}"
 
     @staticmethod
-    def event_text(e: dict, v: dict) -> str:
+    def event_text(e: dict, v: dict, where: bool = False) -> str:
+        """``where``: with the place, for the game log, which has no board."""
         if e["what"] == "aside":
             return "A tile that fits nowhere was set aside"
         x, y, kind, turn = v["tiles"][e["tile"]]
         if e["what"] == "laid":
-            return f"laid a tile {spot(x, y)}"
+            return "laid a tile" + (f" {spot(x, y)}" if where else "")
         if e["what"] == "settled":
             return f"placed a meeple {part_label(kind, turn, e['part'])}"
         what = {"city": "a city", "road": "a road", "monastery": "a monastery", "field": "a field"}[e["kind"]]
@@ -208,16 +209,18 @@ class CarcassonnePlugin:
         }
         for p, q in enumerate(v["players"]):
             did = env.recent(p)
-            q["recent"] = [self.event_text(e, s) for e in did if not e.get("end")]
+            # the laid tile is marked on the map: told only if there's nothing else
+            told = [e for e in did if not e.get("end")]
+            q["recent"] = [self.event_text(e, s) for e in [e for e in told if e["what"] != "laid"] or told]
             if env.done and (late := sum(e["points"] for e in did if e.get("end"))):
                 q["recent"].append(f"scored {_count(late, 'point')} at the end")
         return v
 
-    def _events(self, env: CarcassonneEnv) -> list[str]:
+    def _events(self, env: CarcassonneEnv, where: bool = False) -> list[str]:
         if not env.events:
             return ["The first tile is on the table"]
         v = env.view()
-        out = [f"{seat_label(e['seat'])} {self.event_text(e, v)}" if "seat" in e else self.event_text(e, v)
+        out = [f"{seat_label(e['seat'])} {self.event_text(e, v, where)}" if "seat" in e else self.event_text(e, v, where)
                for e in env.events[-1] if not (e.get("end") and e["points"] == 0)]
         if not env.events[-1]:
             out = [f"{seat_label(env.history[-1][0])} placed no meeple"]
@@ -254,7 +257,7 @@ class CarcassonnePlugin:
         return self._context(names)
 
     def play_events(self, prev: dict | None, env: CarcassonneEnv, seat: int | None) -> list[str]:
-        return self._events(env)
+        return self._events(env, where=True)
 
     def play_view(self, env: CarcassonneEnv, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
         v = self._view(env, step)
