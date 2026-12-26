@@ -19,7 +19,7 @@ import torch
 
 from .agents import state_dict_to_params
 from .opponents import Mix
-from .policy import PolicyNet
+from .policy import make_net
 from .rollout import RolloutPool
 
 
@@ -39,9 +39,10 @@ def main(argv=None) -> int:
     src = torch.load(a.teacher, map_location="cpu", weights_only=False)
     net, cfg = src["net"], src["config"]
     torch.manual_seed(0)
-    teacher = PolicyNet(net["obs_dim"], net["action_dim"], net["hidden"], net.get("blocks", 0)).to(dev)
+    teacher = make_net(net).to(dev)
     teacher.load_state_dict(src["model"])
-    student = PolicyNet(net["obs_dim"], net["action_dim"], a.hidden, a.blocks).to(dev)
+    small = {**net, "hidden": a.hidden, "blocks": a.blocks}      # with the same item layers, if any
+    student = make_net(small).to(dev)
     opt = torch.optim.Adam(student.parameters(), lr=a.lr, eps=1e-5)
     chunks = max(1, a.games // a.chunk)
     pool = RolloutPool(cfg["game"], cfg.get("env_kwargs") or {}, a.workers, 64)
@@ -73,7 +74,7 @@ def main(argv=None) -> int:
                   f"({time.time() - t0:.1f}s)", flush=True)
     finally:
         pool.close()
-    out = {"model": student.state_dict(), "net": {**net, "hidden": a.hidden, "blocks": a.blocks}, "config": cfg}
+    out = {"model": student.state_dict(), "net": small, "config": cfg}
     if src.get("critic"):
         out["critic"] = src["critic"]
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
