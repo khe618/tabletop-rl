@@ -256,3 +256,20 @@ def test_a_slow_start_costs_a_page_one_move():
     assert rests[:6] == [1, 2, 4, 8, 16, 20] and rests[-1] == 20
     look.seconds, look._rest = 30.0, 0
     assert look.think(env, p, np.zeros(env.spec.action_dim, np.float32), random.Random(1)) is not None and look._again == 0
+
+
+@pytest.mark.parametrize("game, n", [("seven_wonders", 4), ("splendor", 2), ("carcassonne", 5)])
+def test_a_table_of_another_size(tmp_path, monkeypatch, game, n):
+    play = create_app(tmp_path, runs_dir=ROOT / "models").state.play
+    s = play.new(game, [{"kind": "human"}] + [{"kind": "bot", "bot": play.bots(game, n)[0]["id"]}] * (n - 1), seed=5)
+    if 0 not in s.env.to_act():
+        pytest.skip("a bot goes first")
+    while "thinking" not in play.status(s):
+        play.act(s, 0, int(np.flatnonzero(s.env.legal_mask(0))[0]), browser=True)
+    needs = play.python(s)
+    bot = Bot(game, browser.network(play.agents.resolve(needs["network"].split("/network/")[1].split("?")[0]))[0])
+    bot.ahead(1, 5.0)
+    for table in (s, play.restore(json.loads(json.dumps({**play.dump(s), "options": {}})))):
+        t = play.status(table, private=True)["thinking"]
+        play.bot_move(table, t["step"], json.loads(bot.play_on(json.dumps(t["table"]))))
+        assert "thinking" not in play.status(table) and table.moves == bot.moves

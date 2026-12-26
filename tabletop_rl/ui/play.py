@@ -492,7 +492,7 @@ class PlayManager:
         own theirs). ``browser``: the player's page is ready to think for the bots."""
         plugin = self._plugin(game)
         options = {**getattr(plugin, "play_options", {}), **(options or {})}
-        env, _ = self.table(game, options, len(seats))
+        env, options = self.table(game, options, len(seats))       # with the number of players in them
         n = len(seats)
         if seed is None:
             seed = random_seed()
@@ -578,7 +578,7 @@ class PlayManager:
 
     def _replay(self, d: dict) -> Session:
         game, seed = d["game"], int(d["seed"])
-        env, _ = self.table(game, d["options"], len(d["seats"]))
+        env, options = self.table(game, d["options"], len(d["seats"]))
         env.reset(seed)
         seats = []
         for i, x in enumerate(d["seats"]):
@@ -593,7 +593,7 @@ class PlayManager:
             seat.user, seat.late = x["user"], x["late"]
             seats.append(seat)
         s = Session(id=d["id"], game=game, plugin=self._plugin(game), env=env, seats=seats, seed=seed,
-                    options=d["options"], created=d["created"], token="", token_hash=d["token"])
+                    options=options, created=d["created"], token="", token_hash=d["token"])
         s.annotations = {int(i): {int(p): {**a, "probs": {int(k): v for k, v in a.get("probs", {}).items()}}
                                   for p, a in per.items()} for i, per in d["annotations"].items()}
         s.reviewed = {int(p): list(steps) for p, steps in d["reviewed"].items()}
