@@ -139,6 +139,22 @@
 :where(.game-catan).ct-tall .ct-told .ct-go button { min-height: 34px; padding: 2px 9px; }
 :where(.game-catan).ct-tall .ct-told em { display: block; line-height: 34px; }
 
+/* a phone on its side: the island as large as the height allows, all the rest in the panel */
+:where(.game-catan).ct-low { grid-template: "map side" minmax(0, 1fr) / minmax(0, 1fr) minmax(280px, 42%); }
+:where(.game-catan).ct-low .ct-bar { height: 34px; padding: 0 6px; gap: 4px; }
+:where(.game-catan).ct-low .ct-map { inset: 34px 0 0; height: calc(100% - 34px); }
+:where(.game-catan).ct-low .ct-die { width: 25px; height: 25px; }
+:where(.game-catan).ct-low .ct-dice b { font-size: 20px; }
+:where(.game-catan).ct-low .ct-bank { gap: 3px; }
+:where(.game-catan).ct-low .ct-bank em { display: none; }
+:where(.game-catan).ct-low .ct-bank span { padding: 1px 4px 1px 1px; gap: 1px; }
+:where(.game-catan).ct-low .ct-side { gap: 7px; padding: 0 7px 8px; }
+:where(.game-catan).ct-low .ct-prompt { position: sticky; top: 0; z-index: 3; min-height: 0; margin: 0 -7px; border-radius: 0; border-bottom: 3px solid var(--ink); box-shadow: none; padding: 6px 10px; }
+:where(.game-catan).ct-low .ct-yours { background: var(--mark); }
+:where(.game-catan).ct-low .ct-yours .ct-go button { background: #fff; }
+:where(.game-catan).ct-low .ct-go { margin-top: 5px; }
+:where(.game-catan).ct-low .ct-desk { flex: none; padding: 7px 2px; border: 0; }
+
 /* the home page's board: the island and the scores only */
 :where(.game-catan).ct-demo { grid-template: "map" minmax(0, 1fr) "side" auto / minmax(0, 1fr); overflow: hidden; }
 :where(.game-catan).ct-demo .ct-side { display: grid; grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)); gap: 5px; padding: 6px; border: 0; border-top: 3px solid var(--ink); }

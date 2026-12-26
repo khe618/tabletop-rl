@@ -31,7 +31,7 @@ const HABITATS = ["forest", "grassland", "wetland"];
 const FOODS = ["invertebrate", "seed", "fish", "fruit", "rodent"];
 const EGG_COST = [0, 1, 1, 2, 2];
 const ROW_ACTION = { forest: "gain_food", grassland: "lay_eggs", wetland: "draw_cards" };
-const NARROW = 760;
+const NARROW = 760, LOW = 450;
 
 const ui = {
   container: null, view: null, ctx: null, prev: null,
@@ -467,11 +467,14 @@ function tabFor(a) {
   return n.includes("place") ? "mat" : null;
 }
 
+// A phone on its side is wide too, but has no height for all of the table at once.
+const isWide = (c) => c.clientWidth >= NARROW && (ui.demo || !c.clientHeight || c.clientHeight >= LOW);
+
 function tableHtml() {
   const v = ui.view;
   const me = ui.seat, big = ui.big ?? me, small = [me, ...others(me)].filter((q) => q !== big);
   const look = others(me).includes(ui.look) ? ui.look : others(me)[0];
-  const wide = ui.container.clientWidth >= NARROW;
+  const wide = isWide(ui.container);
   const p = wide ? big : ui.tab === "opp" ? look : me;
   // after looking around on another tab: the way back to the answer
   const there = mine() && asksMe() ? tabFor(ask()) : null;
@@ -498,10 +501,10 @@ function draw() {
     c.appendChild(root);
     wire(root);
     ui.watch?.disconnect();
-    let was = c.clientWidth >= NARROW;
+    let was = isWide(c);
     ui.watch = new ResizeObserver(() => {
       if (!root.isConnected) return;
-      const now = c.clientWidth >= NARROW;
+      const now = isWide(c);
       if (now !== was) { was = now; draw(); }
     });
     ui.watch.observe(c);

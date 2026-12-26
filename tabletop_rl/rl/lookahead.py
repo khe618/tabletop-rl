@@ -24,15 +24,25 @@ class Lookahead:
     """``think(env, p, logits, rng)`` -> improved log-probabilities, or None for the network's own.
     A game's subclass makes the ``searcher`` and copies a live game into Rust (``mirror``)."""
 
+    MORE = 1        # so many times the samples in a player's browser, which has more time than the server
+
     def __init__(self, searcher: Searcher, seconds: float):
         self.seconds = float(seconds)
         self._search = searcher
         self._lock = threading.Lock()       # the search reuses its buffers
-        self.rest = REST        # a page sets less (ui/in_page.py); doubles up to REST while moves keep taking too long
+        self.times = 1
+        self.rest = REST        # less in a page; doubles up to REST while moves keep taking too long
         self._again = 0
         self._rest = 0
         self.moves = self.late = self.failed = 0
         self.total = self.longest = 0.0
+
+    def in_page(self) -> None:
+        """From now on, think as a player's browser can (``ui/in_page.py``). ``MORE`` lots of
+        samples if they fit into half of ``seconds``, or else as many as do, so a slow phone
+        costs strength and not patience."""
+        self.times = self.MORE
+        self.rest = 1           # the first moves are slow, until the browser has compiled the engine well
 
     def mirror(self, env):
         """``env``'s game so far, in slot 0 of a Rust ``VecEnv``."""
@@ -57,7 +67,8 @@ class Lookahead:
             self._search.rng = np.random.default_rng(int(rng.random() * 2 ** 53))
             self._search.net = self._search.numpy_net()
             better, info = self._search.improve(v, [0], [p], obs[None], logits[None],
-                                                deadline=t0 + self.seconds)
+                                                deadline=t0 + self.seconds, times=self.times,
+                                                more_until=t0 + self.seconds / 2)
             if info[0] is None:         # one real candidate: nothing to compare
                 return None
             took = time.perf_counter() - t0
@@ -78,6 +89,6 @@ class Lookahead:
         return None
 
     def stats(self) -> dict:
-        return {"samples": self._search.sims, "limit_ms": round(1000 * self.seconds), "moves": self.moves,
+        return {"samples": self._search.sims * self.times, "limit_ms": round(1000 * self.seconds), "moves": self.moves,
                 "mean_ms": round(1000 * self.total / self.moves) if self.moves else None,
                 "longest_ms": round(1000 * self.longest), "too_slow": self.late, "failed": self.failed}

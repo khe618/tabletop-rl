@@ -424,7 +424,7 @@ def test_replay_views_and_final_table(tmp_path, n):
 
 
 # the trained bot for each number of players, and how often it must beat planners in 30 games
-TRAINED = {2: ("splendor-2p-v1", 18), 3: ("splendor-v2", 15), 4: ("splendor-4p-v1", 12)}
+TRAINED = {2: ("splendor-2p-v2", 18), 3: ("splendor-v2", 15), 4: ("splendor-4p-v1", 12)}
 
 
 @pytest.mark.parametrize("n", TRAINED)
