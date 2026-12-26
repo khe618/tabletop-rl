@@ -31,6 +31,16 @@ Answers in advance. ``act`` takes the seat's next answers too, for a table that
 asks several small questions as one (which cards to keep, how to pay). They are
 given as the questions come up; the first that isn't legal drops the rest.
 
+Bots in the browser. A trained agent with ``position(env, p)`` (bytes), ``brain`` (its
+engine for web pages, a ``.wasm`` file under ``static/``, and how many ``positions`` to look
+at) and ``network()`` (bytes) can think in the player's browser instead (``rust/browser``,
+``static/thinker.js``), which is faster than a small server. A page that is ready to says so
+with every move (``browser``). The game then waits at the bot's decisions: ``status`` has
+what the page needs to make one as ``thinking``, and ``bot_move`` takes it, or makes it here
+if the page can't. The position goes to the player, so a game may offer this only if nothing in it is
+hidden. And the player's page could cheat for its own side, so a room, which several
+people share, always thinks here.
+
 Undo. A game whose env has ``undo_point(seat)``, ``can_undo(point)`` and
 ``undo(point)`` lets a person take back what they last sent, for as long as
 ``can_undo`` says that it gives nothing away.
@@ -51,11 +61,13 @@ only at tables of a size it was trained for (``bot_counts``).
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib
 import io
 import json
 import logging
+import math
 import os
 import pickle
 import random
@@ -94,6 +106,7 @@ SID = re.compile(r"[0-9a-f]{12}")
 CANT_REACH = "saved games can't be reached right now; try again in a minute"
 CHANGED = "an update to the site changed this game, so it can't be continued"
 TRAIL = 40     # past positions kept, to show each move to those who haven't seen it
+BROWSER_SECONDS = 1.2      # a bot's decision in the player's browser
 HISTORY = 40   # events kept per seat for the "what happened" list
 
 
@@ -168,6 +181,7 @@ class AgentCatalog:
         self.root = Path(runs_dir).resolve()
         self._meta: dict[Path, tuple[float, dict]] = {}
         self._agents: dict[Path, tuple[float, PolicyAgent, dict]] = {}
+        self._networks: dict[str, tuple[Any, bytes, str]] = {}
         self._lock = threading.Lock()
 
     def _load(self, path: Path, rel: str) -> tuple[Any, dict]:
@@ -244,6 +258,17 @@ class AgentCatalog:
                 self._agents[path] = hit
         return hit[1], hit[2], path
 
+    def network(self, rel: str) -> tuple[bytes, str]:
+        """What the engine in a browser reads for agent ``rel``, and its version."""
+        agent = self.agent(rel)[0]
+        if not hasattr(agent, "network"):
+            raise PlayError(f"{rel!r} doesn't think in the browser", 404)
+        hit = self._networks.get(rel)
+        if hit is None or hit[0] is not agent:
+            data = agent.network()
+            hit = self._networks[rel] = (agent, data, hashlib.sha256(data).hexdigest()[:16])
+        return hit[1], hit[2]
+
 
 # --------------------------------------------------------------------------- #
 # Sessions
@@ -281,13 +306,16 @@ class Session:
     undos: list[dict] = field(default_factory=list)   # what can be taken back, oldest first
     prev: Any = None                                # plugin snapshot before the last step
     history: list[list[str]] = field(default_factory=list)  # per seat
-    public_history: list[str] | None = None         # a spectator's (online rooms only)
+    public_history: list[str] | None = None         # a spectator's
+    moved: float | None = None                      # when a person last made a move (time.monotonic)
+    watched: tuple[str, str] | None = None          # what watchers see, by version (live.py)
     trail: list[tuple[int, bytes]] = field(default_factory=list)    # (step, position), for ``play_past_view``
     log_path: str | None = None
     final: dict | None = None
     options: dict = field(default_factory=dict)
     moves: list[list[list[int]]] = field(default_factory=list)      # by step: [seat, action] each
     choices: str = ""                               # hash of what everyone could choose from so far
+    browser: bool = False                           # bots that can think in the player's browser do
     kept: str | None = None                         # its key in the database (a room keeps its own game)
     used: float = field(default_factory=time.monotonic)
     token: str = field(default_factory=lambda: secrets.token_urlsafe(18))   # "" once restored
@@ -309,6 +337,24 @@ def _choices(before: str, env) -> str:
     for p in env.to_act():
         h.update(b"%d:" % p + np.packbits(np.asarray(env.legal_mask(p), dtype=bool)).tobytes())
     return h.hexdigest()
+
+
+def _annotation(move: dict, mask) -> dict:
+    """A bot's move as a player's browser sent it, checked, for the log."""
+    legal = lambda a: isinstance(a, int) and not isinstance(a, bool) and 0 <= a < len(mask) and bool(mask[a])  # noqa: E731
+    number = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)  # noqa: E731
+    value, probs = move.get("value"), move.get("probs")
+    if not legal(move.get("action")):
+        raise PlayError(f"action {move.get('action')!r} is not legal for the bot")
+    if not number(value) or not isinstance(probs, dict) or not 0 < len(probs) <= 64:
+        raise PlayError("a bot's move needs its value and probs")
+    try:
+        probs = {int(a): p for a, p in probs.items()}
+    except ValueError:
+        raise PlayError("probs must be by action") from None
+    if not all(legal(a) and number(p) and p >= 0 for a, p in probs.items()) or not 0 < sum(probs.values()) < 1.01:
+        raise PlayError("probs must be shares of legal actions")
+    return {"probs": {a: float(p) for a, p in probs.items()}, "value": max(-1.0, min(1.0, float(value)))}
 
 
 def number_bots(seats: list[Seat]) -> None:
@@ -452,12 +498,13 @@ class PlayManager:
         raise PlayError(f"seat {i}: unknown bot {bot!r}")
 
     def new(self, game: str, seats: list[dict], seed: int | None = None,
-            options: dict | None = None, register: bool = True, user: int | None = None) -> Session:
+            options: dict | None = None, register: bool = True, user: int | None = None,
+            browser: bool = False) -> Session:
         """Start a game for account ``user``, who takes the first person's seat
         (``seed`` None: a random one; only server code and tests pass one,
         never a client). ``register`` False: the session is not kept in
         ``sessions`` (so the hot-seat endpoints cannot reach it; online rooms
-        own theirs) and it also keeps a spectator's history."""
+        own theirs). ``browser``: the player's page is ready to think for the bots."""
         plugin = self._plugin(game)
         options = {**getattr(plugin, "play_options", {}), **(options or {})}
         env, _ = self.table(game, options, len(seats))
@@ -484,9 +531,9 @@ class PlayManager:
         except ValueError as e:         # e.g. an option meant for another number of players
             raise PlayError(f"bad options: {e}") from None
         s = Session(id=uuid.uuid4().hex[:12], game=game, plugin=plugin, env=env, seats=made,
-                    seed=seed, options=dict(options or {}))
+                    seed=seed, options=dict(options or {}), browser=browser)
         s.reviewer = self._reviewer(game, env, seed)
-        self._begin(s, spectators=not register)
+        self._begin(s)
         if register:
             s.kept = f"game:{s.id}"
         with s.lock:
@@ -496,11 +543,10 @@ class PlayManager:
         return s
 
     @staticmethod
-    def _begin(s: Session, spectators: bool) -> None:
+    def _begin(s: Session) -> None:
         """What everyone sees happen at the start of the game."""
         s.history = [list(s.plugin.play_events(None, s.env, p)) for p in range(len(s.seats))]
-        if spectators:
-            s.public_history = list(s.plugin.play_events(None, s.env, None))
+        s.public_history = list(s.plugin.play_events(None, s.env, None))
 
     def _hold(self, s: Session) -> None:
         with self._lock:
@@ -536,16 +582,16 @@ class PlayManager:
         except Exception:  # noqa: BLE001 - never cost anyone the game
             log.exception("could not keep a game of %s", s.game)
 
-    def restore(self, d: dict, spectators: bool = False) -> Session:
+    def restore(self, d: dict) -> Session:
         """The game of a ``dump``, as it was. Refused (410) if the game or its
         rules have changed so that it can't be."""
         try:
-            return self._replay(d, spectators)
+            return self._replay(d)
         except Exception:  # noqa: BLE001 - whatever an update broke
             log.warning("can't continue a game of %s", d.get("game"), exc_info=True)
             raise PlayError(CHANGED, 410) from None
 
-    def _replay(self, d: dict, spectators: bool) -> Session:
+    def _replay(self, d: dict) -> Session:
         game, seed = d["game"], int(d["seed"])
         env, _ = self.table(game, d["options"], len(d["seats"]))
         env.reset(seed)
@@ -574,7 +620,7 @@ class PlayManager:
             s.reviewed = {}
             for step, p in again:
                 s.annotations[step].pop(p, None)
-        self._begin(s, spectators)
+        self._begin(s)
 
         def check(picks: dict[int, int]) -> None:
             for p, a in picks.items():
@@ -592,6 +638,9 @@ class PlayManager:
         s.queued = {int(p): [int(a) for a in v] for p, v in d.get("queued", {}).items()}
         if env.done or _choices(s.choices, env) != d["choices"]:
             raise ValueError("the choices are not the same")
+        if any(p not in s.chosen and seats[p].kind == "bot" for p in env.to_act()):
+            s.browser = True        # it was waiting for the player's browser
+            self._advance(s)        # and does so again, unless another bot has taken over
         return s
 
     def _reviewer(self, game: str, env, seed: int) -> Seat | None:
@@ -649,10 +698,11 @@ class PlayManager:
 
     # ------------------------------------------------------------- acting
     def act(self, s: Session, seat: int, index: int, then: list[int] | None = None,
-            step: int | None = None) -> None:
+            step: int | None = None, browser: bool = False) -> None:
         """Seat ``seat`` answers ``index``, and ``then`` to what it is asked next.
         ``step``: the decision the player was looking at, if known. After a
-        restart the game may be a move behind what they saw."""
+        restart the game may be a move behind what they saw. ``browser``: their
+        page is ready to think for the bots."""
         with s.lock:
             if s.env.done:
                 raise PlayError("the game is over", 409)
@@ -672,12 +722,54 @@ class PlayManager:
             if hasattr(s.env, "undo_point"):
                 s.undos.append({"seat": seat, "point": s.env.undo_point(seat), "step": s.step, "prev": s.prev, "choices": s.choices,
                                 "history": list(s.history), "public_history": s.public_history})
+            s.browser = browser
             s.queued[seat] = [int(a) for a in then or []]
             s.chosen[seat] = int(index)
+            s.moved = time.monotonic()
             if not getattr(s.env, "wordy", lambda a: False)(index):     # part of a longer move, which bots don't know
                 self._review(s, seat)
             self._advance(s)
             s.undos = [u for u in s.undos if not s.env.done and s.env.can_undo(u["point"])]
+
+    def bot_move(self, s: Session, step: int, move: dict | None) -> None:
+        """The decision that the game waits for (``thinking`` in ``status``), made
+        by the player's browser: ``{action, value, probs}``, the last two for the
+        replay. None: the page couldn't, so think here, about this and what follows."""
+        with s.lock:
+            seat = self._awaited(s)
+            if seat is None or step != s.step:
+                raise PlayError("the table has changed; look again", 409)
+            if move is None:
+                s.browser = False
+            else:
+                mask = s.env.legal_mask(seat)
+                s.annotations.setdefault(s.step, {})[seat] = _annotation(move, mask)
+                s.chosen[seat] = move["action"]
+            self._advance(s)
+            s.undos = [u for u in s.undos if not s.env.done and s.env.can_undo(u["point"])]
+
+    @staticmethod
+    def _awaited(s: Session) -> int | None:
+        """The bot whose decision the player's browser owes, if any."""
+        if not s.browser or s.env.done:
+            return None
+        return next((p for p in s.env.to_act() if p not in s.chosen and hasattr(s.seats[p].policy, "position")), None)
+
+    def _thinking_for(self, s: Session) -> dict | None:
+        p = self._awaited(s)
+        if p is None:
+            return None
+        return {"seat": p, "step": s.step, "ms": round(1000 * BROWSER_SECONDS), **self._brain(s.seats[p]),
+                "position": base64.b64encode(s.seats[p].policy.position(s.env, p)).decode()}
+
+    def _brain(self, seat: Seat) -> dict:
+        rel = seat.bot[len(AGENT_PREFIX):]
+        return {"module": f"/static/{seat.policy.brain['module']}", "positions": seat.policy.brain["positions"],
+                "network": f"/api/brains/{rel}?v={self.agents.network(rel)[1]}"}
+
+    def brains(self, s: Session) -> list[dict]:
+        """What the page may load to think for this game's bots."""
+        return [self._brain(x) for x in s.seats if hasattr(x.policy, "position")] if self.samples > 0 else []
 
     def undo(self, s: Session, seat: int, step: int | None = None) -> None:
         """Take back what ``seat`` last sent (``step`` as in ``act``)."""
@@ -771,6 +863,8 @@ class PlayManager:
                         else:
                             ahead.clear()
                     continue
+                if s.browser and hasattr(seat.policy, "position"):
+                    return          # until ``bot_move``
                 if seat.agent:
                     a, ann = seat.policy.act_annotated(env, p, seat.rng)
                     s.annotations.setdefault(s.step, {})[p] = ann
@@ -885,6 +979,7 @@ class PlayManager:
             "log_path": s.log_path,
             "final": s.final,
             "reviewed": sorted(s.reviewed) if s.log_path else [],
+            **({"thinking": t} if (t := self._thinking_for(s)) else {}),
         }
 
     def context(self, s: Session) -> dict:

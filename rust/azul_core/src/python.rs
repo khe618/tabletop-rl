@@ -12,7 +12,7 @@ use crate::bots::{self, Bot, BOT_NAMES};
 use crate::net::{self, Layer};
 use crate::obs::{layout, obs_dim, observe};
 use crate::rng::Rng;
-use crate::search::{Search, Settings, MARGIN_CLIP, MARGIN_COEF};
+use crate::search::{n_values, Search, Settings, MARGIN_CLIP, MARGIN_COEF};
 use crate::selfplay::{self, Player};
 use crate::state::{self, n_actions, Event, Phase, State, COLORS, FLOOR, MARKER, MAX_SEATS, ROWS};
 
@@ -383,11 +383,13 @@ fn layer(x: &Weights<'_>) -> PyResult<Layer> {
     Layer::new(x.0.as_slice().map_err(flat)?.to_vec(), x.1.as_slice().map_err(flat)?.to_vec()).map_err(verr)
 }
 
-/// A trained two-player network (the weights as in `tabletop_rl.rl.npolicy`, without residual
-/// blocks), and what can be done with it at the engine's speed.
+/// A trained network (the weights as in `tabletop_rl.rl.npolicy`, without residual blocks; the
+/// value head as in `search::n_values`) for one number of players, `n_players`, and what can be done with it at the engine's speed.
 #[pyclass(module = "azul_core", frozen)]
 struct Net {
     net: net::Net,
+    #[pyo3(get)]
+    n_players: usize,
 }
 
 #[pymethods]
@@ -396,10 +398,11 @@ impl Net {
     fn new(trunk: Vec<Weights<'_>>, pi: Weights<'_>, v: Weights<'_>) -> PyResult<Self> {
         let trunk = trunk.iter().map(layer).collect::<PyResult<_>>()?;
         let net = net::Net::new(trunk, layer(&pi)?, layer(&v)?).map_err(verr)?;
-        if net.inputs() != obs_dim(2) || net.pi.b.len() != n_actions(2) {
-            return Err(verr("the network is for other observations or actions"));
+        let fits = |&n: &usize| (net.inputs(), net.pi.b.len(), net.v.b.len()) == (obs_dim(n), n_actions(n), n_values(n));
+        match (2..=MAX_SEATS).find(fits) {
+            Some(n_players) => Ok(Net { net, n_players }),
+            None => Err(verr("the network is for other observations, actions or values")),
         }
-        Ok(Net { net })
     }
 
     /// Search `game` for the seat to act. Returns (action, [(action, log-odds, result or
@@ -409,15 +412,15 @@ impl Net {
     fn search(&self, py: Python<'_>, game: &Game, sims: usize, seed: u64, top: usize, scale: f32,
               seconds: Option<f64>) -> PyResult<(usize, Vec<(usize, f32, Option<f32>)>, f32, usize)> {
         let g = game.g;
-        if g.n != 2 || g.phase != Phase::Take {
-            return Err(verr("the search is for two-player games that aren't over"));
+        if g.n != self.n_players || g.phase != Phase::Take {
+            return Err(verr(format!("the network plays games for {} that aren't over", self.n_players)));
         }
         let deadline = seconds.map(|s| Instant::now() + Duration::from_secs_f64(s.max(0.0)));
         let x = py.detach(|| {
             let cfg = Settings { sims, top, scale, noise: 0.0, deadline };
             Search::new(&self.net, cfg).run(&g, &mut Rng(seed))
         });
-        Ok((x.action, x.moves, x.value, x.sims))
+        Ok((x.action, x.moves, x.values[g.turn], x.sims))
     }
 
     /// Games against itself, as flat arrays to learn from (see `selfplay::Rows`).
@@ -426,14 +429,16 @@ impl Net {
     fn selfplay<'py>(&self, py: Python<'py>, games: usize, sims: usize, quick: usize, full: f32, seed: u64,
                      threads: usize, top: usize, scale: f32, noise: f32) -> PyResult<Bound<'py, PyDict>> {
         let cfg = Settings { sims, top, scale, noise, deadline: None };
-        let t = py.detach(|| selfplay::play(&self.net, games, cfg, quick, full, seed, threads));
+        let t = py.detach(|| selfplay::play(&self.net, self.n_players, games, cfg, quick, full, seed, threads));
         let (d, r) = (PyDict::new(py), t.rows);
-        d.set_item("obs", PyArray1::from_vec(py, r.obs).reshape([r.value.len(), obs_dim(2)])?)?;
-        d.set_item("mask", PyArray1::from_vec(py, r.mask).reshape([r.value.len(), n_actions(2)])?)?;
-        d.set_item("policy", PyArray1::from_vec(py, r.policy).reshape([r.value.len(), n_actions(2)])?)?;
+        let (n, outs) = (r.searched.len(), n_values(self.n_players));
+        let (dim, actions) = (obs_dim(self.n_players), n_actions(self.n_players));
+        d.set_item("obs", PyArray1::from_vec(py, r.obs).reshape([n, dim])?)?;
+        d.set_item("mask", PyArray1::from_vec(py, r.mask).reshape([n, actions])?)?;
+        d.set_item("policy", PyArray1::from_vec(py, r.policy).reshape([n, actions])?)?;
         d.set_item("searched", PyArray1::from_vec(py, r.searched))?;
-        d.set_item("result", PyArray1::from_vec(py, r.result))?;
-        d.set_item("value", PyArray1::from_vec(py, r.value))?;
+        d.set_item("result", PyArray1::from_vec(py, r.result).reshape([n, outs])?)?;
+        d.set_item("value", PyArray1::from_vec(py, r.value).reshape([n, outs])?)?;
         d.set_item("rounds", t.rounds)?;
         d.set_item("moves", t.moves)?;
         d.set_item("points", t.points)?;
@@ -441,21 +446,23 @@ impl Net {
     }
 
     /// Play `game` to its end `deals` times after each of `actions` (-1: the network's choice);
-    /// each seat's share of the win, as (actions, deals, 2). See `selfplay::playouts`.
+    /// each seat's share of the win, as (actions, deals, players). See `selfplay::playouts`.
     fn playouts<'py>(&self, py: Python<'py>, game: &Game, actions: Vec<i64>, deals: usize,
                      seed: u64) -> PyResult<Bound<'py, PyAny>> {
         let g = game.g;
         let first = |&a: &i64| usize::try_from(a).ok().filter(|&a| g.is_legal(a));
-        if g.n != 2 || g.is_over() || actions.iter().any(|a| *a != -1 && first(a).is_none()) {
-            return Err(verr("playouts need an unfinished two-player game and legal actions"));
+        if g.n != self.n_players || g.is_over() || actions.iter().any(|a| *a != -1 && first(a).is_none()) {
+            return Err(verr("playouts need an unfinished game for as many as the network plays, and legal actions"));
         }
         let first: Vec<_> = actions.iter().map(first).collect();
         let out = py.detach(|| selfplay::playouts(&self.net, &g, &first, deals, seed));
-        Ok(PyArray1::from_vec(py, out.into_iter().flatten().collect()).reshape([first.len(), deals, 2])?.into_any())
+        let flat = out.iter().flat_map(|x| &x[..g.n]).copied().collect();
+        Ok(PyArray1::from_vec(py, flat).reshape([first.len(), deals, g.n])?.into_any())
     }
 
-    /// This network against `other` (a `Net` or a scripted bot's name): per game, the share of
-    /// the win, own points, and the other's. Pairs of games share a seed and swap seats.
+    /// This network in one seat against `other` (a `Net` or a scripted bot's name) in all the
+    /// others: per game, the share of the win, own points, and the others' average. Groups of
+    /// `n_players` games share a seed, and this network takes each seat once.
     /// `sims` 0: no search, just the likeliest move.
     #[pyo3(signature = (other, games, sims = 0, other_sims = 0, seed = 1, threads = 4, top = 16, scale = 0.25,
                         other_scale = 0.25))]
@@ -466,11 +473,14 @@ impl Net {
         let a = Player::Net(&self.net, Settings { sims, top, scale, ..Default::default() });
         let rival: Option<PyRef<'_, Net>> = other.extract().ok();
         let rival = rival.as_deref();
+        if rival.is_some_and(|x| x.n_players != self.n_players) {
+            return Err(verr("the networks are for different numbers of players"));
+        }
         let b = match rival {
             Some(x) => Player::Net(&x.net, Settings { sims: other_sims, top, scale: other_scale, ..Default::default() }),
             None => Player::Bot(bot_of(&other.extract::<String>()?)?),
         };
-        let out = py.detach(|| selfplay::matches(&a, &b, games, seed, threads));
+        let out = py.detach(|| selfplay::matches(&a, &b, self.n_players, games, seed, threads));
         Ok(PyArray1::from_vec(py, out.into_iter().flatten().collect()).reshape([games, 3])?.into_any())
     }
 }

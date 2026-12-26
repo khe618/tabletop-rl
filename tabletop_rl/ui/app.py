@@ -39,6 +39,11 @@ Play mode (see ``play.py``)
                                     (``status.step``): refuse (409) if the game isn't there
 ``POST /api/play/{id}/undo``        ``{seat, step?}``: take back the last move; token required
 
+Watching (see ``live.py``)
+``GET  /api/live``                  the games being played now
+``GET  /api/live/{id}?since=v``     one of them as a spectator sees it (public information only);
+                                    only its ``version`` if that is still ``v``
+
 Online rooms (see ``rooms.py``; seat token in ``X-Seat-Token``, host token in
 ``X-Host-Token``; tokens appear only in the create / join replies)
 ``POST /api/rooms``                 ``{game, name, options?}`` -> ``{room, host_token,
@@ -104,12 +109,13 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import HTTPConnection
 
 from .accounts import (PUBLIC_ID, SESSION_COOKIE, SESSION_SECONDS, SIGNIN_COOKIE, SIGNIN_SECONDS, Accounts,
                        SignInFailed, User)
+from .live import LiveGames
 from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
 from .analysis import Analyses
@@ -121,6 +127,8 @@ from .saved import PATH as SAVED_PATH
 from .saved import SavedGames, Unavailable
 
 STATIC_DIR = Path(__file__).parent / "static"
+# The home page shows these games on its first screen, in this order; one that isn't on the site yet is left out.
+HIGHLIGHTS: list[str] = json.loads((STATIC_DIR / "games" / "home_games.json").read_text(encoding="utf-8"))
 log = logging.getLogger(__name__)
 MAX_BODY = 64 * 1024           # bytes per request body
 AUTH_TIMEOUT = 5.0             # seconds a room socket has to send its auth message
@@ -530,6 +538,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
                      samples=Path(samples_dir) if samples_dir is not None else None, saved=saved)
     play = PlayManager(registry, Path(logs_dir), Path(runs_dir), saved)
     rooms = RoomManager(play)
+    live = LiveGames(play, rooms)
     if saved is not None:
         def let_go(key: str) -> None:
             play.let_go(key)
@@ -624,7 +633,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             raise HTTPException(401, "you're signed out")
         return user
 
-    def _private(data: dict) -> JSONResponse:
+    def _private(data: Any) -> JSONResponse:
         return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
     def _db(fn, *args):
@@ -803,9 +812,9 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         if options is not None and not isinstance(options, dict):
             raise HTTPException(400, "options must be an object")
         s = _play(play.new, str(body.get("game", "")), seats, None, options,
-                  user=_player(request))
+                  user=_player(request), browser=body.get("browser") is True)
         return {**_status(s), **_render_info(s.plugin), "context": play.context(s),
-                "token": s.token}
+                "brains": play.brains(s), "token": s.token}
 
     def _status(s) -> dict:
         st = play.status(s)
@@ -816,7 +825,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     @app.get("/api/play/{sid}")
     def play_get(sid: str) -> dict:
         s = _play(play.get, sid)
-        return {**_status(s), **_render_info(s.plugin), "context": play.context(s)}
+        return {**_status(s), **_render_info(s.plugin), "context": play.context(s), "brains": play.brains(s)}
 
     @app.get("/api/play/{sid}/view")
     def play_view(sid: str, seat: int, since: int | None = None,
@@ -835,8 +844,25 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         seat, index = body.get("seat"), body.get("action_index")
         if not isinstance(seat, int) or not isinstance(index, int):
             raise HTTPException(400, "seat and action_index must be integers")
-        _play(play.act, s, seat, index, _then(body), _step(body))
+        _play(play.act, s, seat, index, _then(body), _step(body), browser=body.get("browser") is True)
         return _status(s)
+
+    @app.post("/api/play/{sid}/bot", include_in_schema=False)
+    def play_bot(sid: str, body: dict = Body(...),
+                 x_play_token: str | None = Header(None)) -> dict:
+        s = _play(play.get, sid)
+        _play(play.check_token, s, x_play_token)
+        move = body.get("move")
+        if not _int(body.get("step")) or not (move is None or isinstance(move, dict)):
+            raise HTTPException(400, "step must be an integer and move an object or null")
+        _play(play.bot_move, s, body["step"], move)
+        return _status(s)
+
+    @app.get("/api/brains/{rel:path}", include_in_schema=False)
+    def brain(rel: str, v: str = "") -> Response:
+        data, version = _play(play.agents.network, rel)
+        keep = "public, max-age=31536000, immutable" if v == version else "no-cache"
+        return Response(data, media_type="application/octet-stream", headers={"Cache-Control": keep})
 
     @app.post("/api/play/{sid}/undo")
     def play_undo(sid: str, body: dict = Body(...),
@@ -847,6 +873,16 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
             raise HTTPException(400, "seat must be an integer")
         _play(play.undo, s, body["seat"], _step(body))
         return _status(s)
+
+    # ------------------------------------------------------------- watching
+    @app.get("/api/live")
+    def live_games() -> JSONResponse:
+        return _private(live.listing())
+
+    @app.get("/api/live/{sid}")
+    def live_table(sid: str, since: str | None = None) -> Response:
+        return Response(_play(live.table, sid, since), media_type="application/json",
+                        headers={"Cache-Control": "no-store"})
 
     # ------------------------------------------------------------- rooms
     def _int(v: Any) -> bool:
@@ -1033,13 +1069,19 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
 
     def _about(plugin: GamePlugin) -> dict:
         """The plugin's ``about``, with ``players`` in words from the counts the game can
-        be played with, if there are several."""
+        be played with, if there are several; ``highlight``, its place among the home page's
+        games; and ``insight``, the figure scripts/game_insights.py made for it."""
+        about = dict(plugin.about)
+        if plugin.name in HIGHLIGHTS:
+            about["highlight"] = HIGHLIGHTS.index(plugin.name)
+        if (STATIC_DIR / "games" / f"{plugin.name}_insight.json").is_file():
+            about["insight"] = f"/static/games/{plugin.name}_insight.json"
         counts = next((g["player_counts"] for g in play.playable() if g["name"] == plugin.name), [])
         if len(counts) < 2:
-            return plugin.about
+            return about
         run = counts[-1] - counts[0] == len(counts) - 1
         words = f"{counts[0]}–{counts[-1]}" if run else f"{', '.join(map(str, counts[:-1]))} or {counts[-1]}"
-        return {**plugin.about, "players": f"{words} players"}
+        return {**about, "players": f"{words} players"}
 
     @app.get("/api/games")
     def games() -> list[dict]:

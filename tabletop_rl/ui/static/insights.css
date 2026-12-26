@@ -1,0 +1,38 @@
+/* One finding per game (insights.js), on the home page and a game's own page. */
+.in-draw ol { list-style: none; margin: 0; padding: 0; }
+.in-draw u { text-decoration: none; }
+.in-bars li, .in-pairs li { display: grid; grid-template-columns: minmax(0, 158px) minmax(0, 1fr) 46px; gap: 14px; align-items: center; min-height: 34px; font-size: 15px; line-height: 1.25; }
+.in-pics li { grid-template-columns: 38px minmax(0, 158px) minmax(0, 1fr) 46px; min-height: 44px; }
+.in-pairs li { grid-template-columns: minmax(0, 104px) minmax(0, 1fr); min-height: 36px; }
+.in-bars b { font-weight: 550; text-align: right; font-variant-numeric: tabular-nums; }
+.in-name { color: var(--ink-2); }
+.in-name small { display: block; font-size: 13px; color: var(--ink-3); }
+.in-bars img { width: 38px; height: 38px; border-radius: 8px; object-fit: cover; }
+.in-shape { width: 38px; height: 38px; fill: var(--brand); }
+.in-track { position: relative; display: block; height: 14px; }
+.in-bars .in-track i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--seat-1); }
+.in-track u { position: absolute; top: -6px; bottom: -6px; width: 0; border-left: 1.5px solid var(--ink-3); }
+.in-key { display: flex; align-items: center; gap: 9px; margin: 12px 0 0; font-size: 14px; color: var(--ink-3); }
+.in-key u { height: 14px; border-left: 1.5px solid var(--ink-3); }
+.in-legend i { width: 11px; height: 11px; border-radius: 50%; vertical-align: -1px; }
+.in-pairs .in-track { height: 24px; margin-right: 8px; }
+.in-pairs .in-track::before { content: ""; position: absolute; inset: 11.5px 0 auto; border-top: 1px solid var(--rule); }
+.in-pairs s { position: absolute; top: 10px; height: 4px; background: #b9c7bf; }
+.in-pairs .in-track i { position: absolute; top: 5px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; box-shadow: 0 0 0 2px var(--card); }
+.in-pairs em { position: absolute; top: 2px; padding: 0 4px; margin-left: 9px; font: 400 14px/20px var(--font); font-variant-numeric: tabular-nums; color: var(--ink-2); background: var(--card); }
+.in-pairs .in-lo { margin-left: -9px; transform: translateX(-100%); }
+.fig .in-grid { width: auto; min-width: min(100%, 420px); margin: 0 auto; border-collapse: separate; border-spacing: 4px; table-layout: fixed; }
+.fig .in-grid th { width: 62px; border: 0; font-size: 14px; color: var(--ink-3); }
+.fig .in-grid td { height: 56px; padding: 0; border: 0; border-radius: 6px; text-align: center; font-size: 15px; background: color-mix(in oklab, var(--seat-1) var(--v), #edf2ef); }
+.in-grid .on { color: #fff; }
+.in-map line { stroke: color-mix(in oklab, var(--brand) var(--v), #ccd8d1); stroke-linecap: round; }
+.in-map .hit { stroke: transparent; stroke-width: 24; }
+.in-map .hit:hover { stroke: rgb(16 35 29 / .18); }
+.in-map circle { fill: var(--card); stroke: var(--ink-2); stroke-width: 2.5; pointer-events: none; }
+.in-map text { font-size: 23px; fill: var(--ink); paint-order: stroke; stroke: var(--card); stroke-width: 10px; stroke-linejoin: round; pointer-events: none; }
+@media (max-width: 760px) {
+  .in-pairs .in-track { margin-right: 34px; }
+  .in-bars li { grid-template-columns: minmax(0, 116px) minmax(0, 1fr) 42px; gap: 10px; }
+  .in-pics li { grid-template-columns: 38px minmax(0, 104px) minmax(0, 1fr) 42px; }
+  .in-map text { font-size: 34px; stroke-width: 14px; }
+}
