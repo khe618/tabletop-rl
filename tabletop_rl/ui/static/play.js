@@ -416,7 +416,8 @@ async function startWith(data, resumed = false) {
   shell.setRulesGame(data.game);
   // Python's large files wait for the table, unless they are here since the lobby: the server thinks meanwhile
   prepare(data.brains);
-  if (data.done || warm.key) prepareBots(data.done ? null : data.python);
+  // (and never the bots of the game before; if those are here, only a little is missing for the new ones)
+  prepareBots(!data.done && (warm.key || botsReady()) ? data.python : null);
   // a resumed hot-seat game starts on the pass screen like any hand-over
   await next(resumed);
   if (st.id === data.id && !st.status.done) prepareBots(data.python);

@@ -463,11 +463,6 @@ body.mode-setup :is(#btn-mode-play, #toggle-drawer, .step-title, .log-meta, .rul
   .transport { gap: 2px; }
   .transport button { min-width: 36px; height: 44px; padding: 0 5px; }
   .transport #btn-first, .transport #btn-last { display: none; }
-  /* the rounds: a strip of buttons for fingers, no longer in line with the slider */
-  .timeline:not([hidden]) { display: flex; flex-direction: column; padding: 0 12px; }
-  .scrubber { height: 36px; }
-  .markers { order: 1; position: relative; left: auto; right: auto; height: auto; display: flex; gap: 6px; margin: 0 -12px; padding: 0 12px 6px; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
-  .markers button { position: static; transform: none; flex: 1 0 auto; min-height: 40px; padding: 0 12px; border-radius: 6px; font-size: 14px; }
   .transport:not([hidden]) ~ .step-title { display: none; }
 
   /* the drawer becomes a full-screen overlay */
@@ -502,6 +497,14 @@ body.mode-setup :is(#btn-mode-play, #toggle-drawer, .step-title, .log-meta, .rul
   .over-card { padding: 12px; }
   .over-actions .btn { flex: 1 1 auto; min-height: 44px; }
   .toast { left: 8px; right: 8px; transform: none; bottom: 12px; }
+}
+
+@media (max-width: 719.98px) and (orientation: portrait), (max-width: 719.98px) and (min-height: 500.02px) {
+  /* the rounds: a strip of buttons for fingers, no longer in line with the slider */
+  .timeline:not([hidden]) { display: flex; flex-direction: column; padding: 0 12px; }
+  .scrubber { height: 36px; }
+  .markers { order: 1; position: relative; left: auto; right: auto; height: auto; display: flex; gap: 6px; margin: 0 -12px; padding: 0 12px 6px; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+  .markers button { position: static; transform: none; flex: 1 0 auto; min-height: 40px; padding: 0 12px; border-radius: 6px; font-size: 14px; }
 }
 
 /* a phone on its side: the height goes to the table */
