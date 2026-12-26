@@ -19,7 +19,7 @@
 
 import { esc } from "../common.js";
 import { clear, motion, places } from "./wingspan_motion.js";
-import { setSound, sound, soundOn } from "./wingspan_sound.js";
+import { loadSounds, setSound, sound, soundOn } from "./wingspan_sound.js";
 
 const HABITATS = ["forest", "grassland", "wetland"];
 const FOODS = ["invertebrate", "seed", "fish", "fruit", "rodent"];
@@ -701,7 +701,7 @@ export function renderPlay(container, view, ctx, opts = {}) {
   const { seat = null, steps = [] } = opts;
   const here = ui.mode === "play" && ui.ctx === ctx && ui.container === container && ui.opts
     && (ui.opts.seat ?? null) === seat && !!container.querySelector(":scope > .ws");
-  if (!here) { stopFilm(); film.last = null; }
+  if (!here) { stopFilm(); film.last = null; loadSounds(); }
   const goal = { view, ctx, opts };
   if (film.goal) {
     const seen = film.goal.view.step;
