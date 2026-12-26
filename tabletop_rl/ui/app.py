@@ -18,7 +18,10 @@ Endpoints
 ``GET /api/logs``            the log list: every log under the logs directory
                              (recursive) plus the samples directory; with
                              ``public`` only the newest finished games
-``GET /api/analysis/{path}`` the win chances and what each move cost (``analysis.py``)
+``GET /api/analysis/{path}`` the win chances and what each move cost (``analysis.py``);
+                           a page that can work them out itself asks with ``?here=1``
+``POST /api/analysis/{path}`` what a player's page worked out
+``GET /api/python/...``    what such a page loads (``browser.py``)
 ``GET /api/logs/{path}``     one log: meta, views, final, annotations, review
                              (``review.py``; None unless a person played), context
                              (samples live under ``@samples/``)
@@ -115,10 +118,11 @@ from starlette.requests import HTTPConnection
 
 from .accounts import (PUBLIC_ID, SESSION_COOKIE, SESSION_SECONDS, SIGNIN_COOKIE, SIGNIN_SECONDS, Accounts,
                        SignInFailed, User)
+from . import browser
+from .analysis import Analyses
 from .live import LiveGames
 from .play import PlayError, PlayManager
 from .plugins import GamePlugin, Registry, discover
-from .analysis import Analyses
 from .profile import facts_of, summary
 from .review import add_worth, review_of
 from .rooms import (CLEANUP_EVERY, CLOSE_AUTH, CLOSE_CHANGED, CLOSE_RETRY, PRESENCE_EVERY, Outbox, RoomManager,
@@ -131,6 +135,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 HIGHLIGHTS: list[str] = json.loads((STATIC_DIR / "games" / "home_games.json").read_text(encoding="utf-8"))
 log = logging.getLogger(__name__)
 MAX_BODY = 64 * 1024           # bytes per request body
+MAX_ANALYSIS = 512 * 1024      # of a finished game's analysis
 AUTH_TIMEOUT = 5.0             # seconds a room socket has to send its auth message
 
 
@@ -191,8 +196,9 @@ class BodyLimit:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        most = MAX_ANALYSIS if scope["path"].startswith("/api/analysis/") else self.limit
         length = dict(scope.get("headers") or []).get(b"content-length")
-        if length is not None and (not length.strip().isdigit() or int(length) > self.limit):
+        if length is not None and (not length.strip().isdigit() or int(length) > most):
             return await PlainTextResponse("request body too large", 413)(scope, receive, send)
         seen = 0
         started = False
@@ -202,7 +208,7 @@ class BodyLimit:
             msg = await receive()
             if msg["type"] == "http.request":
                 seen += len(msg.get("body", b""))
-                if seen > self.limit:
+                if seen > most:
                     # an HTTPException passes FastAPI's body parsing unchanged
                     raise HTTPException(413, "request body too large")
             return msg
@@ -503,9 +509,7 @@ class LogStore:
                 log.exception("no profile numbers for %s", rel)
         return out
 
-    def analysed(self, rel: str, analyses: Analyses) -> dict:
-        """What the moves of a game were worth, as far as that is known by now:
-        the parts of ``detail`` it changes, and how far along it is."""
+    def raw(self, rel: str) -> tuple[GamePlugin, dict]:
         path = self.resolve(rel)
         try:
             plugin, raw = self._read(path)
@@ -513,8 +517,14 @@ class LogStore:
             raise HTTPException(422, f"cannot read {rel}: {e}") from None
         if plugin is None:
             raise HTTPException(422, f"no game plugin recognises {rel}")
-        got = analyses.get(rel, plugin.name, raw)
-        out = {"state": got["state"], "progress": got["progress"]}
+        return plugin, raw
+
+    def analysed(self, rel: str, analyses: Analyses, here: bool = False) -> dict:
+        """What the moves of a game were worth, as far as that is known by now:
+        the parts of ``detail`` it changes, and how far along it is (``here``, ``job``: ``Analyses.get``)."""
+        plugin, raw = self.raw(rel)
+        got = analyses.get(rel, plugin.name, raw, here)
+        out = {"state": got["state"], "progress": got["progress"], **({"job": got["job"]} if "job" in got else {})}
         if got["block"]:
             data = self.detail(rel)
             rows = {int(k): [{**r, "moves": [dict(m) for m in r.get("moves") or []]} for r in v]
@@ -844,7 +854,8 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         seat, index = body.get("seat"), body.get("action_index")
         if not isinstance(seat, int) or not isinstance(index, int):
             raise HTTPException(400, "seat and action_index must be integers")
-        _play(play.act, s, seat, index, _then(body), _step(body), browser=body.get("browser") is True)
+        _play(play.act, s, seat, index, _then(body), _step(body), browser=body.get("browser") is True,
+              reviews=body.get("reviews") is True)
         return _status(s)
 
     @app.post("/api/play/{sid}/bot", include_in_schema=False)
@@ -860,8 +871,10 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
 
     @app.get("/api/brains/{rel:path}", include_in_schema=False)
     def brain(rel: str, v: str = "") -> Response:
-        data, version = _play(play.agents.network, rel)
-        keep = "public, max-age=31536000, immutable" if v == version else "no-cache"
+        return _versioned(*_play(play.agents.network, rel), v)
+
+    def _versioned(data: bytes, version: str, asked: str) -> Response:
+        keep = "public, max-age=31536000, immutable" if asked == version else "no-cache"
         return Response(data, media_type="application/octet-stream", headers={"Cache-Control": keep})
 
     @app.post("/api/play/{sid}/undo")
@@ -971,7 +984,7 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         index = body.get("action_index")
         if not _int(index):
             raise HTTPException(400, "action_index must be an integer")
-        seat = _play(rooms.act, room, x_seat_token, index, _then(body), _step(body))
+        seat = _play(rooms.act, room, x_seat_token, index, _then(body), _step(body), body.get("reviews") is True)
         return rooms.public(room, you=seat)
 
     @app.post("/api/rooms/{rid}/undo")
@@ -1118,10 +1131,43 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         return store.listing(public=public)
 
     @app.get("/api/analysis/{rel:path}")
-    def get_analysis(rel: str) -> dict:
+    def get_analysis(rel: str, here: bool = False) -> dict:
         """What each move of a game was worth. The first request starts the
         work; ask again until ``state`` is no longer ``working``."""
-        return store.analysed(rel, analyses)
+        return store.analysed(rel, analyses, here)
+
+    @app.post("/api/analysis/{rel:path}", include_in_schema=False)
+    def offer_analysis(rel: str, request: Request, body: dict = Body(...)) -> dict:
+        """The analysis that a page made, kept for everyone who opens the game. Only from
+        someone who played in it: with ``token`` and the ``play`` or ``room`` it is for, or signed in."""
+        plugin, raw = store.raw(rel)
+        if not _took_part(request, rel, body):
+            raise HTTPException(403, "only a player of this game can add its analysis")
+        try:
+            return {"kept": analyses.offer(rel, plugin.name, raw, body.get("block"))}
+        except (ValueError, TypeError, AttributeError) as e:
+            raise HTTPException(400, f"not an analysis of this game: {e}") from None
+
+    def _took_part(request: Request, rel: str, body: dict) -> bool:
+        token = str(body.get("token") or "")
+        s = play.sessions.get(str(body.get("play") or ""))
+        if s is not None and s.log_path == rel and play.has_token(s, token):
+            return True
+        if rooms.played(str(body.get("room") or ""), token, rel):
+            return True
+        try:
+            user = _user(request)
+            return user is not None and accounts.played(user, rel)
+        except Unavailable:
+            return False
+
+    @app.get("/api/python/code.zip", include_in_schema=False)
+    def python_code(v: str = "") -> Response:
+        return _versioned(*browser.code(), v)
+
+    @app.get("/api/python/network/{rel:path}", include_in_schema=False)
+    def python_network(rel: str, v: str = "") -> Response:
+        return _versioned(*browser.network(_play(play.agents.resolve, rel)), v)
 
     @app.get("/api/logs/{rel:path}")
     def get_log(rel: str) -> dict:

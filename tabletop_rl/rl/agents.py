@@ -18,6 +18,7 @@ as "bot thinking": ``{"probs": {action: p} over legal actions, "value": v}``.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,7 @@ from typing import Any
 
 import numpy as np
 
+from .env import game_attr
 from .npolicy import forward
 
 NPZ_SUFFIX = ".npz"
@@ -141,6 +143,16 @@ def load_params(path: str | Path, write_npz: bool = True) -> tuple[dict, dict]:
         except OSError:
             pass
     return params, meta
+
+
+def load_agent(data: bytes, name: str) -> tuple[Any, dict]:
+    """The player in an ``.npz`` file and the file's facts. A game whose bot isn't a policy
+    network names its own ``AGENT_FACTORY``: ``factory(arrays, name)``. Such a player
+    may have ``ahead(samples, seconds)``: itself, thinking ahead, with ``stats()``."""
+    with np.load(io.BytesIO(data), allow_pickle=False) as z:
+        meta = json.loads(str(z["meta"])) if "meta" in z.files else {}
+        own = game_attr(meta.get("game"), "AGENT_FACTORY")
+        return own(z, name) if own else PolicyAgent(arrays_to_params(z), greedy=True, name=name), meta
 
 
 def label_of(path: str | Path) -> str:

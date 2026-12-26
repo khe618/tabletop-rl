@@ -60,7 +60,7 @@ Add tests next to the others in `tests/`: `test_rl.py` shows how the toy game is
 
 ## 2. The UI plugin
 
-Game reviews need no work of their own. Once a game has play mode, `annotations(log)` and a trained agent, every person's finished game can be gone over with the bot (`tabletop_rl/ui/review.py`). A renderer that accepts `{seat}` opens the review from that player's place.
+Game reviews need no work of their own. (What a move cost takes an `ANALYSIS_FACTORY`, see `tabletop_rl/ui/analysis.py`. Name the game's Rust module as `ENGINE` in the package and run `rust/browser/python/build.sh <crate>`, and the browser of whoever opens a review works that out instead of the server, with the same Python code. It shares the steps among several workers, so an analyst must leave out every step that `known` has.) Once a game has play mode, `annotations(log)` and a trained agent, every person's finished game can be gone over with the bot (`tabletop_rl/ui/review.py`). A renderer that accepts `{seat}` opens the review from that player's place.
 
 Nor do players' profiles (`/me`, `tabletop_rl/ui/profile.py`): places come from `final(log)["placing"]`, and points by category from the rows above its `total` row, if they add up to it.
 

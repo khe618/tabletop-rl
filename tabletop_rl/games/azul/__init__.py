@@ -23,5 +23,6 @@ else:
     VEC_ENV_FACTORY = "tabletop_rl.games.azul.vec_env:AzulVecEnv"
     LOOKAHEAD_FACTORY = "tabletop_rl.games.azul.lookahead:Lookahead"
     ANALYSIS_FACTORY = "tabletop_rl.games.azul.analysis:Analyst"
+    ENGINE = "azul_core"       # the module that a web page needs too (ui/browser.py)
     __all__ = ["ANALYSIS_FACTORY", "ENV_FACTORY", "LOOKAHEAD_FACTORY", "PLUGIN", "VEC_ENV_FACTORY",
                "AzulEnv", "AzulPlugin"]

@@ -4,7 +4,7 @@
 // game's status; see ui/play.py). Whatever goes wrong here, the server thinks.
 
 // Does this browser run the engines (WebAssembly with 128-bit vectors)?
-const VECTORS = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
+export const VECTORS = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
 let able = typeof Worker === "function" && typeof WebAssembly === "object" && WebAssembly.validate(VECTORS);
 
 const LOADING = 8000;       // ms to wait for a bot that is still on its way

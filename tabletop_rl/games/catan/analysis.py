@@ -58,7 +58,7 @@ class Analyst:
             at, seat = str(i), str(p)
             if at not in block["wins"]:
                 talk = i > 0 and all(e[0] in TALK for e in env.events[-1])
-                block["wins"][at] = block["wins"][str(i - 1)] if talk else self._chances(env)
+                block["wins"][at] = (talk and block["wins"][str(i - 1)]) or self._chances(env)
             if (i, p) in review and seat not in block["moves"].get(at, {}):
                 probs = ((notes.get(at) or {}).get(seat) or {}).get("probs") or {}
                 worth = self._decision(env, p, int(a), {int(k): q for k, q in probs.items()})

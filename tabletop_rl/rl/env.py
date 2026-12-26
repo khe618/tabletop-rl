@@ -160,6 +160,15 @@ def make_env(name: str, package: str = GAMES_PACKAGE, **kw: Any) -> GameEnv:
     return f(**kw)
 
 
+def game_attr(game: str | None, attr: str) -> Any:
+    """What a game's package names as ``"module:attr"`` under ``attr``, or None."""
+    path = getattr(importlib.import_module(f"{GAMES_PACKAGE}.{game}"), attr, None) if game else None
+    if not path:
+        return None
+    mod, _, name = path.partition(":")
+    return getattr(importlib.import_module(mod), name)
+
+
 def player_counts(env: GameEnv) -> tuple[int, ...]:
     """How many can play ``env``'s game, fewest first (``GameEnv.player_counts``)."""
     return tuple(sorted(getattr(env, "player_counts", None) or (env.spec.n_players,)))

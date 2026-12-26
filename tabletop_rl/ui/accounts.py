@@ -256,6 +256,11 @@ class Accounts:
             "SELECT id, name FROM users WHERE public_id = %s AND name <> ''", (public_id,)).fetchone())
         return User(*row) if row else None
 
+    def played(self, user: User, path: str) -> bool:
+        """Did they play in that game?"""
+        return self.db.run(lambda con: con.execute(
+            "SELECT 1 FROM user_games WHERE user_id = %s AND path = %s AND played", (user.id, path)).fetchone()) is not None
+
     def players_of(self, path: str) -> list[dict]:
         """The seats of a listed game that have a public profile."""
         return [{"seat": seat, "id": pid} for seat, pid in self.db.run(lambda con: con.execute(

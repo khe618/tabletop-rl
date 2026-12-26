@@ -17,6 +17,7 @@
 
 import { $, afterMoment, BOT, botOptionsHtml, countPickerHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, playersText, reviewLink, SAVED_NOTE, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
 import { accountName } from "./account.js";
+import { canReview, played, reviewSoon } from "./python.js";
 import { createRoom, roomName } from "./room.js";
 import { prepare, ready, think } from "./thinker.js";
 
@@ -472,6 +473,11 @@ async function showSeat(seat) {
         : `Waiting for ${others.join(", ") || "the others"}`;
   setDrawer({ events: data.history, thinking: s.done && s.log_path ? reviewLink(s, seat) : "", final: s.done ? s.final : null });
   if (s.done) {
+    if (s.log_path && s.reviewed.length && st.reviewing !== id) {
+      st.reviewing = id;
+      played(s.log_path, { play: id, token: st.token });
+      reviewSoon(s.log_path, () => st.active && st.id === id);
+    }
     if (!st.overDismissed) showOver();
   }
 }
@@ -488,7 +494,7 @@ async function send(seat, what, body, failed) {
   try {
     const status = await untilAnswered(() => {
       asked++;
-      return api(`/api/play/${encodeURIComponent(id)}/${what}`, { ...body, step, ...(what === "act" ? { browser: ready() } : {}) }, st.token);
+      return api(`/api/play/${encodeURIComponent(id)}/${what}`, { ...body, step, ...(what === "act" ? { browser: ready(), reviews: canReview() } : {}) }, st.token);
     }, { alive: () => st.active && st.id === id, tell });
     if (st.id !== id) return;
     st.status = status;

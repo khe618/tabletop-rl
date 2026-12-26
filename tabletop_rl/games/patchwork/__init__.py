@@ -21,4 +21,5 @@ except ImportError as e:
 else:
     AGENT_FACTORY = "tabletop_rl.games.patchwork.agent:from_file"
     ANALYSIS_FACTORY = "tabletop_rl.games.patchwork.analysis:Analyst"
+    ENGINE = "patchwork_core"       # the module that a web page needs too (ui/browser.py)
     __all__ = ["AGENT_FACTORY", "ANALYSIS_FACTORY", "ENV_FACTORY", "PLUGIN", "PatchworkEnv", "PatchworkPlugin"]

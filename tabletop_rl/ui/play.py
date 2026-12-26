@@ -63,7 +63,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import importlib
 import io
 import json
 import logging
@@ -85,8 +84,8 @@ from typing import Any
 
 import numpy as np
 
-from tabletop_rl.rl.agents import PolicyAgent, arrays_to_params
-from tabletop_rl.rl.env import GAMES_PACKAGE, make_env, player_counts
+from tabletop_rl.rl.agents import PolicyAgent, load_agent
+from tabletop_rl.rl.env import game_attr, make_env, player_counts
 
 from .review import review_of
 from .saved import SavedGames, Unavailable
@@ -151,15 +150,6 @@ def _read_shared(path: Path) -> bytes:
         return fh.read()
 
 
-def _game_attr(game: str | None, attr: str) -> Any:
-    """What a game's package names as ``"module:attr"`` under ``attr``, or None."""
-    path = getattr(importlib.import_module(f"{GAMES_PACKAGE}.{game}"), attr, None) if game else None
-    if not path:
-        return None
-    mod, _, name = path.partition(":")
-    return getattr(importlib.import_module(mod), name)
-
-
 def bot_counts(meta: dict, usual: int) -> tuple[int, ...]:
     """The player counts a checkpoint can play: its meta's ``players`` (a list, for a
     bot that knows several), else the ``n_players`` its environment was trained with,
@@ -183,15 +173,6 @@ class AgentCatalog:
         self._agents: dict[Path, tuple[float, PolicyAgent, dict]] = {}
         self._networks: dict[str, tuple[Any, bytes, str]] = {}
         self._lock = threading.Lock()
-
-    def _load(self, path: Path, rel: str) -> tuple[Any, dict]:
-        """The player in a file and the file's facts. A game whose bot isn't a policy
-        network names its own ``AGENT_FACTORY``: ``factory(arrays, name)``. Such a player
-        may have ``ahead(samples, seconds)``: itself, thinking ahead, with ``stats()``."""
-        with np.load(io.BytesIO(_read_shared(path)), allow_pickle=False) as z:
-            meta = json.loads(str(z["meta"])) if "meta" in z.files else {}
-            own = _game_attr(meta.get("game"), "AGENT_FACTORY")
-            return own(z, rel) if own else PolicyAgent(arrays_to_params(z), greedy=True, name=rel), meta
 
     def meta(self, path: Path) -> dict:
         mt = path.stat().st_mtime
@@ -254,7 +235,7 @@ class AgentCatalog:
         with self._lock:
             hit = self._agents.get(path)
             if hit is None or hit[0] != mt:
-                hit = (mt, *self._load(path, rel))
+                hit = (mt, *load_agent(_read_shared(path), rel))
                 self._agents[path] = hit
         return hit[1], hit[2], path
 
@@ -316,6 +297,7 @@ class Session:
     moves: list[list[list[int]]] = field(default_factory=list)      # by step: [seat, action] each
     choices: str = ""                               # hash of what everyone could choose from so far
     browser: bool = False                           # bots that can think in the player's browser do
+    reviews: bool = False                           # so do reviews, once the game is over
     kept: str | None = None                         # its key in the database (a room keeps its own game)
     used: float = field(default_factory=time.monotonic)
     token: str = field(default_factory=lambda: secrets.token_urlsafe(18))   # "" once restored
@@ -460,7 +442,7 @@ class PlayManager:
                     deep = agent.ahead(self.samples, self.seconds)
                     self._thinking[rel] = (agent, deep, deep)
                     return deep
-                make = _game_attr(game, "LOOKAHEAD_FACTORY")
+                make = game_attr(game, "LOOKAHEAD_FACTORY")
                 look = make(agent.params, self.samples, self.seconds) if make else None
             except ImportError as e:
                 log.warning("%s bots don't think ahead here (%s)", game, e)
@@ -691,18 +673,23 @@ class PlayManager:
             self.sessions.pop(sid, None)
 
     @staticmethod
-    def check_token(s: Session, token: str | None) -> None:
+    def has_token(s: Session, token: str | None) -> bool:
+        return bool(token) and hmac.compare_digest(_digest(token), s.token_hash)
+
+    @classmethod
+    def check_token(cls, s: Session, token: str | None) -> None:
         """Refuse (403) unless ``token`` is the session's secret."""
-        if not token or not hmac.compare_digest(_digest(token), s.token_hash):
+        if not cls.has_token(s, token):
             raise PlayError("this game belongs to another browser (bad or missing token)", 403)
 
     # ------------------------------------------------------------- acting
     def act(self, s: Session, seat: int, index: int, then: list[int] | None = None,
-            step: int | None = None, browser: bool = False) -> None:
+            step: int | None = None, browser: bool = False, reviews: bool = False) -> None:
         """Seat ``seat`` answers ``index``, and ``then`` to what it is asked next.
         ``step``: the decision the player was looking at, if known. After a
         restart the game may be a move behind what they saw. ``browser``: their
-        page is ready to think for the bots."""
+        page is ready to think for the bots. ``reviews``: it can work out what the
+        moves were worth, after the game (``analysis.py``)."""
         with s.lock:
             if s.env.done:
                 raise PlayError("the game is over", 409)
@@ -722,7 +709,7 @@ class PlayManager:
             if hasattr(s.env, "undo_point"):
                 s.undos.append({"seat": seat, "point": s.env.undo_point(seat), "step": s.step, "prev": s.prev, "choices": s.choices,
                                 "history": list(s.history), "public_history": s.public_history})
-            s.browser = browser
+            s.browser, s.reviews = browser, reviews
             s.queued[seat] = [int(a) for a in then or []]
             s.chosen[seat] = int(index)
             s.moved = time.monotonic()
@@ -827,7 +814,7 @@ class PlayManager:
             with self._quiet:
                 self._acting -= 1
                 self._quiet.notify_all()
-        if self.analyses is not None and s.step > step and s.reviewed:
+        if self.analyses is not None and s.step > step and s.reviewed and not s.reviews:
             try:
                 if s.log_path is None:
                     self.analyses.follow(s.id, s.game, self._so_far(s))
@@ -929,7 +916,7 @@ class PlayManager:
             s.final = None
         if self.saved is not None:
             self.saved.put(s.log_path, s.game, d, text, self._links(s, d, names, path))
-        if self.analyses is not None and s.reviewed:
+        if self.analyses is not None and s.reviewed and not s.reviews:
             self.analyses.finish(s.id, s.log_path, s.game, d)
 
     @staticmethod

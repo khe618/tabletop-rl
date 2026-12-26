@@ -16,6 +16,7 @@
 
 import { EV_HELP, evLoss, $, esc, finalTableHtml, loadGame } from "./common.js";
 import { legendHtml, Outlook, outlookOf, seatName } from "./outlook.js";
+import { analysis, review } from "./python.js";
 import { Review } from "./review.js";
 import { percent, WinChart } from "./winchart.js";
 
@@ -136,24 +137,30 @@ $("wins-how").addEventListener("click", () => {
   $("wins-how").setAttribute("aria-expanded", String(open));
 });
 
-// What each move was worth. The server works it out when a game is first
-// opened, so ask until it is done, showing what is there so far.
+// What each move was worth. If nobody has worked it out yet, this browser does when a
+// game is opened, or else the server: ask it until it is done, showing what is there so far.
 async function followAnalysis(data) {
   let wait = 1000, misses = 0;
-  while (ui.data === data) {
-    let got = null;
-    try {
-      const res = await fetch(`/api/analysis/${data.path.split("/").map(encodeURIComponent).join("/")}`);
-      if (res.ok) got = await res.json();
-    } catch { /* try again */ }
-    if (ui.data !== data) return;
-    if (!got && ++misses < 4) { await new Promise((r) => setTimeout(r, 3000)); continue; }
-    got ??= { state: "off", progress: 0 };
+  const show = (got) => {
     ui.analysis = got;
     if (got.wins) Object.assign(data, { wins: got.wins, annotations: got.annotations, review: got.review });
     ui.review?.update(got.state, got.progress);
     drawChart();
     renderAnnotations();
+  };
+  const page = { rows: data.annotations, names: data.meta?.players || [] };
+  while (ui.data === data) {
+    let got = null;
+    try { got = await analysis(data.path); } catch { /* try again */ }
+    if (ui.data !== data) return;
+    if (!got && ++misses < 4) { await new Promise((r) => setTimeout(r, 3000)); continue; }
+    if (got?.job) {
+      const step = ({ progress, ...x }) => show({ state: progress < 1 ? "working" : "done", progress, ...x });
+      if (await review(data.path, got.job, { page, onStep: step, alive: () => ui.data === data })) return;
+      continue;       // it can't, and now says so: the server's turn
+    }
+    got ??= { state: "off", progress: 0 };
+    show(got);
     if (got.state !== "working") return;
     await new Promise((r) => setTimeout(r, wait));
     wait = Math.min(4000, wait + 500);
