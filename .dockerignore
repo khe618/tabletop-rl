@@ -1,0 +1,13 @@
+# The image needs only what deploy/Dockerfile copies.
+*
+!requirements-web.txt
+!pyproject.toml
+!README.md
+!LICENSE
+!rust
+rust/*
+!rust/wheels
+!tabletop_rl
+!models
+!samples
+**/__pycache__
