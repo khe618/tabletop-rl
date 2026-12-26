@@ -7,15 +7,17 @@ export const SEAT = ["#dc3b2a", "#2450c8", "#ffffff", "#2a2a33"];
 const ROOF = ["#b92a1b", "#183a99", "#d5dfef", "#0e0e14"];
 
 const k = `stroke="${INK}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"`;
+// five of the same, spread out from the tie of the sheaf, the middle one in front
+const fan = (d) => [-48, 48, -24, 24, 0].map((a) => `<g transform="translate(0 4) rotate(${a})">${d}</g>`).join("");
 const THINGS = [
-  // brick: three, stacked
-  `<g ${k}><path d="M-13 1H-1V10H-13zM1 1H13V10H1zM-7-9H7V0H-7z" fill="#d4633c"/><path d="M-13 1l2-3H1l-2 3M1 1l2-3" fill="#f0946e"/><path d="M-10 6h5M4 6h5M-3-4h6" fill="none"/></g>`,
+  // brick: one, with the holes in its top
+  `<g ${k}><path d="M-14.500 0L-6-9H14.500L8 0z" fill="#f0946e"/><path d="M8 0L14.500-9V0L8 9z" fill="#a8452a"/><path d="M-14.500 0H8V9H-14.500z" fill="#d4633c"/><path d="M-6-4.500h1M-.500-4.500h1M5-4.500h1" fill="none" stroke-width="2.800"/></g>`,
   // lumber: a log with its rings
   `<g ${k}><path d="M-8-8L8-11q6 2 5 9L-4 9z" fill="#9c6237"/><ellipse cx="-6" cy="1" rx="6.500" ry="9" fill="#ecc793"/><ellipse cx="-6" cy="1" rx="2.800" ry="4.500" fill="none"/><path d="M3-6l7-1.500M4-1l6-1" fill="none"/></g>`,
-  // wool: a ball with two needles
-  `<g ${k}><path d="M-12-12L9 11M12-12L-9 11" fill="none" stroke-width="2.600"/><circle r="9.500" cy="2" fill="#fbf7ec"/><path d="M-8-2q8-4 15 3M-9 3q9-4 16 4M-5 9q2-9 8-15" fill="none"/></g>`,
-  // grain: three ears tied together
-  `<g ${k}><path d="M0 13V-4M-2 13L-8 0M2 13L8 0" fill="none"/><path d="M0-14q5 5 0 12-5-7 0-12zM-10-10q6 3 3 11-7-4-3-11zM10-10q-6 3-3 11 7-4 3-11z" fill="#f4b52c"/><path d="M-5 7H5" fill="none" stroke-width="3"/></g>`,
+  // wool: a sheep
+  `<g ${k}><path d="M-7 6V13M3 6V13" fill="none" stroke-width="3.200"/><path d="M-10 8.500A5 5 0 0 1-12.500 0 5 5 0 0 1-8-7 5.500 5.500 0 0 1 1-8 5.500 5.500 0 0 1 8-2 5.500 5.500 0 0 1 5 8.500 5 4 0 0 1-2.500 9 5 4 0 0 1-10 8.500z" fill="#fffaf0"/><path d="M3-7.500Q4-12 8.500-11.500 12-11 14.500-5 14.500-1.500 11-1.500 4-1 3-7.500z" fill="#e2b48c"/><path d="M4.500-8.500Q0-8-1-4.500 3-3 6-6z" fill="#e2b48c"/><path d="M9.300-7.200h0" fill="none" stroke-width="2.400"/></g>`,
+  // grain: a sheaf of wheat, tied in the middle
+  `<g ${k}><path d="M-3 4L-7.500 14H7.500L3 4z" fill="#e0a02c"/>${fan(`<path d="M0 0V-7" fill="none" stroke-width="5"/>`)}${fan(`<path d="M0-19Q3-17 2.200-14.500 4.600-13.500 2.900-10.500 5-9 2.500-6L0-4.500-2.500-6Q-5-9-2.900-10.500-4.600-13.500-2.200-14.500-3-17 0-19z" fill="#f4b52c"/>`)}${fan(`<path d="M0 0V-7" fill="none" stroke="#e0a02c" stroke-width="2.600"/>`)}<path d="M-3.500 4h7" fill="none" stroke-width="5.400"/><path d="M-3.300 4h6.600" fill="none" stroke="#d4633c" stroke-width="2.400"/></g>`,
   // ore: a cut lump
   `<g ${k}><path d="M-12 6L-9-6 0-12 10-7 13 5 5 11H-7z" fill="#7b8db0"/><path d="M-9-6L0-3 10-7M0-3L-2 11M0-3L13 5" fill="none"/><path d="M-9-6L0-12 10-7 0-3z" fill="#c3cfe3"/></g>`,
 ];
