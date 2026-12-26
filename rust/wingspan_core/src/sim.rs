@@ -16,8 +16,8 @@ pub fn play_random(s: &mut State, rng: &mut Rng) -> u32 {
     n
 }
 
-/// Two bots to the end; returns the number of questions asked.
-pub fn play_bots(s: &mut State, bots: [Bot; 2], rng: &mut Rng) -> u32 {
+/// A bot for each seat to the end; returns the number of questions asked.
+pub fn play_bots(s: &mut State, bots: &[Bot], rng: &mut Rng) -> u32 {
     let mut n = 0;
     while let Some(p) = s.to_act() {
         let a = act(bots[p as usize], s, p, rng).expect("a question");

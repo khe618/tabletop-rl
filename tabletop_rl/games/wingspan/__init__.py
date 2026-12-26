@@ -1,4 +1,4 @@
-"""Wingspan, two players, base game. The rules, observations and scripted bots are
+"""Wingspan for two to five players, base game. The rules, observations and scripted bots are
 in Rust (``rust/wingspan_core``); the card data is in ``data/``.
 
 ``ENV_FACTORY`` builds the training environment (``env.WingspanEnv``) and

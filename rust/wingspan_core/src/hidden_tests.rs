@@ -11,6 +11,11 @@ use crate::state::*;
 use crate::tests::check;
 use crate::turn::{Decision, KINDS};
 
+/// Tables of 2 to 5 by turns.
+fn table_of(seed: u64) -> u8 {
+    (2 + seed / 2 % 4) as u8
+}
+
 fn games(default: u64) -> u64 {
     std::env::var("WINGSPAN_GAMES").ok().map_or(default, |s| s.parse().unwrap())
 }
@@ -20,7 +25,7 @@ fn pick(m: &Mask, rng: &mut Rng) -> u8 {
 }
 
 fn sees(s: &State, p: u8) -> (Vec<f32>, Mask, Option<Decision>) {
-    let mut out = vec![7.0; obs::obs_dim()];
+    let mut out = vec![7.0; obs::obs_dim(s.n)];
     obs::observe(s, p, &mut out);
     (out, s.legal_for(p), s.pending(p))
 }
@@ -34,42 +39,53 @@ fn random_bits(n: u32, from: u32, rng: &mut Rng) -> u32 {
 /// Change everything the table in `state.rs` says `me` can't see. Written apart
 /// from `redeal`, straight from that table, so that the two check each other.
 fn scramble(s: &mut State, me: u8, rng: &mut Rng) {
-    let (m, o) = (me as usize, 1 - me as usize);
+    let m = me as usize;
+    let others: Vec<usize> = s.others(me).map(usize::from).collect();
     s.rng = Rng::new(rng.next_u64());
     let mut pool: Vec<u8> = s.deck[..s.deck_len as usize].to_vec();
     if s.in_setup() {
-        // another deal, and a setup that has got to some other point
-        pool.extend(s.dealt[o].iter().chain(s.hand[o].iter()));
+        // another deal, and setups that have got to some other point
+        others.iter().for_each(|&o| pool.extend(s.dealt[o].iter().chain(s.hand[o].iter())));
         rng.shuffle(&mut pool);
-        (s.dealt[o], s.hand[o]) = Default::default();
-        let kept = rng.below(6);
-        for i in 0..5 {
-            let to = if i < kept { &mut s.hand[o] } else { &mut s.dealt[o] };
-            to.add(pool.pop().unwrap());
+        for (i, &o) in others.iter().enumerate() {
+            (s.dealt[o], s.hand[o]) = Default::default();
+            let kept = rng.below(6);
+            for i in 0..5 {
+                let to = if i < kept { &mut s.hand[o] } else { &mut s.dealt[o] };
+                to.add(pool.pop().unwrap());
+            }
+            s.food[o] = std::array::from_fn(|_| rng.below(2) as u8);
+            s.owed[o] = rng.below(5) as u8;
+            // someone must still be setting up
+            s.setup[o] = rng.below(if s.setup[m] == SET_UP && i == 0 { 3 } else { 4 }) as u8;
         }
-        s.food[o] = std::array::from_fn(|_| rng.below(2) as u8);
-        s.owed[o] = rng.below(5) as u8;
-        s.setup[o] = rng.below(if s.setup[m] == SET_UP { 3 } else { 4 }) as u8;
     } else {
-        let hidden = |x: &BirdSet, s: &State| x.minus(&s.shown[o]);
-        let draft = if s.active as usize == o && s.draft_hidden() { s.draft.minus(&s.draft_seen) } else { BirdSet::default() };
-        let sets = [hidden(&s.hand[o], s), hidden(&s.tucked_hand[o], s), s.tucked_deck[0], s.tucked_deck[1], draft];
-        sets.iter().for_each(|x| pool.extend(x.iter()));
-        rng.shuffle(&mut pool);
-        let mut deal = |old: &BirdSet| {
-            let mut new = BirdSet::default();
-            old.iter().for_each(|_| new.add(pool.pop().unwrap()));
-            new
+        // each hidden set with the cards in it that can be seen
+        let none = BirdSet::default();
+        let draft_known = if s.draft_hidden(me) { s.draft_seen } else { s.draft };
+        let known: Vec<BirdSet> = others.iter().flat_map(|&o| [s.shown[o]; 2]).chain([none; MAX_PLAYERS]).chain([draft_known]).collect();
+        let places = |s: &mut State, f: &mut dyn FnMut(usize, &mut BirdSet)| {
+            for (i, &o) in others.iter().enumerate() {
+                f(2 * i, &mut s.hand[o]);
+                f(2 * i + 1, &mut s.tucked_hand[o]);
+            }
+            let from = 2 * others.len();
+            s.tucked_deck.iter_mut().enumerate().for_each(|(i, x)| f(from + i, x));
+            f(from + MAX_PLAYERS, &mut s.draft);
         };
-        let new = sets.map(|x| deal(&x));
-        s.hand[o] = s.hand[o].minus(&sets[0]).union(&new[0]);
-        s.tucked_hand[o] = s.tucked_hand[o].minus(&sets[1]).union(&new[1]);
-        (s.tucked_deck[0], s.tucked_deck[1]) = (new[2], new[3]);
-        s.draft = s.draft.minus(&sets[4]).union(&new[4]);
+        places(s, &mut |i, x| pool.extend(x.minus(&known[i]).iter()));
+        rng.shuffle(&mut pool);
+        places(s, &mut |i, x| {
+            let hidden = x.minus(&known[i]);
+            *x = x.minus(&hidden);
+            hidden.iter().for_each(|_| x.add(pool.pop().unwrap()));
+        });
         // a seen card may be in the hand or tucked
-        let (a, b) = (s.hand[o].iter().find(|&c| s.shown[o].has(c)), s.tucked_hand[o].iter().next());
-        if let (Some(a), Some(b)) = (a, b) {
-            (s.hand[o].del(a), s.hand[o].add(b), s.tucked_hand[o].del(b), s.tucked_hand[o].add(a));
+        for &o in &others {
+            let (a, b) = (s.hand[o].iter().find(|&c| s.shown[o].has(c)), s.tucked_hand[o].iter().next());
+            if let (Some(a), Some(b)) = (a, b) {
+                (s.hand[o].del(a), s.hand[o].add(b), s.tucked_hand[o].del(b), s.tucked_hand[o].add(a));
+            }
         }
     }
     s.deck[..s.deck_len as usize].copy_from_slice(&pool);
@@ -81,13 +97,15 @@ fn scramble(s: &mut State, me: u8, rng: &mut Rng) {
         free &= !x;
         x
     };
-    s.bonus[o] = deal(s.bonus[o].count_ones(), rng);
-    s.dealt_bonus[o] = deal(s.dealt_bonus[o].count_ones(), rng);
+    for &o in &others {
+        s.bonus[o] = deal(s.bonus[o].count_ones(), rng);
+        s.dealt_bonus[o] = deal(s.dealt_bonus[o].count_ones(), rng);
+        s.bonus_seen[o] = random_bits(5, (1 << N_BONUS) - 1, rng);
+    }
     s.bonus_discard = deal(s.bonus_discard.count_ones(), rng);
     if s.active != me {
         s.bonus_offer = deal(s.bonus_offer.count_ones(), rng);
     }
-    s.bonus_seen[o] = random_bits(5, (1 << N_BONUS) - 1, rng);
 }
 
 #[test]
@@ -97,25 +115,26 @@ fn observations_hide_what_they_should() {
     let mut met = [[0u32; KINDS.len()]; 2];
     let mut differ = 0;
     for seed in 0..games(1500) {
-        let mut s = State::deal(seed, seed % 2 == 0);
+        let mut s = State::deal(table_of(seed), seed, seed % 2 == 0);
         while !s.is_over() {
-            for me in 0..2u8 {
+            for me in s.seats() {
                 let mut t = s.clone();
                 scramble(&mut t, me, &mut rng);
                 let (a, b) = (sees(&s, me), sees(&t, me));
                 if a != b {
                     let i = a.0.iter().zip(&b.0).position(|(x, y)| x != y);
-                    let part = i.and_then(|i| obs::layout().iter().find(|p| p.1 <= i && i < p.2));
+                    let part = i.and_then(|i| obs::layout(s.n).iter().find(|p| p.1 <= i && i < p.2));
                     panic!("seat {me} sees a hidden change: {part:?}, {:?}", s.current());
                 }
-                differ += u32::from(sees(&s, 1 - me).0 != sees(&t, 1 - me).0);
-                for seat in 0..2u8 {
+                differ += u32::from(sees(&s, s.next(me)).0 != sees(&t, s.next(me)).0);
+                for seat in s.seats() {
                     if let Some(d) = s.pending(seat) {
                         met[(seat != me) as usize][d.kind as usize] += 1;
                     }
                 }
             }
-            let p = if s.pending(1).is_some() && rng.below(2) == 0 { 1 } else { s.to_act().unwrap() };
+            let asked: Vec<u8> = s.asked().collect();
+            let p = asked[rng.below(asked.len())];
             let a = pick(&s.legal_for(p), &mut rng);
             s.apply_for(p, a).unwrap();
         }
@@ -129,14 +148,17 @@ fn observations_hide_what_they_should() {
 #[test]
 fn every_number_is_small_and_used() {
     let mut rng = Rng::new(12);
-    let dim = obs::obs_dim();
+    // two players' numbers, the same at every table, and what the largest adds
+    let dim = obs::obs_dim(5);
     let (mut used, mut most) = (vec![false; dim], 0f32);
     for seed in 0..games(3000) {
-        let mut s = State::deal(seed, seed % 2 == 0);
+        let n = if seed % 3 == 0 { 5 } else { 2 };
+        let mut s = State::deal(n, seed, seed % 2 == 0);
         while !s.is_over() {
             let p = s.to_act().unwrap();
             for (i, x) in sees(&s, p).0.into_iter().enumerate() {
-                assert!(x.is_finite() && x >= -1.0, "{x} at {i}");
+                // a row whose powers all have a cost is the lowest
+                assert!(x.is_finite() && x >= -2.5, "{x} at {i}");
                 used[i] |= x != 0.0;
                 most = most.max(x);
             }
@@ -145,7 +167,7 @@ fn every_number_is_small_and_used() {
     }
     // a random player can pile up dozens of one food
     assert!(most <= 12.0, "{most}");
-    for (name, a, b) in obs::layout() {
+    for (name, a, b) in obs::layout(5) {
         let never = (*a..*b).filter(|&i| !used[i]).count();
         assert!(never < b - a, "{name} is always 0");
         if never > 0 {
@@ -157,7 +179,7 @@ fn every_number_is_small_and_used() {
 
 /// The table's cards that are open to both, and all the counts.
 fn public(s: &State) -> impl PartialEq + std::fmt::Debug {
-    let n = |x: &[BirdSet; 2]| [x[0].len(), x[1].len()];
+    let n = |x: &[BirdSet; MAX_PLAYERS]| x.map(|x| x.len());
     ((s.board, s.tray, s.discard, s.dice, s.goals, s.goal_points), (s.deck_len, s.bonus_len, s.shown, s.tucked_seen),
      (s.round, s.first, s.active, s.cubes, n(&s.tucked_hand), n(&s.tucked_deck), s.flow_len))
 }
@@ -167,10 +189,9 @@ fn redealt_copies_look_the_same_and_play_on() {
     let mut rng = Rng::new(13);
     let (mut copies, mut changed) = (0u32, 0u32);
     for seed in 0..games(400) {
-        let mut s = State::deal(seed, seed % 2 == 0);
+        let mut s = State::deal(table_of(seed), seed, seed % 2 == 0);
         while !s.is_over() {
-            for me in 0..2u8 {
-                let o = 1 - me as usize;
+            for me in s.seats() {
                 let mut t = s.clone();
                 t.redeal(me, &mut rng);
                 check(&t);
@@ -180,16 +201,20 @@ fn redealt_copies_look_the_same_and_play_on() {
                     assert!(sees(&s, me) == sees(&t, me));
                 }
                 if s.in_setup() {
-                    assert_eq!((t.setup[o], t.dealt[o].len(), t.food[o]), (0, 5, [1; 5]));
+                    for o in s.others(me).map(usize::from) {
+                        assert_eq!((t.setup[o], t.dealt[o].len(), t.food[o]), (0, 5, [1; 5]));
+                    }
                 } else if !asked_o {
                     assert_eq!(public(&s), public(&t));
-                    assert_eq!(s.hand[o].len(), t.hand[o].len());
-                    // what the opponent sees stays possible for them too
-                    assert_eq!(s.bonus[o].count_ones(), t.bonus[o].count_ones());
-                    assert_eq!(t.bonus[o] & !t.bonus_seen[o], 0);
-                    assert_eq!(s.bonus_seen[o].count_ones(), t.bonus_seen[o].count_ones());
+                    for o in s.others(me).map(usize::from) {
+                        assert_eq!(s.hand[o].len(), t.hand[o].len());
+                        // what the opponents see stays possible for them too
+                        assert_eq!(s.bonus[o].count_ones(), t.bonus[o].count_ones());
+                        assert_eq!(t.bonus[o] & !t.bonus_seen[o], 0);
+                        assert_eq!(s.bonus_seen[o].count_ones(), t.bonus_seen[o].count_ones());
+                    }
                     copies += 1;
-                    changed += u32::from(s.hand[o] != t.hand[o] || s.deck != t.deck);
+                    changed += u32::from(s.hand != t.hand || s.deck != t.deck);
                 }
                 if rng.below(40) == 0 {
                     while !t.is_over() {
@@ -212,7 +237,7 @@ fn redealt_copies_look_the_same_and_play_on() {
 #[test]
 fn redealt_cards_are_uniform() {
     let mut rng = Rng::new(14);
-    let mut s = State::deal(5, false);
+    let mut s = State::deal(2, 5, false);
     let a = pick(&s.legal_for(1), &mut rng);
     s.apply_for(1, a).unwrap();
     let pool = s.unseen_by(0);
@@ -330,8 +355,8 @@ fn hands_and_decks_stay_within_bounds() {
     let mut rng = Rng::new(16);
     let (mut longest, mut empty, n) = (0, 0, games(300));
     for seed in 0..n {
-        let mut s = State::deal(seed, seed % 2 == 0);
-        let bots = if seed % 3 == 0 { [Bot::Random; 2] } else { [Bot::Greedy(GREEDY), Bot::Eggs(EGGS)] };
+        let mut s = State::deal(table_of(seed), seed, seed % 2 == 0);
+        let bots = if seed % 3 == 0 { [Bot::Random; 5] } else { [Bot::Greedy(GREEDY), Bot::Eggs(EGGS)].repeat(3)[..5].try_into().unwrap() };
         let mut least = s.deck_len;
         let mut ran_out = false;
         while let Some(p) = s.to_act() {
@@ -339,7 +364,7 @@ fn hands_and_decks_stay_within_bounds() {
             s.apply_for(p, a).unwrap();
             ran_out |= s.deck_len > least;
             least = s.deck_len;
-            longest = longest.max(s.flow_len[0].max(s.flow_len[1]));
+            longest = s.flow_len.into_iter().fold(longest, u8::max);
         }
         empty += u32::from(ran_out);
     }
@@ -352,9 +377,9 @@ fn share(a: Bot, b: Bot, n: u64, from: u64) -> f64 {
     let mut won = 0.0;
     for seed in from..from + n {
         for seat in 0..2 {
-            let mut s = State::deal(seed, seed % 2 == 0);
+            let mut s = State::deal(2, seed, seed % 2 == 0);
             let bots = if seat == 0 { [a, b] } else { [b, a] };
-            play_bots(&mut s, bots, &mut Rng::new(seed ^ 0x5eed));
+            play_bots(&mut s, &bots, &mut Rng::new(seed ^ 0x5eed));
             won += match (s.winners()[seat], s.winners()[1 - seat]) {
                 (true, true) => 0.5,
                 (w, _) => f64::from(w),
@@ -370,6 +395,24 @@ fn greedy_beats_random_and_bots_answer_legally() {
     assert!(share(Bot::Eggs(EGGS), Bot::Random, 100, 0) > 0.95);
 }
 
+/// At bigger tables too: one good bot among random ones wins nearly always.
+#[test]
+fn scripted_bots_hold_up_at_bigger_tables() {
+    for n in 3..=5u8 {
+        for bot in [Bot::Greedy(GREEDY), Bot::Eggs(EGGS)] {
+            let mut won = 0;
+            for seed in 0..40 {
+                let mut s = State::deal(n, seed, seed % 2 == 0);
+                let mut bots = vec![Bot::Random; n as usize];
+                bots[seed as usize % n as usize] = bot;
+                play_bots(&mut s, &bots, &mut Rng::new(seed));
+                won += u32::from(s.winners()[seed as usize % n as usize]);
+            }
+            assert!(won >= 36, "{bot:?} won {won} of 40 at a table of {n}");
+        }
+    }
+}
+
 /// Not a test: mean points by category for a pair of bots, and the share of wins.
 #[test]
 #[ignore]
@@ -380,8 +423,8 @@ fn table() {
         let n = games(400);
         let (mut sum, mut asked) = ([[0f64; 7]; 2], 0);
         for seed in 0..n {
-            let mut s = State::deal(seed, seed % 2 == 0);
-            asked += play_bots(&mut s, bots, &mut Rng::new(seed));
+            let mut s = State::deal(2, seed, seed % 2 == 0);
+            asked += play_bots(&mut s, &bots, &mut Rng::new(seed));
             for p in 0..2u8 {
                 for (i, x) in s.score(p).into_iter().chain([s.total(p)]).enumerate() {
                     sum[p as usize][i] += x as f64 / n as f64;

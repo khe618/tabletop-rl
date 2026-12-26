@@ -21,7 +21,7 @@ import wingspan_core as _wc
 from tabletop_rl.rl.npolicy import forward, sample
 from tabletop_rl.ui.review import CLEAR, COSTLY
 
-from .env import ACTIONS, OBS_DIM, WingspanEnv
+from .env import WingspanEnv, env_spec
 
 SLOTS = 64               # copies at a time
 ROUGH, MORE = 32, 64     # copies for the chances at a step: at first, and once the moves are done
@@ -40,10 +40,13 @@ class Analyst:
         self.params, self.pause = params, pause or (lambda: None)
         self.rng = np.random.default_rng(seed)
         self.rough, self.more, self.few, self.many = rough, more, few, max(few, many)
-        self.v, self.src = _wc.VecEnv(SLOTS), _wc.VecEnv(1)
-        self.seats = self.v.n_players
-        self.obs = np.empty((self.seats * SLOTS, OBS_DIM), np.float32)
-        self.mask = np.empty((self.seats * SLOTS, len(ACTIONS)), bool)
+
+    def _table(self, players: int) -> None:
+        """Room for copies of a game of ``players``."""
+        spec, self.seats = env_spec(players), players
+        self.v, self.src = _wc.VecEnv(SLOTS, n_players=players), _wc.VecEnv(1, n_players=players)
+        self.obs = np.empty((players * SLOTS, spec.obs_dim), np.float32)
+        self.mask = np.empty((players * SLOTS, spec.action_dim), bool)
 
     def _play(self, game, jobs: list[tuple[int, int, int]]) -> np.ndarray:
         """``jobs``: (seat whose view it is, that seat's answer or -1, deal seed), at most
@@ -81,13 +84,14 @@ class Analyst:
         return sum(self._play(game, jobs[i:i + SLOTS]).sum(0) for i in range(0, len(jobs), SLOTS)) / len(jobs)
 
     def run(self, raw: dict, known: dict | None = None) -> Iterator[tuple[float, dict]]:
+        self._table(len(raw["players"]))
         known = known or {}
         block: dict = {"wins": dict(known.get("wins") or {}),
                        "moves": {i: dict(m) for i, m in (known.get("moves") or {}).items()}}
         review = {(int(i), int(p)) for p, at in ((raw.get("review") or {}).get("steps") or {}).items() for i in at}
         notes = raw.get("annotations") or {}
         turns, asked = [], []
-        env = WingspanEnv(strong_birds=bool(raw["strong_birds"]))
+        env = WingspanEnv(strong_birds=bool(raw["strong_birds"]), n_players=self.seats)
         env.reset(raw["seed"])
         for i, step in enumerate(raw["actions"]):
             if str(i) not in block["wins"] and (i == 0 or env.game.current()["kind"] == "turn"):

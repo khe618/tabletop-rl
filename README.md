@@ -16,7 +16,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `tabletop_rl/games/catan`: Catan, the base game, for three or four players, with our own artwork: its environment, bot and UI plugin. The rules are only in Rust, in `rust/catan_core`.
 - `rust/azul_core`: the Azul rules for 2 to 4 players, scripted bots and tree search in Rust. There is no Python version.
 - `tabletop_rl/games/dominion`: Dominion (the base game, second edition) for two to four players, with our own artwork: its environment, bot and UI plugin. The rules are only in Rust, in `rust/dominion_core`.
-- `tabletop_rl/games/wingspan`: Wingspan (base game) for two: its environment, UI plugin and our own bird paintings. The rules are only in Rust, in `rust/wingspan_core`.
+- `tabletop_rl/games/wingspan`: Wingspan (base game) for two to five: its environment, UI plugin and our own bird paintings. The rules are only in Rust, in `rust/wingspan_core`.
 - `tabletop_rl/games/toy`: a tiny test game that proves the pipeline is game-agnostic.
 
 ## Common commands (from the repo root, with `.venv`)

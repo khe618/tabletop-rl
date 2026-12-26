@@ -32,7 +32,7 @@ pub fn check(s: &State) {
     [s.discard, s.out, s.draft].iter().flat_map(|x| x.iter()).for_each(&mut put);
     let mut bonus = vec![s.bonus_discard, s.bonus_offer];
     bonus.extend(s.bonus_deck[..s.bonus_len as usize].iter().map(|&b| 1u32 << b));
-    for p in 0..2usize {
+    for p in 0..s.n as usize {
         let tucked = [s.tucked_seen[p], s.tucked_hand[p], s.tucked_deck[p]];
         let on_birds: usize = s.board[p].iter().map(|x| x.tucked as usize).sum();
         assert_eq!(tucked.iter().map(BirdSet::len).sum::<usize>(), on_birds);
@@ -56,9 +56,10 @@ pub fn check(s: &State) {
     }
     assert_eq!(seen, [1; N_BIRDS]);
     // a seat can place its own cards and all public ones
-    for p in 0..2u8 {
+    for p in s.seats() {
         let mut known = s.discard.union(&s.hand[p as usize]).union(&s.dealt[p as usize]).union(&s.tucked_hand[p as usize]);
-        known = known.union(&s.tucked_seen[0]).union(&s.tucked_seen[1]).union(&s.shown[1 - p as usize]).union(&s.out);
+        known = s.tucked_seen.iter().fold(known.union(&s.out), |all, x| all.union(x));
+        known = s.others(p).fold(known, |all, o| all.union(&s.shown[o as usize]));
         let mats = s.board.iter().flatten().map(|x| x.bird);
         s.tray.iter().copied().chain(mats).filter(|&b| b != NONE).for_each(|b| known.add(b));
         let unseen = s.unseen_by(p);
@@ -69,11 +70,21 @@ pub fn check(s: &State) {
     assert_eq!(bonus.iter().fold(0, |a, b| a | b), (1 << N_BONUS) - 1);
     assert!((1..=5).contains(&s.dice_inside()));
     if !s.is_over() && !s.in_setup() {
-        let (a, o) = (s.active as usize, 1 - s.active as usize);
-        // Turns alternate, so before this one the players had the same number left, or the active one more.
-        let taken = !matches!(s.stack[s.depth as usize - 1], Step::Turn { .. });
-        let left = s.cubes[a] + u8::from(taken);
-        assert!(left == s.cubes[o] || left == s.cubes[o] + 1, "{:?}", s.cubes);
+        // Turns go clockwise: those from the active player to the last of the round
+        // have the same number left before this turn, those before them one fewer.
+        let taken = !matches!(s.stack[0], Step::Turn { .. });
+        let left = s.cubes[s.active as usize] + u8::from(taken);
+        let mut behind = false;
+        for p in s.others(s.active) {
+            behind |= p == s.first;
+            assert_eq!(s.cubes[p as usize], left - u8::from(behind), "{:?}", s.cubes);
+        }
+    }
+    // seats that aren't in the game stay empty
+    let empty = State::blank(s.n, 0, false);
+    for p in s.n as usize..MAX_PLAYERS {
+        assert!(s.board[p] == empty.board[p] && s.food[p] == [0; 5] && s.hand[p].is_empty() && s.flow_len[p] == 0);
+        assert_eq!((s.setup[p], s.cubes[p], s.bonus[p], s.goal_points[p]), (SET_UP, 0, 0, [0; 4]));
     }
 }
 
@@ -85,13 +96,13 @@ fn pick(m: &Mask, rng: &mut Rng) -> u8 {
 fn random_games_keep_the_rules() {
     let games: u64 = std::env::var("WINGSPAN_GAMES").ok().map_or(3000, |s| s.parse().unwrap());
     let mut rng = Rng::new(7);
-    let mut deepest = 0;
+    let mut deepest = [0; MAX_PLAYERS + 1];
     for seed in 0..games {
-        let strong = seed % 2 == 0;
-        let mut s = State::deal(seed, strong);
+        let (n, strong) = ((2 + seed / 2 % 4) as u8, seed % 2 == 0);
+        let mut s = State::deal(n, seed, strong);
         // a copy that gets the same answers must stay the same (compared now and then, and at the end)
         let mut twin: Option<State> = None;
-        let mut turns = [[0u8; 2]; 4];
+        let mut turns = [[0u8; MAX_PLAYERS]; 4];
         let mut starters = Vec::new();
         check(&s);
         let stop = 1 + rng.below(100);
@@ -102,7 +113,7 @@ fn random_games_keep_the_rules() {
             assert!(legal.iter().all(|a| (a as usize) < answer::N_ANSWERS));
             if d.kind == crate::turn::Kind::Turn {
                 assert_eq!((d.seat, s.depth), (s.active, 1));
-                if turns[s.round as usize] == [0, 0] {
+                if turns[s.round as usize] == [0; MAX_PLAYERS] {
                     starters.push(d.seat);
                 }
                 turns[s.round as usize][d.seat as usize] += 1;
@@ -116,21 +127,21 @@ fn random_games_keep_the_rules() {
                 t.apply(a).unwrap();
             }
             answers.push(a);
-            deepest = deepest.max(s.depth);
+            deepest[n as usize] = deepest[n as usize].max(s.depth);
             check(&s);
         }
-        // 26 turns each, the first player changing every round
-        assert_eq!(turns, TURNS.map(|n| [n, n]));
-        assert!(starters.windows(2).all(|w| w[0] != w[1]));
+        // 26 turns each, the first player passing to the left every round
+        assert_eq!(turns, TURNS.map(|t| std::array::from_fn(|p| if p < n as usize { t } else { 0 })));
+        assert!(starters.windows(2).all(|w| w[1] == s.next(w[0])));
         assert!(s.legal().count() == 0 && s.current().is_none() && s.apply(0).is_err());
         assert!(twin.is_none_or(|t| t == s));
         // same seed and answers, same game
-        let mut again = State::deal(seed, strong);
+        let mut again = State::deal(n, seed, strong);
         answers.iter().for_each(|&a| again.apply(a).unwrap());
         assert!(again == s);
     }
-    println!("deepest stack {deepest} of {MAX_STACK}, state {} bytes", std::mem::size_of::<State>());
-    assert!(deepest as usize <= MAX_STACK - 2);
+    println!("deepest stack {deepest:?} by players, of {MAX_STACK}, state {} bytes", std::mem::size_of::<State>());
+    assert!(deepest.iter().all(|&d| d as usize <= MAX_STACK - 2));
 
     // every bird was played, and every power was used
     let (played, used) = (PLAYED.with_borrow(|x| *x), USED.with_borrow(|x| *x));
@@ -151,7 +162,7 @@ fn random_games_keep_the_rules() {
 fn setup_does_not_leak() {
     let mut rng = Rng::new(3);
     for seed in 0..300 {
-        let start = State::deal(seed, false);
+        let start = State::deal(2, seed, false);
         let mut plans = Vec::new();
         // seat 1's questions with seat 0 untouched
         let mut s = start.clone();
@@ -187,7 +198,7 @@ fn setup_does_not_leak() {
 fn illegal_answers_and_json() {
     let mut rng = Rng::new(5);
     for seed in 0..100 {
-        let mut s = State::deal(seed, true);
+        let mut s = State::deal((2 + seed % 4) as u8, seed, true);
         while !s.is_over() {
             let before = s.clone();
             let legal = s.legal();

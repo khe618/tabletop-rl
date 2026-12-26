@@ -1,9 +1,17 @@
 //! Goals, bonus cards and the final score.
 
 use crate::data::{data, Condition, Count, Scoring};
-use crate::state::State;
+use crate::state::{State, MAX_PLAYERS};
 
 pub const CATEGORIES: [&str; 6] = ["birds", "bonus_cards", "goals", "eggs", "cached_food", "tucked_cards"];
+
+/// What a count of `mine` earns among `counts`: players who tie share the points
+/// of the places they take up, rounded down.
+fn goal_share(r: usize, counts: &[u8; MAX_PLAYERS], mine: u8) -> u8 {
+    let ahead = counts.iter().filter(|&&x| x > mine).count();
+    let level = counts.iter().filter(|&&x| x == mine).count();
+    data().goal_points[r][ahead..ahead + level].iter().sum::<u8>() / level as u8
+}
 
 impl State {
     /// How much of a goal's item `p` has.
@@ -24,17 +32,15 @@ impl State {
     /// Points for the round just played (rulings 53 and 54).
     pub(crate) fn score_goal(&mut self) {
         let r = self.round as usize;
-        let n = [self.goal_count(0, self.goals[r]), self.goal_count(1, self.goals[r])];
-        let pts = data().goal_points[r];
-        for p in 0..2 {
-            let (mine, theirs) = (n[p], n[1 - p]);
-            self.goal_points[p][r] = match mine.cmp(&theirs) {
-                _ if mine == 0 => 0,
-                std::cmp::Ordering::Greater => pts.first,
-                std::cmp::Ordering::Equal => pts.tied,
-                std::cmp::Ordering::Less => pts.second,
-            };
-        }
+        let points = self.goal_places(r);
+        self.seats().for_each(|p| self.goal_points[p as usize][r] = points[p as usize]);
+    }
+
+    /// The points each player would get if the goal of round `r` were scored now.
+    pub fn goal_places(&self, r: usize) -> [u8; MAX_PLAYERS] {
+        let mut n = [0; MAX_PLAYERS];
+        self.seats().for_each(|p| n[p as usize] = self.goal_count(p, self.goals[r]));
+        std::array::from_fn(|p| if n[p] == 0 { 0 } else { goal_share(r, &n, n[p]) })
     }
 
     /// How much `p` has of what a bonus card counts.
@@ -77,22 +83,34 @@ impl State {
     }
 
     /// Who has won: more points, then more unused food; a full tie is shared (ruling 57).
-    pub fn winners(&self) -> [bool; 2] {
-        let key = |p: u8| (self.total(p), self.food[p as usize].iter().map(|&n| n as u16).sum::<u16>());
-        let (a, b) = (key(0), key(1));
-        [a >= b, b >= a]
+    pub fn winners(&self) -> Vec<bool> {
+        let keys = self.standing();
+        let best = keys.iter().max().copied();
+        keys.iter().map(|k| Some(*k) == best).collect()
+    }
+
+    /// Points and unused food of each player: the higher, the better the place.
+    pub fn standing(&self) -> Vec<(u16, u16)> {
+        let food = |p: u8| self.food[p as usize].iter().map(|&n| n as u16).sum::<u16>();
+        self.seats().map(|p| (self.total(p), food(p))).collect()
     }
 
     /// Training rewards, as `placement_rewards` + `margin_rewards` in
-    /// `tabletop_rl/rl/env.py`: 1 for the winner, -1 for the loser, 0 each if
-    /// shared, and `coef` per point of the margin, up to `clip` points.
-    pub fn rewards(&self, coef: f64, clip: f64) -> [f32; 2] {
-        let place = match self.winners() {
-            [true, false] => 1.0f32,
-            [false, true] => -1.0,
-            _ => 0.0,
+    /// `tabletop_rl/rl/env.py`: from 1 for the winner down to -1 for the last, even
+    /// steps between, ties sharing their places; and `coef` per point ahead of (or
+    /// behind) the best of the others, up to `clip` points.
+    pub fn rewards(&self, coef: f64, clip: f64) -> Vec<f32> {
+        let keys = self.standing();
+        let n = keys.len();
+        let one = |p: usize| {
+            let above = keys.iter().filter(|k| **k > keys[p]).count();
+            let level = keys.iter().filter(|k| **k == keys[p]).count();
+            // the middle of the places taken up
+            let place = 1.0 - (2 * above + level - 1) as f64 / (n - 1) as f64;
+            let best = (0..n).filter(|&q| q != p).map(|q| keys[q].0).max().unwrap_or(0);
+            let margin = coef * (keys[p].0 as f64 - best as f64).clamp(-clip, clip);
+            place as f32 + margin as f32
         };
-        let margin = coef * (self.total(0) as f64 - self.total(1) as f64).clamp(-clip, clip);
-        [place + margin as f32, -place - margin as f32]
+        (0..n).map(one).collect()
     }
 }

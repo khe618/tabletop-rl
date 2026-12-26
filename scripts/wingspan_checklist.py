@@ -60,9 +60,9 @@ def build() -> str:
             other = by_id[g["tile_with"]]
             seen |= {g["id"], other["id"]}
             out.append(f"| [ ] | {goal_text(g['count'])} | {goal_text(other['count'])} |")
-    out += ["", "## Goal points, two players", "",
-            "| Round | First | Second | Each, if tied for first |", "|---|---|---|---|"]
-    out += [f"| {r['round']} | {r['first']} | {r['second']} | {r['tied_first']} |" for r in goals["two_player_scores"]]
+    out += ["", "## Goal points", "",
+            "| Round | First | Second | Third |", "|---|---|---|---|"]
+    out += [f"| {r['round']} | {r['first']} | {r['second']} | {r['third']} |" for r in goals["scores"]]
     return "\n".join(out) + "\n"
 
 
