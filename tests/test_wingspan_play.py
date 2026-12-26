@@ -6,6 +6,7 @@ from __future__ import annotations
 import itertools
 import json
 import random
+import re
 from pathlib import Path
 
 import numpy as np
@@ -524,3 +525,9 @@ def test_an_answer_the_bot_would_give_is_not_tried():
     assert candidates(6, {5: 0.7, 6: 0.3}) == [5, 6]
     assert candidates(9, {5: 0.96, 6: 0.04}) == [5, 9]
     assert candidates(5, {5: 1.0}) == []
+
+
+def test_every_sound_has_its_recording():
+    games = Path(__file__).parents[1] / "tabletop_rl/ui/static/games"
+    listed = re.search(r"const NAMES = \[(.*?)\];", (games / "wingspan_sound.js").read_text(encoding="utf-8"), re.S)[1]
+    assert set(re.findall(r'"(\w+)"', listed)) == {f.stem for f in (games / "wingspan_sounds").iterdir()}
