@@ -11,9 +11,7 @@
 
 import { cardIcon, die, house, icon, INK, LAND, robber, scene, SEAT, seatIcon, thing, town } from "./catan_art.js";
 import { motion, SOUNDS } from "./catan_motion.js";
-import { makeFilm } from "./film.js";
-import { clear, places } from "./motion.js";
-import { sound } from "./sound.js";
+import { makeTable, readTime } from "./film.js";
 
 export { SOUNDS };
 
@@ -263,8 +261,7 @@ function draw() {
 }
 
 function click(e) {
-  const b = e.target.closest("[data-act], [data-pick], [data-give], [data-get], [data-cancel], [data-offer], [data-clear], [data-skip]");
-  if (b?.dataset.skip != null) { reel.skip(); return; }
+  const b = e.target.closest("[data-act], [data-pick], [data-give], [data-get], [data-cancel], [data-offer], [data-clear]");
   if (!b || !ui.onAct || b.disabled) return;
   const d = b.dataset;
   if (d.act != null) { send(+d.act); return; }
@@ -318,32 +315,12 @@ function show(box, view, ctx, opts, more) {
   if (!same && ui.queue.length && ui.legal.length && ui.onAct) sendNext();
 }
 
-// opts: {seat, odds, final} from the replay viewer, {demo: {odds, reveal}} from the home page.
-export function render(box, view, ctx, opts = {}) {
-  reel.stop();
-  const from = !opts.demo && ui.box === box && ui.ctx === ctx && !ui.play && view.step === ui.step + 1 ? ui.view : null;
-  const was = from && places(tableOf(box));
-  clear(box);
-  show(box, view, ctx, opts, { play: false, told: false, me: opts.seat ?? 0, legal: [], onAct: null });
-  if (from) motion(from, view, was, tableOf(box), { ctx, seat: ui.me, quick: true });
-}
-
-const tableOf = (box) => box.querySelector(":scope > .game-catan");
-const own = (view, opts) => opts.seat != null && view.happened[0]?.[1] === opts.seat;
-const reel = makeFilm({
+const { render, renderPlay, whenIdle } = makeTable({
   cls: "game-catan",
-  news: (view) => view.events.length > 0,
-  read: (view, opts) => (own(view, opts) ? 0 : view.happened.every(([what]) => what === "no") ? 700 : Math.min(2600, 700 + 11 * view.events.join(" ").length)),
-  draw(box, view, ctx, opts, from, told) {
-    const watching = opts.seat == null, was = from && places(tableOf(box)), waited = ui.told;
-    show(box, view, ctx, opts, { play: true, told, me: watching ? 0 : opts.seat, legal: opts.locked || watching ? [] : view.legal || [], onAct: opts.onAct });
-    if (waited && !told && ui.legal.length) sound("turn");
-    return from ? motion(from, view, was, tableOf(box), { ctx, seat: opts.seat ?? null }) : 0;
-  },
+  show: (box, view, ctx, { opts, spectator, ...state }) => show(box, view, ctx, opts, state),
+  motion: (a, b, was, root, { ctx, me, spectator, quick }) => motion(a, b, was, root, { ctx, seat: spectator ? null : me, quick }),
+  winners(view) { const e = view.happened.find(([what]) => what === "win"); return e ? [e[1]] : null; },
+  own: (e, seat) => e[1] === seat,
+  read: (view) => (view.happened.every(([what]) => what === "no") ? 700 : readTime(view)),
 });
-export const whenIdle = () => reel.idle();
-
-// seat null: a spectator.
-export function renderPlay(box, view, ctx, opts = {}) {
-  reel.play(box, view, ctx, opts);
-}
+export { render, renderPlay, whenIdle };

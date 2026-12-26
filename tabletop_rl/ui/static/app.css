@@ -207,10 +207,17 @@ button.primary:disabled { opacity: .6; cursor: progress; }
 .sound-btn[aria-pressed="true"] .off, .sound-btn[aria-pressed="false"] .on { display: none; }
 
 /* what games/motion.js moves over a table */
-.mv-layer { position: absolute !important; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; background: none !important; }
-.mv { position: absolute; transform: translate(-50%, -50%); will-change: transform; }
-.mv-num { padding: 1px 10px; border-radius: 12px; background: #1d2a35; color: #fff; font-size: 18px; font-weight: 700; }
-.mv-num.less { background: #9b3322; }
+.fly-layer { position: absolute !important; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; background: none !important; }
+.fly { position: absolute; transform: translate(-50%, -50%); will-change: transform; }
+.fly-num { padding: 1px 10px; border-radius: 12px; background: #1d2a35; color: #fff; font-size: 18px; font-weight: 700; }
+.fly-num.less { background: #9b3322; }
+
+/* the prompt while the others' turns are shown (tellHtml in games/film.js): as high for every step, so
+   that nothing under it moves */
+.told.told { flex-wrap: nowrap; }
+.told > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.told > button { flex: none; margin-left: auto; }
+@media (max-width: 760px) { .told.told { padding-block: 3px; font-size: 14px; line-height: 1.2; text-align: left; } }
 
 /* ---------------------------------------------------------------- the bots' outlook (outlook.js) */
 .ol { position: relative; height: 90px; }

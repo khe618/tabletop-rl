@@ -4,8 +4,10 @@
    you can do now. Every selector starts with :where(.game-splendor), the class of the
    renderer's root element. */
 
-:where(.game-splendor).spl {
+:where(.game-splendor):is(.spl, .fly-layer) {
   --table: #2f2436; --rail: #251b2b; --ink: #271d2d; --soft: #655a6b; --paper: #fbf8f3; --line: #ddd3df; --on: #f4edf6; --on-soft: #c9b9cf; --amber: #f2b134;
+}
+:where(.game-splendor).spl {
   --h: clamp(96px, calc((100cqh - 288px) / 3), 184px); --w: calc(var(--h) * .8);
   --nobles: 4; position: absolute; inset: 0; overflow: auto; container-type: size; background: var(--table); color: var(--ink);
   font: 500 15px/1.3 "Alegreya Sans", "Segoe UI", system-ui, sans-serif; font-variant-numeric: lining-nums tabular-nums;
@@ -205,3 +207,10 @@
 @media (prefers-reduced-motion: no-preference) {
   :where(.game-splendor) .spl-card, :where(.game-splendor) .spl-back { transition: transform .12s ease-out; }
 }
+
+/* the others' turns, told step by step, and what splendor_motion.js moves over the table */
+:where(.game-splendor) .spl-told { background: #4a3856; }
+:where(.game-splendor) .spl-mv-gem .spl-gem { display: block; width: 30px; height: 30px; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .5)); }
+:where(.game-splendor) :is(.spl-mv-card, .spl-mv-back) { --h: 150px; --w: 120px; filter: drop-shadow(0 6px 12px rgba(0, 0, 0, .5)); }
+@media (max-width: 700px) { :where(.game-splendor) .spl-mv-back { --h: 104px; --w: 104px; } }
+:where(.game-splendor) .spl-mv-noble .spl-noble { width: 130px; height: 130px; box-shadow: 0 0 0 3px var(--amber), 0 10px 24px rgba(0, 0, 0, .55); }

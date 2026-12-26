@@ -1,5 +1,5 @@
-"""Makes the sounds of Catan and Dominion in ``ui/static/games/sounds`` (the others there are Wingspan's
-and shared). Needs numpy and ffmpeg.
+"""Makes the sounds in ``ui/static/games/sounds`` that aren't Wingspan's (some of those are shared). Needs
+numpy and ffmpeg.
 
     python scripts/make_sounds.py [name ...]
 
@@ -161,9 +161,81 @@ def attack(s: Take) -> None:       # a war drum, twice
         s.burst(at, .03, 200, 2200, .22 * gain)
 
 
+def gem(s: Take) -> None:          # a heavy poker chip on others
+    s.body(0, [(2900, .02, .8), (4350, .014, .6), (6700, .008, .35), (1240, .016, .6)], .8)
+    s.burst(0, .012, 1500, 9000, .3)
+    s.body(.038, [(3050, .016, .5), (1300, .012, .4)], .45)
+
+
+def clack(s: Take, at: float, gain: float) -> None:      # one glazed tile against another
+    pitch = 1750 * s.rng.uniform(.9, 1.12)
+    s.body(at, [(pitch, .02, .9), (pitch * 1.83, .014, .7), (pitch * 3.1, .008, .4), (pitch * .37, .022, .5)], gain)
+    s.burst(at, .008, 1200, 7000, .25 * gain)
+
+
+def tile(s: Take) -> None:
+    clack(s, 0, .9)
+    clack(s, .031, .25)
+
+
+def bag(s: Take) -> None:          # tiles poured out of a cloth bag
+    s.burst(0, .5, 250, 1500, .12, rise=.12)
+    for at in np.sort(s.rng.beta(1.6, 2.2, 26)) * .62:
+        clack(s, .04 + at, s.rng.uniform(.25, .8))
+
+
+def lay(s: Take) -> None:          # a square of thick cardboard, laid on the table
+    s.burst(0, .05, 500, 2600, .16, rise=.02)
+    s.body(.05, [(150, .03, .8), (262, .02, .5), (540, .012, .35)])
+    s.burst(.05, .025, 400, 3500, .4)
+
+
+def meeple(s: Take) -> None:       # a small wooden figure stood up
+    s.wood(0, 880, .9)
+    s.wood(.06, 960, .3)
+
+
+def train(s: Take) -> None:        # a plastic car clicks onto the track
+    s.body(0, [(1150, .014, .9), (2050, .01, .6), (3300, .006, .4), (420, .02, .6)])
+    s.burst(0, .01, 900, 6000, .35)
+    s.body(.045, [(980, .012, .6), (380, .018, .5)], .6)
+
+
+def whistle(s: Take) -> None:      # a steam engine far off: one chord, twice
+    for at, long in ((0, .28), (.38, .72)):
+        n = int(long * RATE)
+        t = np.arange(n) / RATE
+        swell = np.minimum(1, t / .05) * np.minimum(1, (long - t) / .14)
+        bend = 1 - .025 * np.exp(-t / .04) - .02 * np.maximum(0, (t - long + .14) / .14)
+        y = sum(a * np.sin(2 * np.pi * np.cumsum(f * bend) / RATE + 4 * np.sin(2 * np.pi * 5 * t) * .02)
+                for f, a in ((370, 1), (440, .8), (554, .7), (659, .45), (740, .2)))
+        s.add(at, swell * (y + .5 * s.noise(long, 700, 3500)[:n]))
+
+
+def button(s: Take) -> None:       # sewing buttons dropped on each other
+    for at, gain in ((0, .8), (.05, .45), (.083, .25)):
+        pitch = 2100 * s.rng.uniform(.92, 1.1)
+        s.body(at, [(pitch, .01, .8), (pitch * 1.6, .008, .5), (pitch * .5, .012, .5)], gain)
+        s.burst(at, .006, 1500, 8000, .25 * gain)
+
+
+def cloth(s: Take) -> None:        # a patch is smoothed down, and four stitches
+    s.burst(0, .16, 300, 2200, .5, rise=.05)
+    for i in range(4):
+        s.burst(.17 + .062 * i, .018, 1800, 6500, .5 + .08 * i, rise=.003)
+        s.body(.17 + .062 * i, [(310, .012, .4)])
+
+
+def score(s: Take) -> None:
+    for i, pitch in enumerate((440, 554.4, 659.3)):
+        s.bar(.075 * i, pitch, .8 + .1 * i)
+
+
 # seconds, and the peak in dB
 SOUNDS = {build: (.4, -17), road: (.32, -19), robber: (.7, -14), offer: (.8, -25), yes: (.9, -23), no: (.4, -18), deal: (1.1, -22), shuffle: (.75, -20),
-          coin: (.6, -23), buy: (.6, -21), trash: (.4, -17), attack: (.95, -13)}
+          coin: (.6, -23), buy: (.6, -21), trash: (.4, -17), attack: (.95, -13),
+          gem: (.25, -20), tile: (.25, -20), bag: (.95, -21), lay: (.3, -16), meeple: (.3, -19), train: (.25, -20), whistle: (1.35, -27),
+          button: (.3, -21), cloth: (.55, -21), score: (.9, -23)}
 
 
 def main(names: list[str]) -> None:

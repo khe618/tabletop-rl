@@ -4,8 +4,10 @@
    from the room there is. Every selector starts with :where(.game-azul), the class of the
    renderer's root element. */
 
-:where(.game-azul).az {
+:where(.game-azul):is(.az, .fly-layer) {
   --bench: #cfc3b1; --paper: #faf6ee; --ink: #26231f; --soft: #655c50; --edge: #b3a48e; --accent: #0a6a70; --warn: #a83220;
+}
+:where(.game-azul).az {
   position: absolute; inset: 0; overflow: auto; container-type: size; background: var(--bench); color: var(--ink);
   font: 600 15px/1.35 "Nunito Sans", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
 }
@@ -104,3 +106,7 @@
   :where(.game-azul) .az-others .az-board, :where(.game-azul) .az-board:not(:first-child) { --t: clamp(16px, (100cqw - 66px) / 15, 34px); }
   :where(.game-azul) .az-board { padding: 8px 10px; }
 }
+
+/* the others' turns, told step by step, and what azul_motion.js moves over the table */
+:where(.game-azul) .az-told { background: #e9dfcf; }
+:where(.game-azul) .az-mv { filter: drop-shadow(0 4px 6px rgba(60, 45, 20, .45)); }

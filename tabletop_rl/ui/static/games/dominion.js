@@ -11,9 +11,7 @@
 
 import { ICON, picture } from "./dominion_art.js";
 import { motion, SOUNDS } from "./dominion_motion.js";
-import { makeFilm } from "./film.js";
-import { clear, places } from "./motion.js";
-import { sound } from "./sound.js";
+import { makeTable } from "./film.js";
 
 export { SOUNDS };
 
@@ -166,7 +164,6 @@ function draw(box, s) {
   root.addEventListener("click", (e) => {
     const pile = e.target.closest(".do-pile");
     root.querySelectorAll(".do-pile[open]").forEach((d) => { if (d !== pile) d.open = false; });
-    if (e.target.closest("[data-skip]")) { reel.skip(); return; }
     const b = e.target.closest("[data-act]");
     if (!b || !s.onAct) return;
     const go = s.onAct;
@@ -189,40 +186,11 @@ function table(view, ctx, opts, more) {
   return { view, ctx, opts, ...more, label, doing, next: (kind, card) => is(next, kind, card), odds: (kind, card) => moves.find((m) => is(m, kind, card))?.p || 0 };
 }
 
-const tableOf = (box) => box.querySelector(":scope > .game-dominion");
-let shown = null;      // {box, view, ctx}: the last table of a replay
-
-// opts: {seat, odds, final} from the replay viewer, {demo: {odds, reveal}} from the home page.
-export function render(box, view, ctx, opts = {}) {
-  reel.stop();
-  const me = opts.demo ? 0 : opts.seat ?? 0;
-  const from = !opts.demo && shown?.box === box && shown.ctx === ctx && view.step === shown.view.step + 1 && tableOf(box) ? shown.view : null;
-  const was = from && places(tableOf(box));
-  clear(box);
-  draw(box, table(view, ctx, opts, { play: false, spectator: true, me, legal: [], onAct: null }));
-  shown = { box, view, ctx };
-  if (from) motion(from, view, was, tableOf(box), { ctx, me, held: (k) => card(ctx, k), quick: true });
-}
-
-let waited = false;
-const own = (view, opts) => opts.seat != null && view.happened[0]?.[1] === opts.seat;
-const reel = makeFilm({
+const { render, renderPlay, whenIdle } = makeTable({
   cls: "game-dominion",
-  news: (view) => view.events.length > 0,
-  read: (view, opts) => (own(view, opts) ? 0 : Math.min(2600, 700 + 11 * view.events.join(" ").length)),
-  draw(box, view, ctx, opts, from, told) {
-    const spectator = opts.seat == null, me = opts.seat ?? 0, was = from && places(tableOf(box));
-    const legal = opts.locked || spectator ? [] : view.legal || [];
-    draw(box, table(view, ctx, opts, { play: true, told, spectator, me, legal, onAct: opts.onAct }));
-    if (waited && !told && legal.length) sound("turn");
-    waited = told;
-    return from ? motion(from, view, was, tableOf(box), { ctx, me, spectator, held: (k) => card(ctx, k) }) : 0;
-  },
+  show: (box, view, ctx, { opts, ...state }) => draw(box, table(view, ctx, opts, { ...state, spectator: state.spectator || !state.play })),
+  motion: (a, b, was, root, o) => motion(a, b, was, root, { ...o, held: (k) => card(o.ctx, k) }),
+  winners: (view) => (view.over ? view.winners : null),
+  own: (e, seat) => e[1] === seat,
 });
-export const whenIdle = () => reel.idle();
-
-// seat null: a spectator.
-export function renderPlay(box, view, ctx, opts = {}) {
-  shown = null;
-  reel.play(box, view, ctx, opts);
-}
+export { render, renderPlay, whenIdle };

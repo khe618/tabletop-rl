@@ -202,7 +202,7 @@ class TicketToRidePlugin:
     def views(self, log: dict) -> list[dict[str, Any]]:
         out, called = [], False
         for i, env in enumerate(self._replay(log)):
-            v = self._view(env, ALL, i)
+            v = self._view(self.play_snapshot(env), ALL, i)
             if i == 0:
                 v["marker"] = "Start"
             elif env.done:
@@ -214,14 +214,14 @@ class TicketToRidePlugin:
             out.append(v)
         return out
 
-    def _title(self, env: TicketToRideEnv) -> str:
-        s = env.state
+    @staticmethod
+    def _title(s: g.State, turns: int) -> str:
         if s.done:
             return "Game over"
         if s.phase == g.SETUP:
             return "Start · everyone chooses tickets"
         what = {g.TURN: "to play", g.SECOND: "takes a second card", g.CHOOSE: "chooses tickets"}[s.phase]
-        return f"Turn {env.turns // s.n + 1} · {seat_label(s.turn)} {what}"
+        return f"Turn {turns // s.n + 1} · {seat_label(s.turn)} {what}"
 
     @staticmethod
     def _move(s: g.State, p: int, a: int) -> dict[str, Any]:
@@ -238,15 +238,16 @@ class TicketToRidePlugin:
             return {"kind": "tickets", "index": a}
         return {"kind": "deck", "index": a} if a == g.DRAW_DECK else {"kind": "open", "index": a, "card": a - g.DRAW_OPEN}
 
-    def _view(self, env: TicketToRideEnv, viewer: int | None, step: int) -> dict[str, Any]:
-        s = env.state
+    def _view(self, at: dict[str, Any], viewer: int | None, step: int) -> dict[str, Any]:
+        """A position (``play_snapshot``) as ``viewer`` sees it."""
+        s = at["state"]
         scores = s.scores()
         players = []
         for p in range(s.n):
             pl: dict[str, Any] = {
                 "trains": s.trains[p], "cards": sum(s.hands[p]), "ticket_count": len(s.tickets[p]),
                 "points": scores[p]["routes"], "path": g.longest_path(s.owner, p),
-                "recent": [event_text(e, viewer) for e in env.recent(p)],
+                "recent": [event_text(e, viewer) for e in at["recent"][p]],
             }
             if _sees(viewer, p) or s.done:
                 pl["tickets"] = self._tickets(s, p, s.tickets[p])
@@ -257,11 +258,12 @@ class TicketToRidePlugin:
                 pl["total"] = scores[p]["total"]
             players.append(pl)
         return {
-            "step": step, "title": self._title(env), "phase": s.phase, "to_act": s.to_act(),
+            "step": step, "title": self._title(s, at["turns"]), "phase": s.phase, "to_act": s.to_act(),
             "owner": s.owner.tolist(), "market": list(s.market), "deck": len(s.deck),
             "discard": sum(s.discard), "ticket_deck": len(s.ticket_deck), "last_turns": s.final_turns,
-            "fresh": [e["route"] for p in range(s.n) for e in env.recent(p) if e["kind"] == "build"],
-            "players": players, "events": self._events(env, viewer),
+            "fresh": [e["route"] for did in at["recent"] for e in did if e["kind"] == "build"],
+            "players": players, "events": self._events(at["events"], s.done, viewer),
+            "happened": self._happened(at["events"], viewer),
         }
 
     @staticmethod
@@ -273,11 +275,19 @@ class TicketToRidePlugin:
         return out
 
     @staticmethod
-    def _events(env: TicketToRideEnv, viewer: int | None) -> list[str]:
-        if not env.events:
+    def _events(events: list[dict] | None, over: bool, viewer: int | None) -> list[str]:
+        if events is None:
             return ["Cards and tickets dealt"]
-        out = [f"{seat_label(e['p'])} {event_text(e, viewer)}" for e in env.events[-1]]
-        return out + (["Game over"] if env.done else [])
+        out = [f"{seat_label(e['p'])} {event_text(e, viewer)}" for e in events]
+        return out + (["Game over"] if over else [])
+
+    @staticmethod
+    def _happened(events: list[dict] | None, viewer: int | None) -> list[dict[str, Any]]:
+        """The last step's events for the table to show, without what ``viewer`` doesn't see: the
+        cards that others drew from the deck, and which tickets they keep and finish."""
+        secret = {"draw": "card", "keep": "kept", "build": "done"}
+        return [{**e, secret[e["kind"]]: None} if e["kind"] in secret and not e.get("open") and not _sees(viewer, e["p"]) else e
+                for e in events or []]
 
     # ------------------------------------------------------------- the bot's odds
     def annotations(self, log: dict) -> dict[int, list[dict[str, Any]]]:
@@ -303,21 +313,28 @@ class TicketToRidePlugin:
         return out
 
     # ------------------------------------------------------------- play mode
-    def play_snapshot(self, env: TicketToRideEnv) -> int:
-        return len(env.history)          # what a step did is in ``env.events``
+    def play_snapshot(self, env: TicketToRideEnv) -> dict[str, Any]:
+        """All that a view shows; ``events`` is None before the first step."""
+        state = env.state.copy()
+        state.rng = None                 # large, and no view needs it
+        return {"state": state, "recent": [env.recent(p) for p in range(env.n_players)],
+                "events": env.events[-1] if env.events else None, "turns": env.turns}
 
     def play_context(self, env: TicketToRideEnv, names: list[str]) -> dict[str, Any]:
         return self._context(names)
 
-    def play_events(self, prev: int | None, env: TicketToRideEnv, seat: int | None) -> list[str]:
-        return self._events(env, seat)
+    def play_events(self, prev: dict | None, env: TicketToRideEnv, seat: int | None) -> list[str]:
+        return self._events(env.events[-1] if env.events else None, env.done, seat)
 
-    def play_view(self, env: TicketToRideEnv, seat: int | None, prev: int | None, step: int) -> dict[str, Any]:
-        v = self._view(env, seat, step)
+    def play_view(self, env: TicketToRideEnv, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        v = self._view(self.play_snapshot(env), seat, step)
         v["you"] = seat
         if seat is not None and seat in env.to_act():
             v["legal"] = [self._move(env.state, seat, int(a)) for a in np.flatnonzero(env.legal_mask(seat))]
         return v
+
+    def play_past_view(self, snap: dict, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        return {**self._view(snap, seat, step), "you": seat}
 
 
 PLUGIN = TicketToRidePlugin()

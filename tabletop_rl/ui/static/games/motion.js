@@ -33,12 +33,12 @@ export function places(root) {
 
 // The layer lies beside the table, so that drawing the table anew leaves it alone.
 function layerOf(root, cls) {
-  let l = root.parentElement.querySelector(":scope > .mv-layer");
+  let l = root.parentElement.querySelector(":scope > .fly-layer");
   if (!l) { l = document.createElement("div"); l.setAttribute("aria-hidden", "true"); root.parentElement.appendChild(l); }
-  l.className = `mv-layer ${cls}`;
+  l.className = `fly-layer ${cls}`;
   return l;
 }
-export const clear = (box) => box?.querySelector(":scope > .mv-layer")?.remove();
+export const clear = (box) => box?.querySelector(":scope > .fly-layer")?.remove();
 
 // `cls` is the class that the game's styles are written for; `middle`, the place over which
 // things are held up, if not the whole table.
@@ -49,7 +49,7 @@ export function stage(root, was, cls, middle = null) {
   const old = (at) => was.get(at) || now(at);
   const put = (html, kind, { x, y }) => {
     const g = document.createElement("div");
-    g.className = `mv ${kind}`;
+    g.className = `fly ${kind}`;
     g.innerHTML = html;
     Object.assign(g.style, { left: `${x}px`, top: `${y}px`, opacity: 0 });      // until its flight begins
     layer.appendChild(g);
@@ -100,7 +100,7 @@ export function stage(root, was, cls, middle = null) {
       s.until(t + 700);
       if (!box) return;
       const up = (y) => `translate(-50%, ${y}%)`;
-      run(put(text, `mv-num ${kind}`, box), still ? [{ opacity: 1 }, { opacity: 1 }] : [
+      run(put(text, `fly-num ${kind}`, box), still ? [{ opacity: 1 }, { opacity: 1 }] : [
         { transform: up(20), opacity: 0 }, { transform: up(-60), opacity: 1, offset: 0.18 },
         { transform: up(-60), opacity: 1, offset: 0.75 }, { transform: up(-110), opacity: 0 }], { duration: 1300, delay: t });
     },

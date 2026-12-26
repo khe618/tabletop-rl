@@ -66,6 +66,5 @@ export function motion(a, b, was, root, { ctx, me, spectator = false, held, quic
     const more = q.points - a.seats[p].points;
     if (more) s.say(`${more > 0 ? "+" : "−"}${Math.abs(more)}`, `points-${p}`, Math.max(0, t - 200), more > 0 ? "" : "less");
   });
-  if (b.over && !a.over) s.play(spectator || quick || b.winners.includes(me) ? "won" : "lost", s.until(t + 300));
   return s.end;
 }

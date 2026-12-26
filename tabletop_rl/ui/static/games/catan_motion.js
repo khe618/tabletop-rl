@@ -84,7 +84,6 @@ export function motion(a, b, was, root, { ctx, seat, quick = false }) {
       s.play("round", t);
       t = banner(`${seatIcon(p, what === "longestroad" ? "road" : "town")}<b>${what === "longestroad" ? "Longest road" : "Largest army"}</b>`, p, t, 1000);
     }
-    if (what === "win") s.play(seat == null || quick || p === seat ? "won" : "lost", s.until(t + 300));
     last = Math.max(last, t);
   }
   b.seats.forEach((q, p) => {
