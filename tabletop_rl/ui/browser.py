@@ -72,5 +72,5 @@ def engine(game: str) -> str | None:
 def needs(game: str, rel: str, path: Path) -> dict | None:
     """What a page loads to run ``in_page.Bot`` for agent ``rel`` (at ``path``); None: it can't."""
     name = engine(game)
-    return name and {"game": game, "engines": [name, "dense_core"], "code": f"/api/python/code.zip?v={code()[1]}",
+    return name and {"game": game, "engines": [name], "code": f"/api/python/code.zip?v={code()[1]}",
                      "network": f"/api/python/network/{rel}?v={network(path)[1]}"}

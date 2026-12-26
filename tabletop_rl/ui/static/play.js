@@ -8,7 +8,7 @@
 // share on one screen can't be started here any more, but those begun earlier, or over
 // the API, still open: a "pass the device" screen comes between their players, so
 // nobody sees another's hand. Bots move on the server as soon as they are pending, or
-// think in this browser if they can (thinker.js). A finished game is saved as a log, to
+// think in this browser if they can (thinker.js, python.js). A finished game is saved as a log, to
 // watch at /watch/game.
 //
 // The server gives each game a secret token when it is created; seat views
@@ -128,6 +128,29 @@ function seatsFor(kept, n, bots) {
 
 const loadBots = (game, n) => api(`/api/play/bots?game=${encodeURIComponent(game.name)}&players=${n}`);
 
+// While someone is still choosing: load what this table's bots need to think in this browser
+// (python.js), so that they are ready sooner. Waits a moment, for people who look around.
+const warm = { key: null, timer: 0 };
+const warmKey = (game, seats) => {
+  const bots = new Set(seats.filter((s) => s.kind !== "you").map((s) => (s.kind === "bot" ? s.bot : null)));
+  return bots.size === 1 && !bots.has(null) ? `game=${encodeURIComponent(game.name)}&players=${seats.length}&bot=${encodeURIComponent([...bots][0])}` : null;
+};
+function warmUp(game, seats, current) {
+  clearTimeout(warm.timer);
+  const key = warmKey(game, seats);
+  if (!key || key === warm.key || navigator.connection?.saveData) return;
+  warm.timer = setTimeout(async () => {
+    try {
+      if (!current()) return;
+      const got = await api(`/api/play/ahead?${key}`);
+      if (!current()) return;
+      warm.key = key;
+      prepare(got.brains);
+      prepareBots(got.python);
+    } catch { /* the game asks again */ }
+  }, 800);
+}
+
 // Seats of kind "you", "bot" or "friend". Unnamed trained bots are called by their run, or just "Bot" when there is only one kind
 // (the server numbers those with the same name); the server's own default is a file name.
 async function deal(game, seats, bots, name, options = {}) {
@@ -137,7 +160,7 @@ async function deal(game, seats, bots, name, options = {}) {
     const b = bots.find((x) => x.id === s.bot);
     return { kind: "bot", bot: s.bot, name: b?.kind === "agent" ? only ? "Bot" : `Bot ${b.run}` : "" };
   });
-  const data = await api("/api/play/new", { game: game.name, seats: body, options, browser: st.info?.game === game.name && botsHere() });
+  const data = await api("/api/play/new", { game: game.name, seats: body, options, browser: warm.key === warmKey(game, seats) && botsHere() });
   saveToken(data.id, data.token);
   await startWith(data);
 }
@@ -185,6 +208,8 @@ function leaveGameOnly() {
   stopWaiting();
   st.id = null;
   st.shown = null;
+  clearTimeout(warm.timer);
+  warm.key = null;
   prepareBots(null);
   st.status = null;
 }
@@ -306,6 +331,7 @@ async function drawTable(L) {
     if (current()) await drawTable(L);
     return;
   }
+  warmUp(game, seats, () => current() && st.id === null);
   onSubmit(form, friends ? "Creating…" : "Dealing…", friends ? "Could not create the game" : "Could not start", async () => {
     const who = L.who.trim(), options = readChoices(game, form);
     if (friends && !who) {
