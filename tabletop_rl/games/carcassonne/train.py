@@ -40,6 +40,7 @@ MARGIN_WEIGHT = 4.0        # margins are in 50 points, so their errors are small
 
 @dataclass
 class Config:
+    players: int = 3
     token: int = 96              # width of the layers for features of the map
     place: int = 64              # and for empty places
     head: tuple[int, int] = (256, 128)
@@ -138,7 +139,9 @@ def batch(parts: list[Games], picks: list[np.ndarray]) -> tuple[list[torch.Tenso
 
 
 class Run:
-    def __init__(self, folder: Path, c: Config, resume: bool):
+    def __init__(self, folder: Path, c: Config, resume: bool, start: Path | None = None):
+        """``start``: a bot's ``.npz`` to go on from, for instance one for another number of
+        players, instead of learning from the planner first."""
         self.dir, self.c = folder, c
         self.games = self.rounds = 0
         self.steps, self.seconds = 0, 0.0
@@ -157,6 +160,12 @@ class Run:
         elif (folder / "latest.pt").exists():
             raise SystemExit(f"{folder} has a run already: --resume, or another --run-dir")
         else:
+            if start:
+                with np.load(start, allow_pickle=False) as z, torch.no_grad():
+                    for i, m in enumerate((*self.net.token, *self.net.place, *self.net.head)):
+                        m.weight.copy_(torch.from_numpy(z[f"W{i}"].T.copy()))
+                        m.bias.copy_(torch.from_numpy(z[f"b{i}"]))
+                self.rounds = 1
             self.mean.load_state_dict(self.net.state_dict())
         folder.mkdir(parents=True, exist_ok=True)
 
@@ -205,10 +214,10 @@ class Run:
         t = time.perf_counter()
         seed = 1_000_003 * (c.seed + 1) + self.games
         if self.rounds == 0:
-            self.buffer = [Games(*tc.lessons("planner", c.start_games, seed, threads=c.threads))]
+            self.buffer = [Games(*tc.lessons("planner", c.start_games, seed, c.players, threads=c.threads))]
             n = c.start_games
         else:
-            data = tc.lessons(self.player(), c.games, seed, explore=c.explore, temp=c.temp, lam=c.lam, ahead=c.ahead,
+            data = tc.lessons(self.player(), c.games, seed, c.players, explore=c.explore, temp=c.temp, lam=c.lam, ahead=c.ahead,
                               sims=c.sims if c.ahead else 0, top=c.top, rounds=c.horizon, threads=c.threads)
             self.buffer = (self.buffer + [Games(*data)])[-c.keep:]
             n = c.games
@@ -222,7 +231,7 @@ class Run:
               "play_s": round(played - t, 2), "learn_s": round(end - played, 2),
               "mean_score": round(float(np.mean(self.buffer[-1].scores)), 1)}
         if self.rounds % c.test_every == 1:
-            m |= {"vs_planner": round(strength(self.player(), "planner", 300, threads=c.threads)["first"], 1)}
+            m |= {"vs_planner": round(strength(self.player(), "planner", 300, players=c.players, threads=c.threads)["first"], 1)}
         self.save()
         with open(self.dir / "metrics.jsonl", "a") as f:
             f.write(json.dumps(m) + "\n")
@@ -234,7 +243,7 @@ class Run:
               "seconds": self.seconds}
         torch.save(ck, self.dir / "latest.tmp")
         os.replace(self.dir / "latest.tmp", self.dir / "latest.pt")
-        save(self.dir / "latest.npz", self.mean.layers(), self.games)
+        save(self.dir / "latest.npz", self.mean.layers(), self.games, self.c.players)
 
 
 def main(argv=None) -> None:
@@ -242,6 +251,7 @@ def main(argv=None) -> None:
     ap.add_argument("--run-dir", type=Path, required=True)
     ap.add_argument("--minutes", type=float, default=10)
     ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--start", type=Path, metavar="NPZ", help="go on from this bot instead of the planner's games")
     ap.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE", help="settings of Config, as JSON values")
     a = ap.parse_args(argv)
     old = {}
@@ -251,7 +261,7 @@ def main(argv=None) -> None:
     known = {f.name for f in fields(Config)}
     if set(new) - known:
         raise SystemExit(f"unknown settings: {sorted(set(new) - known)}")
-    run = Run(a.run_dir, Config(**{**old, **new}), a.resume)
+    run = Run(a.run_dir, Config(**{**old, **new}), a.resume, a.start)
     stop = time.monotonic() + 60 * a.minutes
     while time.monotonic() < stop:
         m = run.round()

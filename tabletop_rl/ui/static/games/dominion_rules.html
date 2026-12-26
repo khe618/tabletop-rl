@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to play Dominion · tabletop-rl</title>
+  <meta name="description" content="How to play Dominion for two players, with all 33 cards of the base game.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bitter:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap">
+  <style>
+    body { margin: 0; background: #fbf9f3; color: #1d2a35; font: 400 18px/1.5 "Source Sans 3", "Segoe UI", system-ui, sans-serif; }
+    header { background: #1d2a35; color: #fff; padding: 20px max(24px, calc(50% - 440px)) 34px; }
+    header a { color: inherit; }
+    main { max-width: 880px; margin: 0 auto; padding: 4px 24px 64px; }
+    main > p, main > ul { max-width: 680px; }
+    h1 { font-size: clamp(32px, 5vw, 46px); font-weight: 700; line-height: 1.1; margin: 26px 0 0; }
+    h1, h2, h3 { font-family: Bitter, Georgia, serif; }
+    h2 { font-size: 25px; font-weight: 700; line-height: 1.25; margin: 34px 0 8px; }
+    p { margin: 0 0 12px; }
+    header p { margin: 12px 0 0; max-width: 680px; }
+    li { margin-bottom: 8px; }
+    :focus-visible { outline: 3px solid #1f6fd0; outline-offset: 2px; }
+    #cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; margin-top: 14px; }
+    #cards article { display: grid; grid-template-columns: 96px 1fr; border-radius: 8px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px #b9c4b9; font-size: 14.5px; line-height: 1.35; }
+    #cards svg { width: 96px; height: 100%; min-height: 84px; }
+    #cards div { padding: 8px 10px; }
+    #cards h3 { margin: 0 0 3px; font-size: 16px; line-height: 1.2; }
+    #cards h3 span { float: right; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/games/dominion">Back to Dominion</a>
+    <h1>How to play Dominion</h1>
+    <p>Two to four players each build a deck, starting from the same ten cards. Money and actions make it better; victory cards win the game, but do nothing while you hold them.</p>
+  </header>
+  <main>
+    <h2>Your deck</h2>
+    <p>Everyone starts with 7 Coppers and 3 Estates, and draws five cards. Everything you buy or gain goes to your discard pile. When you need a card and your deck is empty, the discard pile is shuffled and becomes your new deck, so what you buy comes back to you again and again.</p>
+    <p>The supply always has Copper, Silver and Gold, Estate, Duchy and Province, and Curse. Beside them are 10 of the 26 kingdom cards, different in every game. There are 10 of each, except victory cards: 8 of each in a game for two, and 12 for three or four. For every player after the first there are 10 Curses.</p>
+
+    <h2>Your turn</h2>
+    <ul>
+      <li><b>Actions.</b> You can play one action card from your hand. Do what it says, from top to bottom. If it gives you more actions, you can play that many more.</li>
+      <li><b>Buys.</b> Your treasures turn into coins, on top of those from actions. You can buy one card that you can pay for, or more if you have more buys. Coins you don’t spend are lost.</li>
+      <li><b>Clean-up.</b> Discard everything you played and whatever is left in your hand. Draw five new cards.</li>
+    </ul>
+
+    <h2>The end</h2>
+    <p>The game ends after a turn that leaves the Province pile empty, or any three piles of the supply. Count the points on all your cards, wherever they are. Most points win. If that is a tie, whoever had fewer turns wins, and if those are the same too, the tied players share the win.</p>
+
+    <h2>Words on the cards</h2>
+    <ul>
+      <li><b>Gain</b> a card: take it from the supply without paying, to your discard pile unless the card says otherwise. If the pile is empty, you get nothing.</li>
+      <li><b>Trash</b> a card: it leaves the game for good. A deck without weak cards shows you its good ones more often.</li>
+      <li><b>Attack</b>: it does something to every other player, one after another from the left of whoever played it. Anyone who holds a Moat can show it first to stay out of it. They keep the Moat, and can show it again.</li>
+      <li><b>Throne Room</b>: play the card, finish everything it does, then do it all again. That takes no more actions than the Throne Room did.</li>
+      <li><b>“You can”</b>: only if you like. Everything else on a card has to be done as far as possible.</li>
+    </ul>
+
+    <h2>On this site</h2>
+    <ul>
+      <li>Your treasures are all played for you, and your action phase ends by itself when you have nothing to play. When there is only one thing to choose, it is chosen for you.</li>
+      <li>You can look up how many of each card all players own, as you could by keeping count. Hands and decks are secret, and so are the cards the others still held at the end of a turn.</li>
+    </ul>
+    <p>The complete rules, by the publisher: <a href="https://www.riograndegames.com/wp-content/uploads/2016/09/Dominion2E.pdf">Dominion, second edition (PDF)</a>. Dominion is a game by Donald X. Vaccarino, published by Rio Grande Games. This is an unofficial fan project with its own artwork and wording.</p>
+
+    <h2>All cards</h2>
+    <p>The number is what a card costs.</p>
+    <div id="cards"></div>
+  </main>
+  <script type="module">
+    import { picture } from "/static/games/dominion_art.js";
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const { cards } = await (await fetch("/api/games/dominion/reference")).json();
+    document.getElementById("cards").innerHTML = cards.map((c, k) => `<article>${picture(k)}<div><h3><span>${c.cost}</span>${esc(c.name)}</h3>${esc(c.text)}</div></article>`).join("");
+  </script>
+</body>
+</html>

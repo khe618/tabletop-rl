@@ -20,6 +20,7 @@ pub struct Scratch {
     h: Vec<f32>,
     next: Vec<f32>,
     pub logits: Vec<f32>,
+    pub values: Vec<f32>,
 }
 
 impl Layer {
@@ -85,7 +86,7 @@ impl Net {
             }
             width = l.b.len();
         }
-        if pi.inputs() != width || v.inputs() != width || v.b.len() != 1 {
+        if pi.inputs() != width || v.inputs() != width {
             return Err("the heads don't fit the trunk".into());
         }
         Ok(Net { trunk, pi, v })
@@ -95,9 +96,10 @@ impl Net {
         self.trunk[0].inputs()
     }
 
-    /// The value; the logits of all actions, legal or not, are left in `s` if asked for.
-    pub fn eval(&self, obs: &[f32], s: &mut Scratch, policy: bool) -> f32 {
-        let Scratch { h, next, logits } = s;
+    /// The value head's numbers are left in `s`, and the logits of all actions, legal or not,
+    /// if asked for.
+    pub fn eval(&self, obs: &[f32], s: &mut Scratch, policy: bool) {
+        let Scratch { h, next, logits, values } = s;
         for (i, l) in self.trunk.iter().enumerate() {
             l.run(if i == 0 { obs } else { h }, next);
             next.iter_mut().for_each(|x| *x = x.max(0.0));
@@ -106,7 +108,6 @@ impl Net {
         if policy {
             self.pi.run(h, logits);
         }
-        self.v.run(h, next);
-        next[0]
+        self.v.run(h, values);
     }
 }
