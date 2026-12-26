@@ -97,7 +97,7 @@ export function stage(root, was, cls, middle = null) {
     say(text, at, t, kind = "", lane = null) {
       let box = now(at);
       if (box?.off && lane !== null) box = { x: base.width * lane, y: box.y };
-      s.until(t + 700);
+      s.until(t + 1000);     // it only fades after that
       if (!box) return;
       const up = (y) => `translate(-50%, ${y}%)`;
       run(put(text, `fly-num ${kind}`, box), still ? [{ opacity: 1 }, { opacity: 1 }] : [
