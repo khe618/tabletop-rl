@@ -58,7 +58,7 @@ python -m tabletop_rl.rl.train --game my_game --run-dir runs/my_game --minutes 3
 python -m tabletop_rl.rl.evaluate --agent runs/my_game/latest.npz
 ```
 
-Add tests next to the others in `tests/`: `test_rl.py` shows how the toy game is checked end to end.
+Add tests next to the others in `tests/`: `test_rl.py` shows how the toy game is checked end to end. A game with a trainer of its own also needs checks in `test_known_answers.py`: give the trainer made-up positions whose right answer you know and see that it learns exactly that, and ask the engine about positions one move from the end.
 
 ## 2. The UI plugin
 
