@@ -1,0 +1,57 @@
+{
+  "agent": "runs/w3/m8_1942.npz",
+  "label": "m8_1942",
+  "game": "wingspan",
+  "iteration": 436,
+  "total_games_trained": 892928,
+  "policy": "greedy",
+  "opponents": [
+    "ckpt:runs/w3/m6_1476.npz"
+  ],
+  "games_per_table": 40000,
+  "seed": 997000000,
+  "workers": 4,
+  "time_s": 292.9982496500015,
+  "games_total": 40000,
+  "vec_env": true,
+  "torch_in_workers": false,
+  "tables": {
+    "m6_1476": {
+      "games": 40000,
+      "first": 0.514275,
+      "first_ci95": [
+        0.5093758615621882,
+        0.5191713967591227
+      ],
+      "opp_first": 0.485725,
+      "placing": 1.485725,
+      "reward": 0.03107262504696846,
+      "first_by_seat": [
+        0.5142,
+        0.51435
+      ],
+      "breakdown": {
+        "agent": {
+          "birds": 32.4572,
+          "bonus_cards": 4.60335,
+          "goals": 14.256275,
+          "eggs": 20.991275,
+          "cached_food": 2.192025,
+          "tucked_cards": 10.0963,
+          "total": 84.596425
+        },
+        "opponents": {
+          "birds": 32.198125,
+          "bonus_cards": 4.488725,
+          "goals": 14.16725,
+          "eggs": 20.955425,
+          "cached_food": 2.166525,
+          "tucked_cards": 10.107375,
+          "total": 84.083425
+        }
+      }
+    }
+  },
+  "logs": [],
+  "evaluated": "2026-12-26 10:12:41"
+}

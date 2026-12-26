@@ -1,0 +1,93 @@
+{
+  "agent": "runs/w3/m1_343.npz",
+  "label": "m1_343",
+  "game": "wingspan",
+  "iteration": 436,
+  "total_games_trained": 892928,
+  "policy": "greedy",
+  "opponents": [
+    "greedy",
+    "eggs"
+  ],
+  "games_per_table": 10000,
+  "seed": 972000000,
+  "workers": 4,
+  "time_s": 96.57859131700025,
+  "games_total": 20000,
+  "vec_env": true,
+  "torch_in_workers": false,
+  "tables": {
+    "greedy": {
+      "games": 10000,
+      "first": 0.84815,
+      "first_ci95": [
+        0.840982427548105,
+        0.855050184563626
+      ],
+      "opp_first": 0.15185,
+      "placing": 1.15185,
+      "reward": 0.758813501560688,
+      "first_by_seat": [
+        0.8431,
+        0.8532
+      ],
+      "breakdown": {
+        "agent": {
+          "birds": 31.7995,
+          "bonus_cards": 4.2709,
+          "goals": 15.5218,
+          "eggs": 21.6224,
+          "cached_food": 2.28,
+          "tucked_cards": 10.8724,
+          "total": 86.367
+        },
+        "opponents": {
+          "birds": 35.2449,
+          "bonus_cards": 4.9663,
+          "goals": 12.743,
+          "eggs": 14.301,
+          "cached_food": 2.5867,
+          "tucked_cards": 3.9745,
+          "total": 73.8164
+        }
+      }
+    },
+    "eggs": {
+      "games": 10000,
+      "first": 0.88505,
+      "first_ci95": [
+        0.8786499405211957,
+        0.8911543314696763
+      ],
+      "opp_first": 0.11495,
+      "placing": 1.11495,
+      "reward": 0.8446090018510819,
+      "first_by_seat": [
+        0.8838,
+        0.8863
+      ],
+      "breakdown": {
+        "agent": {
+          "birds": 31.2752,
+          "bonus_cards": 4.1838,
+          "goals": 15.6656,
+          "eggs": 21.3793,
+          "cached_food": 2.2659,
+          "tucked_cards": 9.9441,
+          "total": 84.7139
+        },
+        "opponents": {
+          "birds": 29.0432,
+          "bonus_cards": 3.4052,
+          "goals": 12.32,
+          "eggs": 17.8832,
+          "cached_food": 2.0483,
+          "tucked_cards": 5.0465,
+          "total": 69.7464
+        }
+      }
+    }
+  },
+  "logs": [],
+  "evaluated": "2026-12-25 09:01:04"
+}

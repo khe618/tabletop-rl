@@ -1,0 +1,129 @@
+{
+  "agent": "runs/w3/m1_343.npz",
+  "label": "m1_343",
+  "game": "wingspan",
+  "iteration": 436,
+  "total_games_trained": 892928,
+  "policy": "greedy",
+  "opponents": [
+    "ckpt:training/wingspan/lookahead.npz",
+    "ckpt:training/wingspan/ordinary.npz",
+    "ckpt:training/wingspan/three-hour.npz"
+  ],
+  "games_per_table": 10000,
+  "seed": 971000000,
+  "workers": 4,
+  "time_s": 193.7229792369999,
+  "games_total": 30000,
+  "vec_env": true,
+  "torch_in_workers": false,
+  "tables": {
+    "lookahead": {
+      "games": 10000,
+      "first": 0.5273,
+      "first_ci95": [
+        0.5175060084644348,
+        0.5370730244542791
+      ],
+      "opp_first": 0.4727,
+      "placing": 1.4727,
+      "reward": 0.05903650019168854,
+      "first_by_seat": [
+        0.5265,
+        0.5281
+      ],
+      "breakdown": {
+        "agent": {
+          "birds": 31.45,
+          "bonus_cards": 4.1652,
+          "goals": 14.3004,
+          "eggs": 20.5758,
+          "cached_food": 2.372,
+          "tucked_cards": 9.6128,
+          "total": 82.4762
+        },
+        "opponents": {
+          "birds": 31.3016,
+          "bonus_cards": 4.0734,
+          "goals": 14.0273,
+          "eggs": 20.4227,
+          "cached_food": 2.4101,
+          "tucked_cards": 9.3487,
+          "total": 81.5838
+        }
+      }
+    },
+    "ordinary": {
+      "games": 10000,
+      "first": 0.5409,
+      "first_ci95": [
+        0.5311189989012526,
+        0.5506495888780663
+      ],
+      "opp_first": 0.4591,
+      "placing": 1.4591,
+      "reward": 0.08858500024080276,
+      "first_by_seat": [
+        0.541,
+        0.5408
+      ],
+      "breakdown": {
+        "agent": {
+          "birds": 31.3273,
+          "bonus_cards": 4.1179,
+          "goals": 14.3291,
+          "eggs": 20.5834,
+          "cached_food": 2.4313,
+          "tucked_cards": 9.6461,
+          "total": 82.4351
+        },
+        "opponents": {
+          "birds": 31.6102,
+          "bonus_cards": 4.1867,
+          "goals": 13.9567,
+          "eggs": 19.7339,
+          "cached_food": 2.345,
+          "tucked_cards": 9.2352,
+          "total": 81.0677
+        }
+      }
+    },
+    "three-hour": {
+      "games": 10000,
+      "first": 0.63635,
+      "first_ci95": [
+        0.6268707336615251,
+        0.6457245461357879
+      ],
+      "opp_first": 0.36365,
+      "placing": 1.36365,
+      "reward": 0.2949524997115135,
+      "first_by_seat": [
+        0.635,
+        0.6377
+      ],
+      "breakdown": {
+        "agent": {
+          "birds": 31.3578,
+          "bonus_cards": 4.182,
+          "goals": 14.6124,
+          "eggs": 20.5277,
+          "cached_food": 2.3735,
+          "tucked_cards": 9.8034,
+          "total": 82.8568
+        },
+        "opponents": {
+          "birds": 30.9481,
+          "bonus_cards": 3.8063,
+          "goals": 13.5822,
+          "eggs": 19.3011,
+          "cached_food": 2.5016,
+          "tucked_cards": 8.2405,
+          "total": 78.3798
+        }
+      }
+    }
+  },
+  "logs": [],
+  "evaluated": "2026-12-25 08:48:16"
+}
