@@ -14,6 +14,9 @@ With a Postgres URL in the ``DATABASE_URL`` environment variable, finished
 games are kept there too and outlive this machine's disk (``saved.py``). With
 ``GOOGLE_CLIENT_ID``, ``GOOGLE_CLIENT_SECRET`` and ``SITE_URL`` as well, people
 can sign in (``accounts.py``).
+
+With ``MOVED_TO`` set to the site's new address, it only sends everyone there
+(``moved.py``).
 """
 
 from __future__ import annotations
@@ -40,6 +43,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         os.environ.setdefault(k, "1")
 
     import uvicorn
+
+    moved_to = os.environ.get("MOVED_TO", "").strip()
+    if moved_to:
+        from .moved import Moved
+        print(f"Moved: sending everyone to {moved_to}")
+        uvicorn.run(Moved(moved_to), host=args.host, port=args.port, log_level="warning")
+        return
 
     from .app import create_app
 

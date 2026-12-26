@@ -1,0 +1,14 @@
+# Tabletop RL: goes into /etc/caddy/Caddyfile on the server (docs/deploy.md).
+# No `log` directive, and errors are handled here, so that visitors' addresses
+# don't end up in the server's logs.
+tabletoprl.com {
+	encode gzip zstd
+	reverse_proxy 127.0.0.1:3200
+	handle_errors {
+		respond "Tabletop RL is updating. Try again in a few seconds." {err.status_code}
+	}
+}
+
+www.tabletoprl.com {
+	redir https://tabletoprl.com{uri} permanent
+}

@@ -1,0 +1,31 @@
+# On the server: docker compose -p tabletop-rl -f /srv/tabletop-rl/repo/deploy/docker-compose.yml ...
+services:
+  site:
+    image: tabletop-rl-site:latest   # by name, so deploy.sh can tag and roll back
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "127.0.0.1:3200:8000"        # only Caddy, on the same machine, reaches it
+    # The server is small and shared. 60 games at once take about 190 MB.
+    mem_limit: 320m
+    memswap_limit: 320m              # no swap: thrashing would slow the other sites
+    cpus: 0.75                       # bots thinking must leave room for the other sites
+    pids_limit: 200
+    init: true
+    stop_grace_period: 20s           # time to write unfinished games to the database
+    restart: unless-stopped
+    environment:
+      # Addresses for the per-visitor limits come from X-Forwarded-For, which
+      # Caddy sets itself. CLIENT_IP_HEADER must stay unset here: Caddy would
+      # pass on a cf-connecting-ip that the visitor made up.
+      - SITE_URL=https://tabletoprl.com
+    env_file:
+      # DATABASE_URL, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (docs/deploy.md)
+      - path: ../../site.env
+        required: false
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
