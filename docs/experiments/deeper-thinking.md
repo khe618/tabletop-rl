@@ -38,10 +38,12 @@ In Splendor neither change is enough alone: 6 own moves with 16 deals won 33.8% 
 | Game | Setting (now) | Players | Wins | Even | Games |
 |---|---|---|---|---|---|
 | Catan | 32 deals, 15 own moves, eta 30 (8, 6, 15) | 4 | 31.9% +/- 2.6 | 25% | 960 |
+| Carcassonne | 32 futures a move (8), planning tile and meeple in one go | 3 | 41.0% +/- 4.3 | 33.3% | 480 |
 | Patchwork, first look | 72,000 positions (24,000) | 2 | 59.0% +/- 5.3 | 50% | 200 |
 
 In a browser's engine a Catan decision then takes 1.2 s instead of 0.17 s, with about three searched decisions a turn.
 Spending the later deals on the best moves only lost most of the gain (27.6% +/- 2.6) and saved no time.
+A Carcassonne turn takes about 1.9 s; the engine that plans a whole turn at once isn't in the repository yet.
 
 ## What doesn't, first look only
 
