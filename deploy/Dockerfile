@@ -2,6 +2,9 @@
 FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+# glibc otherwise keeps a pool of memory per thread, and the site has many: 60
+# games at once took 300 MB without this and 190 MB with it, at the same speed
+ENV MALLOC_ARENA_MAX=2
 COPY requirements-web.txt ./
 COPY rust/wheels/ ./rust/wheels/
 RUN pip install -r requirements-web.txt

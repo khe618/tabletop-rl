@@ -7,9 +7,9 @@ services:
       dockerfile: deploy/Dockerfile
     ports:
       - "127.0.0.1:3200:8000"        # only Caddy, on the same machine, reaches it
-    # The server is small and shared. The site used up to about 120 MB on Render.
-    mem_limit: 256m
-    memswap_limit: 256m              # no swap: thrashing would slow the other sites
+    # The server is small and shared. 60 games at once take about 190 MB.
+    mem_limit: 320m
+    memswap_limit: 320m              # no swap: thrashing would slow the other sites
     cpus: 0.75                       # bots thinking must leave room for the other sites
     pids_limit: 200
     init: true

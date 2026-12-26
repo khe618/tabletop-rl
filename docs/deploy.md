@@ -5,7 +5,7 @@ to https://tabletoprl.com, on a small server shared with other sites.
 
 - Caddy on the server handles HTTPS, certificates included, and passes requests
   to the container on `127.0.0.1:3200` (`deploy/Caddyfile.snippet`).
-- The container may use 256 MB of memory and 0.75 of the one CPU
+- The container may use 320 MB of memory and 0.75 of the one CPU
   (`deploy/docker-compose.yml`), so bots thinking can't starve the other sites.
 - A push to `main` builds the container in GitHub Actions, plays a game in it,
   and has the server build and start the same commit
@@ -66,8 +66,9 @@ After changing `server.sh` or `public_log.py`, copy them to the server again
 2. **DNS**, at Cloudflare: an `A` record for `tabletoprl.com` with the server's
    address and a `CNAME` from `www` to `tabletoprl.com`, both "DNS only", so that
    Caddy can get the certificates.
-3. **Caddy**, when the names resolve: back up `/etc/caddy/Caddyfile`, append
-   `deploy/Caddyfile.snippet`, run `caddy validate --config /etc/caddy/Caddyfile`,
+3. **Caddy**, when the names resolve: back up `/etc/caddy/Caddyfile`, put
+   `deploy/Caddyfile.snippet` into it above Snaffle's part (its guide replaces
+   everything from its first line to the end), run `caddy validate --config /etc/caddy/Caddyfile`,
    then `systemctl reload caddy`.
 4. **Deploys from GitHub:** make a key (`ssh-keygen -t ed25519`), and add its
    public half to the server's `authorized_keys` behind
