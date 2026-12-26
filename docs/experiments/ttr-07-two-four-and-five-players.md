@@ -31,6 +31,6 @@ the others, without looking ahead unless it says so.
 Before any training, converted ttr3 won 93.3%, 84.0% and 69.3% of 900 games against the builders.
 
 ## Interpretation
-Two players gain most: with one opponent the game is a different one. At four, the converted network was nearly as good,
+Two players gain most, perhaps because one opponent differs most from the two that ttr3 knew. At four, the converted network was nearly as good,
 and the gain is small. Thinking ahead, with the settings chosen for three players, helps at every size. One run per size,
 so this doesn't say how much more training would give.
