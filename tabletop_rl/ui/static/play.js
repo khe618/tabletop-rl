@@ -15,7 +15,7 @@
 // and moves need it (header X-Play-Token). It is kept in localStorage under
 // play.token.<id>, so only the browser that started a game can play it.
 
-import { $, afterMoment, BOT, botOptionsHtml, countPickerHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, playersText, reviewLink, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
+import { $, afterMoment, BOT, botOptionsHtml, countPickerHtml, esc, fetchGame, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, playersText, reviewLink, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
 import { accountName } from "./account.js";
 import { botsReady, canReview, played, playOn, prepareBots, reviewSoon } from "./python.js";
 import { createRoom, roomName } from "./room.js";
@@ -144,6 +144,8 @@ function warmUp(game, seats, current) {
       if (!current()) return;
       const got = await api(`/api/play/ahead?${key}`);
       if (!current()) return;
+      await fetchGame(got.table);       // the bots' files are large: the table goes first
+      if (!current()) return;
       warm.key = key;
       prepare(got.brains);
       prepareBots(got.python);
@@ -160,7 +162,12 @@ async function deal(game, seats, bots, name, options = {}) {
     const b = bots.find((x) => x.id === s.bot);
     return { kind: "bot", bot: s.bot, name: b?.kind === "agent" ? only ? "Bot" : `Bot ${b.run}` : "" };
   });
-  const data = await api("/api/play/new", { game: game.name, seats: body, options, browser: warm.key === warmKey(game, seats) && botsHere() });
+  const here = warm.key === warmKey(game, seats) && botsHere();
+  if (!botsReady()) {       // the table goes first; what has already arrived stays in the browser's cache
+    prepareBots(null);
+    warm.key = null;
+  }
+  const data = await api("/api/play/new", { game: game.name, seats: body, options, browser: here });
   saveToken(data.id, data.token);
   await startWith(data);
 }
@@ -400,15 +407,19 @@ async function startWith(data, resumed = false) {
   st.seen = new Map();
   st.overDismissed = false;
   shell.setRulesGame?.(data.game);
-  prepare(data.brains);
-  prepareBots(data.done ? null : data.python);
   st.renderer = await loadGame(data);
+  if (st.id !== data.id) return;       // left meanwhile
   document.body.classList.remove("mode-setup");
   history.replaceState(null, "", `#play=${encodeURIComponent(data.id)}`);
   $("log-meta").textContent = data.game_title;
   shell.setRulesGame(data.game);
+  // Python's large files wait for the table, unless they are here since the lobby: the server thinks meanwhile
+  prepare(data.brains);
+  // (and never the bots of the game before; if those are here, only a little is missing for the new ones)
+  prepareBots(!data.done && (warm.key || botsReady()) ? data.python : null);
   // a resumed hot-seat game starts on the pass screen like any hand-over
   await next(resumed);
+  if (st.id === data.id && !st.status.done) prepareBots(data.python);
 }
 
 const humans = () => st.status.seats.map((s, i) => (s.kind === "human" ? i : -1)).filter((i) => i >= 0);

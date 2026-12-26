@@ -91,6 +91,9 @@ export async function loadGame({ renderer, stylesheet }) {
   return loaded.get(renderer);
 }
 
+// The same files, only fetched: the table then opens at once, whatever else is loading.
+export const fetchGame = ({ renderer, stylesheet }) => Promise.allSettled([import(renderer), stylesheet && fetch(stylesheet).then((r) => r.blob())]);
+
 // A short error/notice at the bottom of the screen.
 export function toast(msg, kind = "error") {
   const t = document.createElement("div");
@@ -215,7 +218,7 @@ export function showOverDialog(container, { final, log_path, reviewed }, { seat 
     </div></div>`;
   container.appendChild(box);
   box.querySelector("[data-over-close]").addEventListener("click", () => { box.remove(); onClose?.(); });
-  box.querySelector(".btn")?.focus();
+  box.querySelector(".btn")?.focus({ preventScroll: true });     // a long table starts at its top
   return box;
 }
 

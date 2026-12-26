@@ -75,7 +75,8 @@
 /* the home page's board: the map and the scores only */
 :where(.game-carcassonne).cc-demo .cc-recent, :where(.game-carcassonne).cc-demo .cc-left { display: none; }
 
-@media (max-width: 760px) {
+/* one below the other; not on a phone on its side, where the map needs the height */
+@media (max-width: 760px) and (min-height: 501px), (max-width: 760px) and (orientation: portrait) {
   :where(.game-carcassonne).cc { grid-template: "land" minmax(0, 1fr) "side" auto / minmax(0, 1fr); }
   :where(.game-carcassonne) .cc-side { display: grid; grid-template-columns: repeat(var(--seats, 3), minmax(0, 1fr)); gap: 6px; max-height: 46vh; padding: 8px; }
   :where(.game-carcassonne).cc-n2 { --seats: 2; }
@@ -100,6 +101,18 @@
   :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-hand { align-items: center; gap: 4px; font-size: 13px; }
   :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-hand::after { content: attr(data-n); }
   :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-icon:not(:first-child) { display: none; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  :where(.game-carcassonne).cc:not(.cc-demo) { grid-template-columns: minmax(0, 1fr) minmax(230px, 36%); }
+  :where(.game-carcassonne) .cc-side { gap: 6px; padding: 8px; }
+  :where(.game-carcassonne) .cc-prompt { min-height: 78px; padding: 8px; }
+  :where(.game-carcassonne) .cc-prompt .cc-tile { width: 62px; height: 62px; }
+  :where(.game-carcassonne) .cc-prompt .cc-big { width: 96px; height: 96px; }
+  :where(.game-carcassonne) .cc-seat { padding: 4px 9px 5px; }
+  :where(.game-carcassonne) .cc-seat h3 { font-size: 15px; }
+  :where(.game-carcassonne) .cc-seat h3 b { font-size: 20px; }
+  :where(.game-carcassonne) .cc-icon { width: 13px; height: 18px; }
 }
 
 /* the others' turns, told step by step, and what carcassonne_motion.js moves over the table */
