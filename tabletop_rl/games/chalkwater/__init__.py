@@ -1,8 +1,8 @@
 """Chalkwater: bring an abandoned chalk valley back to life, card by card.
 
-It plays by the rules of Terraforming Mars, for one to five players, with cards, a map, a name and drawings of its
-own. The
-rules, observations and scripted bots are in Rust (``rust/chalkwater_core``);
+It plays by the rules of Terraforming Mars, for two to five players, with cards, a map, a name and drawings of its
+own. (The game for one is there too, but the site doesn't offer it.) The rules, observations
+and scripted bots are in Rust (``rust/chalkwater_core``);
 ``rust/chalkwater_core/src/state.rs`` explains the rules and ``cards.rs`` has the cards. Here
 are the environment (``env.py``), the batched one for training (``vec_env.py``), thinking ahead
 (``search.py``, ``lookahead.py``), what a move cost in a game review (``analysis.py``) and what

@@ -72,7 +72,7 @@ def test_alone():
     env = make_env(GAME, n_players=1)
     random_rollout(env, 0)
     assert (env.rewards()[0] >= 1 or -5.2 <= env.rewards()[0] <= -1) and env.spec.n_players == 1
-    assert player_counts(env) == (1, 2, 3, 4, 5)
+    assert player_counts(env) == (2, 3, 4, 5)      # the site doesn't offer it
     with pytest.raises(ValueError):
         ChalkwaterEnv(n_players=6)
 
@@ -236,9 +236,9 @@ def test_the_story_of_a_game():
         assert any(part in x for x in told), part
 
 
-@pytest.mark.parametrize("n", [1, 2, 4])
+@pytest.mark.parametrize("n", [2, 4])
 def test_a_game_on_the_site(tmp_path, n):
-    save_npz(tmp_path / "runs/tiny/latest.npz", small_params(), {"game": GAME, "net": {}, "total_games": 1, "players": [1, 2, 4]})
+    save_npz(tmp_path / "runs/tiny/latest.npz", small_params(), {"game": GAME, "net": {}, "total_games": 1, "players": [2, 4]})
     client = TestClient(create_app(tmp_path / "logs", runs_dir=tmp_path / "runs"))
     bots = [b["id"] for b in client.get("/api/play/bots", params={"game": GAME, "players": n}).json()]
     assert bots == ["agent:tiny/latest.npz", *sc.BOT_NAMES]

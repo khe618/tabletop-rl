@@ -89,7 +89,25 @@ class ChalkwaterPlugin:
     rules_page = "games/chalkwater_rules.html"
     about: dict[str, Any] = {
         "tagline": "Bring an abandoned chalk valley back to life: warm it, plant it, fill its pools, and build an engine that pays for it all.",
-        "length": "about 12 years",
+        "length": "14 to 20 years",
+        "image": "/static/games/chalkwater.jpg",
+        "tile": "/static/games/chalkwater_tile.jpg",
+        "sample": "@samples/chalkwater/chalkwater-v1-agent-selfplay_seed14.json",      # scripts/make_play_sample.py
+        "learned": ("It began knowing only the rules and learned by playing against itself. A quick first bot was used to set "
+                    "fair prices for the 144 cards. The bots for three, four and five players each started from the bot for "
+                    "one player fewer. Before a move it plays a few of its "
+                    "likeliest ideas a year or two further, guessing which cards will turn up."),
+        "bot": {
+            "name": "chalkwater-v1",
+            "trained_games": 161280,
+            "wins": [                   # 960 and 480 games of two players, without thinking ahead
+                {"vs": "planner bots", "rate": 0.977},
+                {"vs": "digger bots", "rate": 1.0},
+                {"vs": "random bots", "rate": 1.0},
+            ],
+            "avg_score": 169.0,         # against planner bots
+            "opp_avg_score": 141.8,
+        },
         "credit": "Chalkwater plays by the rules of Terraforming Mars. The cards, the map, the name and the "
                   "artwork are its own, made for this site. It isn't made or endorsed by the publisher of Terraforming Mars.",
     }

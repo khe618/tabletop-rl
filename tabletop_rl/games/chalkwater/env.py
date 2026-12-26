@@ -26,7 +26,8 @@ import chalkwater_core as _sc
 from tabletop_rl.rl.env import EnvSpec
 
 N_PLAYERS = 2              # unless asked for another
-PLAYER_COUNTS = tuple(range(1, _sc.MAX_PLAYERS + 1))
+# on the site. The environment also plays the game for one (``n_players=1``), which Kenny chose to leave out for now
+PLAYER_COUNTS = tuple(range(2, _sc.MAX_PLAYERS + 1))
 CARDS: list[dict] = _sc.cards()
 K = _sc.KINDS
 PLAY, USE, TAKE, SELL, PLACE = _sc.PLAY, _sc.USE, _sc.TAKE, _sc.SELL, _sc.PLACE
