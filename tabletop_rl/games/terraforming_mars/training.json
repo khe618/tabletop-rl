@@ -1,0 +1,40 @@
+{
+  "game": "terraforming_mars",
+  "workers": 4,
+  "envs_per_worker": 64,
+  "games_per_iter": 256,
+  "items": [
+    [
+      271,
+      156,
+      27,
+      [
+        0,
+        156,
+        312,
+        468
+      ]
+    ],
+    [
+      4483,
+      61,
+      34,
+      [
+        624
+      ]
+    ]
+  ],
+  "item_width": 64,
+  "hidden": [
+    256,
+    256
+  ],
+  "lr": 0.0006,
+  "minibatch": 1024,
+  "epochs": 2,
+  "ent_coef": 0.03,
+  "ent_coef_final": 0.006,
+  "ckpt_every": 100,
+  "item_ids": true,
+  "ent_anneal_iters": 600
+}

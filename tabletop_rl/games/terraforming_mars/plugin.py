@@ -1,0 +1,301 @@
+"""Terraforming Mars on the site: replays, play mode and the bot's odds (contracts:
+``tabletop_rl/ui/plugins.py``; renderer: ``ui/static/games/terraforming_mars.js``).
+
+A log is the seed and the actions, so everything shown is worked out by playing it again.
+While a game is on, a seat isn't shown the other's hand, what the other looks at, or which
+cards the other bought, sold or drew. A finished game shows both hands.
+"""
+
+from __future__ import annotations
+
+import json
+from itertools import groupby
+from pathlib import Path
+from typing import Any, Iterable
+
+import terraforming_mars_core as _sc
+
+from .env import CARDS, AWARD, DONE, MILESTONE, LESS, LOG_VERSION, MORE, ORDER, PLACE, PLANT, PLAY, SELL, TAKE, TARGET, USE, WARM, TerraformingMarsEnv
+
+NAMES = [c["name"] for c in CARDS]
+GOODS, PRICES = _sc.GOODS, _sc.PRICES
+GAUGES = ("temperature", "oxygen", "oceans")
+TILES = ("an ocean", "a greenery", "a city")
+ORDERS = ("Power plant", "Asteroid", "Aquifer", "Greenery", "City")
+ORDER_DOES = ("+1 energy production", "raise the temperature a step", "place an ocean", "place a greenery", "place a city, +1 M€ production")
+MILESTONES = [n for n, _ in _sc.MILESTONES]
+MILESTONE_NEEDS = [f"{n} {what}" for (_, n), what in zip(_sc.MILESTONES, ("terraform rating", "cities", "greeneries", "Building tags", "cards in hand"))]
+AWARDS = _sc.AWARDS
+AWARD_FOR = ("greeneries and cities", "M€ production", "Science tags", "heat", "steel and titanium")
+MARKED = (3, 5, 7, 9, 11, 13)     # generations a replay can jump to
+KINDS = {PLAY: "play", USE: "use", TAKE: "take", SELL: "sell"}
+
+
+def seat_label(p: int) -> str:
+    return f"P{p + 1}"
+
+
+def listed(parts: Iterable[str]) -> str:
+    parts = list(parts)
+    return " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
+
+
+def event_texts(events: list[tuple], seat: int | None, everything: bool = False) -> list[str]:
+    """What the events of a step look like to a seat (None: to a spectator)."""
+    out = []
+    for (what, p, *_), same in groupby(events, key=lambda e: (e[0], e[1], e[2] if e[0] == "mark" else None)):
+        same = list(same)
+        x, n = same[0][3], sum(e[4] for e in same)
+        names = [NAMES[e[2]] for e in same if e[2] is not None]
+        shown = everything or p == seat or not any(e[5] for e in same)
+        goods = lambda: listed(f"{sum(e[4] for e in same if e[3] == g)} {GOODS[g]}" for g in sorted({e[3] for e in same}))   # noqa: E731
+        cards = lambda: listed(names) if shown else "a card" if len(names) == 1 else f"{len(names)} cards"   # noqa: E731
+        text = {
+            "generation": lambda: f"starts generation {n}",
+            "corporation": lambda: f"starts as {names[0]}",
+            "buy": lambda: f"bought {cards()}",
+            "play": lambda: f"played {names[0]}" + (f" for {n} M€" if n else ""),
+            "use": lambda: f"used {names[0]}",
+            "sell": lambda: f"sold {cards()}",
+            "order": lambda: f"paid {n} M€ for the standard project {ORDERS[x]}",
+            "plant": lambda: f"spent {n} plants",
+            "warmup": lambda: f"spent {n} heat",
+            "milestone": lambda: f"claimed the milestone {MILESTONES[x]}",
+            "award": lambda: f"funded the award {AWARDS[x]} for {n} M€",
+            "get": lambda: f"got {goods()}",
+            "lose": lambda: f"lost {goods()}",
+            "production": lambda: f"gained {goods()} production",
+            "less": lambda: f"lost {goods()} production",
+            "draw": lambda: f"drew {cards()}",
+            "mark": lambda: f"added {n} to {names[0]}",
+            "temperature": lambda: f"raised the temperature to {same[-1][4]} °C".replace("-", "−"),
+            "oxygen": lambda: f"raised the oxygen to {same[-1][4]}%",
+            "tile": lambda: f"placed {TILES[n]}",
+            "rating": lambda: f"now has a terraform rating of {same[-1][4]}",
+            "pass": lambda: "passed for this generation",
+        }.get(what)
+        if what == "shuffle":
+            out.append("The discards are shuffled into a new deck")
+        elif text:
+            out.append(f"{seat_label(p)} {text()}")
+    return out
+
+
+class TerraformingMarsPlugin:
+    name = "terraforming_mars"
+    title = "Terraforming Mars"
+    renderer = "games/terraforming_mars.js"
+    stylesheet = "games/terraforming_mars.css"
+    rules_page = "games/terraforming_mars_rules.html"
+    about: dict[str, Any] = {
+        "tagline": "Run a corporation that makes Mars livable: raise the temperature and the oxygen, fill the oceans, and build an engine of cards that pays for it all.",
+        "length": "14 to 20 generations",
+        "image": "/static/games/terraforming_mars.jpg",
+        "tile": "/static/games/terraforming_mars_tile.jpg",
+        "sample": "@samples/terraforming_mars/terraforming-mars-v1-agent-selfplay_seed14.json",      # scripts/make_play_sample.py
+        "learned": ("It began knowing only the rules and learned by playing against itself. A quick first bot was used to set "
+                    "fair prices for the 144 cards. The bots for three, four and five players each started from the bot for "
+                    "one player fewer. Before a move it plays a few of its "
+                    "likeliest ideas a generation or two further, guessing which cards will turn up."),
+        "bot": {
+            "name": "terraforming-mars-v1",
+            "trained_games": 161280,
+            "wins": [                   # 960 and 480 games of two players, without thinking ahead
+                {"vs": "planner bots", "rate": 0.977},
+                {"vs": "digger bots", "rate": 1.0},
+                {"vs": "random bots", "rate": 1.0},
+            ],
+            "avg_score": 169.0,         # against planner bots
+            "opp_avg_score": 141.8,
+        },
+        "credit": "Terraforming Mars is a game by Jacob Fryxelius, published by FryxGames. This is an unofficial fan project "
+                  "with its own artwork, wording, cards and map; the name and the game belong to their owners.",
+    }
+
+    # ------------------------------------------------------------- logs
+    def matches(self, raw: dict) -> bool:
+        return raw.get("game") == self.name
+
+    def load_log(self, path: str | Path) -> dict:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not self.matches(raw) or raw.get("version") != LOG_VERSION:
+            raise ValueError("not a Terraforming Mars log of this version")
+        return raw
+
+    def rename(self, raw: dict, names: list[str]) -> None:
+        raw["players"] = list(names)
+
+    @staticmethod
+    def _names(log: dict) -> list[str]:
+        return [f"{seat_label(p)} {n}" for p, n in enumerate(log["players"])]
+
+    @staticmethod
+    def _replay(log: dict):
+        """The game before every step, then finished. Always the same env object."""
+        env = TerraformingMarsEnv(n_players=log["n_players"])
+        env.reset(log["seed"])
+        yield env
+        for p, a in log["actions"]:
+            env.step({int(p): int(a)})
+            yield env
+
+    @staticmethod
+    def _placing(scores: list[dict], won: list[bool]) -> list[int]:
+        """The seats from first to last; nobody if a game alone was lost."""
+        if won == [False]:
+            return []
+        return sorted(range(len(scores)), key=lambda p: (-scores[p]["total"], -scores[p]["megacredits"], -p))
+
+    def meta(self, log: dict) -> dict[str, Any]:
+        names, winner = self._names(log), None
+        if log.get("final"):
+            for best in self._placing(log["final"], log["won"])[:1]:
+                winner = f"{names[best]} ({log['final'][best]['total']})"
+        return {"title": " vs ".join(log["players"]), "seed": log["seed"], "players": names, "winner": winner,
+                "decisions": len(log["actions"]), "annotated": bool(log.get("annotations"))}
+
+    def final(self, log: dict) -> dict[str, Any]:
+        for env in self._replay(log):
+            pass
+        if not env.done:
+            return {"players": self._names(log), "rows": [], "placing": []}
+        x = env.score_breakdown()
+        row = lambda label, k: {"label": label, "values": [int(s[k]) for s in x]}   # noqa: E731
+        alone = len(x) == 1         # then there are no milestones, awards or ties
+        return {"players": self._names(log), "placing": self._placing(x, [bool(r > 0) for r in env.rewards()]), "rows": [
+            row("Terraform rating", "rating"), *([] if alone else [row("Milestones", "milestones"), row("Awards", "awards")]), row("Greeneries", "greeneries"),
+            row("Cities", "cities"), row("Cards", "cards"), {**row("Total", "total"), "total": True},
+            *([] if alone else [row("M€ (more wins a tie)", "megacredits")]),
+        ]}
+
+    def context(self, log: dict) -> dict[str, Any]:
+        return self._context(log["players"])
+
+    @staticmethod
+    def _context(names: list[str]) -> dict[str, Any]:
+        return {"cards": CARDS, "goods": GOODS, "tags": _sc.TAGS, "tops": _sc.TOPS, "projects": _sc.PROJECTS,
+                "cells": [{"row": r, "at": q, "reserved": h, "bonus": b} for r, q, h, b in _sc.cells()],
+                "orders": [{"name": n, "price": c, "text": t} for n, c, t in zip(ORDERS, PRICES, ORDER_DOES)],
+                "milestones": [{"name": n, "text": t, "needs": k} for n, t, (_, k) in zip(MILESTONES, MILESTONE_NEEDS, _sc.MILESTONES)],
+                "awards": [{"name": n, "text": t} for n, t in zip(AWARDS, AWARD_FOR)],
+                "seats": [{"label": seat_label(p), "name": n} for p, n in enumerate(names)]}
+
+    def reference(self) -> dict[str, Any]:
+        return self._context([])
+
+    # ------------------------------------------------------------- views
+    def views(self, log: dict) -> list[dict[str, Any]]:
+        out, marks = [], list(MARKED)
+        for i, env in enumerate(self._replay(log)):
+            v = self._view(env, i, None, everything=True)
+            if i == 0:
+                v["marker"] = "Start"
+            elif env.done:
+                v["marker"] = "End"
+            elif marks and v["generation"] >= marks[0]:
+                v["marker"] = f"Generation {marks.pop(0)}"
+            if i < len(log["actions"]):
+                p, a = log["actions"][i]
+                v["next"] = {str(p): self._move(int(a))}
+            out.append(v)
+        return out
+
+    @staticmethod
+    def _move(a: int) -> dict[str, Any]:
+        """An action in the renderer's terms."""
+        if a < PLACE:
+            card = a % len(CARDS)
+            return {"index": a, "kind": KINDS[a - card], "card": card}
+        for start, kind in ((TARGET, "target"), (MORE, "more"), (LESS, "less"), (DONE, "done"), (AWARD, "award"), (MILESTONE, "milestone"), (WARM, "warm"), (PLANT, "plant"),
+                            (ORDER, "order"), (PLACE, "place")):
+            if a >= start:
+                return {"index": a, "kind": kind, "n": a - start}
+        raise ValueError(a)
+
+    @staticmethod
+    def _view(env: TerraformingMarsEnv, step: int, seat: int | None, everything: bool = False) -> dict[str, Any]:
+        g = env.game.view(0)
+        who, seats = env.to_act(), []
+        for p, q in enumerate(g["seats"]):
+            known = everything or p == seat
+            seats.append({
+                **{k: q[k] for k in ("goods", "production", "rating", "passed", "points", "tags", "built", "done", "used", "markers", "awards", "worth")},
+                # how many cards are in hand is known, so all of this is
+                "reached": q["reached"],
+                "hand": q["hand"] if known else None, "hand_size": len(q["hand"]),
+                "look": q["look"] if known else [], "look_size": len(q["look"]),
+                "costs": q["costs"] if known else {},
+            })
+        doing = {"corporation": "chooses a corporation", "research": "does research", "work": "to move", "sale": "sells cards",
+                 "last": "plants the last greeneries", "feed": "adds resources", "target": "chooses who loses goods", "pay": "pays for a card"}
+        title = "Game over" if env.done else f"Generation {g['generation']} · {seat_label(who[0])} " + doing.get(g["phase"], f"places {a_tile(g['phase'])}")
+        return {
+            "step": step, "over": env.done, "to_act": who, "title": title,
+            **{k: g[k] for k in ("generation", "first", "phase", "pay", "target", "acted", "gauges", "tiles", "milestones", "awards", "award_price", "deck", "leader")},
+            "seats": seats,
+            "events": TerraformingMarsPlugin._events(env, seat, everything),
+        }
+
+    @staticmethod
+    def _events(env: TerraformingMarsEnv, seat: int | None, everything: bool = False) -> list[str]:
+        if not env.events:
+            n = env.spec.n_players
+            return [f"{('One corporation sets', 'Two corporations set', 'Three corporations set', 'Four corporations set', 'Five corporations set')[n - 1]} out for Mars"]
+        return event_texts(env.events[-1], seat, everything) + (["Game over"] if env.done else [])
+
+    # ------------------------------------------------------------- the bot's odds
+    @staticmethod
+    def action_label(a: int) -> str:
+        m = TerraformingMarsPlugin._move(a)
+        kind = m["kind"]
+        if kind == "done":
+            return "Done, or pass"
+        if kind in ("less", "more"):
+            return f"Pay with one {kind} steel or titanium"
+        if kind == "place":
+            c = _sc.cells()[m["n"]]
+            return f"Place it at {'ABCDEFGHI'[c[0]]}{c[1] + 1}"
+        if kind == "target":
+            return f"Take from the {('next player', 'second player on', 'third player on', 'fourth player on')[m['n']]}"
+        if "n" in m:
+            i = m["n"]
+            return {"order": lambda: f"Standard project: {ORDERS[i]}", "plant": lambda: "Turn plants into a greenery",
+                    "warm": lambda: "Turn heat into warmth", "milestone": lambda: f"Claim the milestone {MILESTONES[i]}",
+                    "award": lambda: f"Fund the award {AWARDS[i]}"}[kind]()
+        return f"{'Choose' if kind == 'take' and m['card'] >= _sc.PROJECTS else kind.capitalize()} {NAMES[m['card']]}"
+
+    def annotations(self, log: dict) -> dict[int, list[dict[str, Any]]]:
+        notes, out = log.get("annotations") or {}, {}
+        for i, (seat, played) in enumerate(log["actions"]):
+            rows = []
+            for p, ann in sorted((int(p), a) for p, a in (notes.get(str(i)) or {}).items()):
+                moves = [{**self._move(int(a)), "label": self.action_label(int(a)), "action": int(a), "p": float(q),
+                          "chosen": p == seat and int(a) == played} for a, q in ann.get("probs", {}).items()]
+                moves.sort(key=lambda m: -m["p"])
+                row: dict[str, Any] = {"player": seat_label(p), "seat": p, "moves": moves}
+                if ann.get("value") is not None:
+                    row["value"] = float(ann["value"])
+                rows.append(row)
+            if rows:
+                out[i] = rows
+        return out
+
+    # ------------------------------------------------------------- play mode
+    def play_snapshot(self, env: TerraformingMarsEnv) -> int:
+        return len(env.history)                  # what a step did is in ``env.events``
+
+    def play_context(self, env: TerraformingMarsEnv, names: list[str]) -> dict[str, Any]:
+        return self._context(names)
+
+    def play_events(self, prev: int | None, env: TerraformingMarsEnv, seat: int | None) -> list[str]:
+        return self._events(env, seat)
+
+    def play_view(self, env: TerraformingMarsEnv, seat: int | None, prev: int | None, step: int) -> dict[str, Any]:
+        v = self._view(env, step, seat, everything=env.done)
+        v["you"] = seat
+        if seat is not None and seat in env.to_act():
+            v["legal"] = [self._move(a) for a in env.game.legal(0)]
+        return v
+
+
+PLUGIN = TerraformingMarsPlugin()

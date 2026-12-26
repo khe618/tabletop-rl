@@ -17,7 +17,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `rust/azul_core`: the Azul rules for 2 to 4 players, scripted bots and tree search in Rust. There is no Python version.
 - `tabletop_rl/games/dominion`: Dominion (the base game, second edition) for two to four players, with our own artwork: its environment, bot and UI plugin. The rules are only in Rust, in `rust/dominion_core`.
 - `tabletop_rl/games/wingspan`: Wingspan (base game) for two to five: its environment, UI plugin and our own bird paintings. The rules are only in Rust, in `rust/wingspan_core`.
-- `tabletop_rl/games/chalkwater`: Chalkwater, an engine-building card game for two to five players with the rules of Terraforming Mars and its own cards, map and art: its environment, bot and UI plugin. The rules are only in Rust, in `rust/chalkwater_core`.
+- `tabletop_rl/games/terraforming_mars`: Terraforming Mars, an engine-building card game for two to five players with the rules of Terraforming Mars and its own cards, map and art: its environment, bot and UI plugin. The rules are only in Rust, in `rust/terraforming_mars_core`.
 - `tabletop_rl/games/toy`: a tiny test game that proves the pipeline is game-agnostic.
 
 ## Common commands (from the repo root, with `.venv`)
@@ -38,7 +38,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 | Training curves | `python -m tabletop_rl.rl.curves runs/v1` writes `runs/v1/curves.html` |
 | Site, viewer + play | `python -m tabletop_rl.ui --port 8077`, then open http://127.0.0.1:8077/ (games are played at `/play`, replays open from `/watch`) |
 
-The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`. For Splendor it is `-m rust/splendor_core/Cargo.toml`, for Ticket to Ride `-m rust/ttr_core/Cargo.toml`. Carcassonne, Patchwork, Azul, Catan, Dominion, Wingspan and Chalkwater need their own, `rust/carcassonne_core`, `rust/patchwork_core`, `rust/azul_core`, `rust/catan_core`, `rust/dominion_core`, `rust/wingspan_core` and `rust/chalkwater_core`, to be there at all.
+The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`. For Splendor it is `-m rust/splendor_core/Cargo.toml`, for Ticket to Ride `-m rust/ttr_core/Cargo.toml`. Carcassonne, Patchwork, Azul, Catan, Dominion, Wingspan and Terraforming Mars need their own, `rust/carcassonne_core`, `rust/patchwork_core`, `rust/azul_core`, `rust/catan_core`, `rust/dominion_core`, `rust/wingspan_core` and `rust/terraforming_mars_core`, to be there at all.
 
 ## Playing from code, adding a game
 

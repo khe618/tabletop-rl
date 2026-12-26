@@ -20,5 +20,5 @@ psycopg[binary]>=3.2
 ./rust/wheels/dominion_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
 # Wingspan: its rules are only in Rust (see rust/wingspan_core/README.md)
 ./rust/wheels/wingspan_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
-# Chalkwater: its rules are only in Rust (see rust/chalkwater_core/README.md)
-./rust/wheels/chalkwater_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
+# Terraforming Mars: its rules are only in Rust (see rust/terraforming_mars_core/README.md)
+./rust/wheels/terraforming_mars_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
