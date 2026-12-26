@@ -9,7 +9,7 @@
 // you give and what you get, then the bank or the others. The engine takes an offer card by card,
 // so the clicks on "Offer" go out as a row of moves (ui.queue). Only moves in view.legal can be made.
 
-import { cardIcon, die, house, icon, INK, LAND, robber, scene, SEAT, seatIcon, thing, town } from "./catan_art.js";
+import { cardIcon, die, house, icon, LAND, robber, scene, seatIcon, strip, thing, town } from "./catan_art.js";
 import { motion, SOUNDS } from "./catan_motion.js";
 import { makeTable, readTime } from "./film.js";
 
@@ -78,7 +78,7 @@ function mapSvg() {
   ctx.edges.forEach(([a, b], e) => {
     const [p, q] = [at(a), at(b)], cut = (u, v) => `${f1(u[0] + (v[0] - u[0]) * .2)} ${f1(u[1] + (v[1] - u[1]) * .2)}`, d = `M${cut(p, q)}L${cut(q, p)}`;
     const owner = view.roads[e], can = marks.find((m) => m.edge === e);
-    if (owner != null) roads += `<g class="ct-road" data-at="edge-${e}" data-pop><title>${nameOf(owner)}’s road</title><path d="${d}" stroke="${INK}" stroke-width="16"/><path d="${d}" stroke="#fff" stroke-width="12"/><path d="${d}" stroke="${SEAT[owner]}" stroke-width="${owner === 2 ? 12 : 8}"/></g>`;
+    if (owner != null) roads += `<g class="ct-road" data-at="edge-${e}" data-pop><title>${nameOf(owner)}’s road</title>${strip(owner, d)}</g>`;
     if (can) roads += `<g class="ct-spot${state(can)}" ${choose(can)} aria-label="Build a road here"><path class="ct-hit" d="${d}"/><path class="ct-mark" d="${d}"/></g>`;
     if (next?.edge === e) roads += `<path class="ct-was" d="${d}"/>`;
   });
