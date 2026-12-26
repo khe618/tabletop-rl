@@ -178,3 +178,40 @@ def test_what_the_moves_of_a_game_were_worth(n):
     assert more["wins"]["0"] == known["wins"]["0"]
     with pytest.raises(ValueError):
         next(Analyst(small_net(5 - n if n != 4 else 3), **few).run(log))
+
+
+def test_a_page_thinks_longer_if_there_is_time():
+    from tabletop_rl.games.splendor.env import SplendorEnv
+    from tabletop_rl.games.splendor.lookahead import Lookahead
+    env = SplendorEnv()
+    env.reset(4)
+    p = env.to_act()[0]
+    logits = np.where(env.legal_mask(p), 0.0, -1e9).astype(np.float32)
+
+    def lots(seconds, page=True):
+        look = Lookahead(small_net(3), samples=1, seconds=seconds)
+        if page:
+            look.in_page()
+        made, measure = [], look._search.measure
+        look._search.measure = lambda *a: made.append(measure(*a)) or made[-1]
+        assert look.think(env, p, logits, np.random.default_rng(1)) is not None
+        return len(made), look._search.horizon
+    assert lots(60) == (4, 6) and lots(60, page=False) == (1, 3)
+
+
+def test_later_lots_of_samples_are_only_made_in_time():
+    import time
+    s = Searcher(small_net(3), sims=4, horizon=1, min_prob=0.0, seed=3)
+    v = s.make(1)
+    v.reset(0, 5)
+    e, p = v.to_act()
+    o, m = look(v, e, p, 3)
+    logits = np.where(m, 0.0, -1e9).astype(np.float32)
+    late = time.perf_counter()
+    first, info = s.improve(v, e, p, o, logits, times=9, more_until=late)
+    s.rng = np.random.default_rng(3)
+    s.net = s.numpy_net()
+    once, same = s.improve(v, e, p, o, logits)
+    assert info == same and np.array_equal(first, once)
+    with pytest.raises(TimeoutError):
+        s.improve(v, e, p, o, logits, deadline=late, times=9)

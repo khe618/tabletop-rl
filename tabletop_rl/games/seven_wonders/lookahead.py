@@ -32,6 +32,8 @@ def share(n_players: int) -> float:
 
 
 class Lookahead(lookahead.Lookahead):
+    MORE = 4        # in a player's browser
+
     def __init__(self, params: dict, samples: int = 8, seconds: float = 1.5, top: int = 5, eta: float = 15.0):
         super().__init__(Searcher(params, sims=int(samples), top=top, eta=eta), seconds * share(players_of(params)))
 

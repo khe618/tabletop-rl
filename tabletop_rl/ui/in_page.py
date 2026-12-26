@@ -34,10 +34,10 @@ class Bot:
 
     # ------------------------------------------------------------- playing
     def ahead(self, samples: int, seconds: float) -> None:
-        """How much ``play_on`` thinks: as ``PlayManager`` has it."""
+        """How much ``play_on`` thinks: as ``PlayManager`` has it, or more in games where that helps."""
         self.player, self.look = thinking_ahead(self.agent, self.game, samples, seconds)
-        if hasattr(self.look, "rest"):
-            self.look.rest = 1      # the first moves are slow, until the browser has compiled the engine well
+        if hasattr(self.look, "in_page"):
+            self.look.in_page()
 
     def _go_to(self, table: dict) -> None:
         """``env`` as the server has it. Mostly that is a few moves on from the last time."""

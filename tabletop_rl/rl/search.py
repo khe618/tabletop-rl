@@ -134,15 +134,31 @@ class Searcher:
             at += len(c) * S
         return parts
 
-    def improve(self, src, envs, seats, obs, logits, deadline: float | None = None):
+    def improve(self, src, envs, seats, obs, logits, deadline: float | None = None, times: int = 1,
+                more_until: float | None = None):
         """Improved log-probabilities for a batch of ``main`` decisions; rows of
         other kinds, or with one real candidate, keep the network's.
         Returns ``(new logits, per-row {action: average result} or None)``.
-        ``deadline`` (``time.perf_counter()``): TimeoutError once it has passed."""
+        ``deadline`` (``time.perf_counter()``): TimeoutError once it has passed.
+        ``times``: so many times the ``sims``, one lot after another. After the first, only
+        those that should be done by ``more_until`` (the deadline, if left out)."""
         logp, jobs = log_softmax(logits), self.candidates(obs, logits)
         new, info = logp.copy(), [None] * len(envs)
-        for (i, c), x in zip(jobs, self.measure(src, envs, seats, jobs, deadline)):
-            q = x.mean(1)
+        lots, took = [], 0.0
+        end = deadline if more_until is None else more_until
+        for _ in range(times if jobs else 0):
+            start = time.perf_counter()
+            if lots and end is not None and start + took > end:
+                break
+            try:
+                lots.append(self.measure(src, envs, seats, jobs, deadline))
+            except TimeoutError:
+                if not lots:
+                    raise
+                break
+            took = time.perf_counter() - start
+        for (i, c), *x in zip(jobs, *lots):
+            q = np.mean([y.mean(1) for y in x], axis=0)
             z = logp[i, c] + self.eta * (q - q.mean())
             mass = np.log(np.exp(logp[i, c]).sum())
             new[i, c] = z - np.log(np.exp(z - z.max()).sum()) - z.max() + mass
