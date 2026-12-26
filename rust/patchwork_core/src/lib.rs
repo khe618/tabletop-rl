@@ -14,7 +14,7 @@ pub mod search;
 pub mod selfplay;
 pub mod state;
 
-#[cfg(target_family = "wasm")]
+#[cfg(all(target_family = "wasm", not(feature = "python")))]
 mod page;
 #[cfg(feature = "python")]
 mod python;

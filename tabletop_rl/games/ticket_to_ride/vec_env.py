@@ -12,9 +12,9 @@ import ttr_core as _tc
 from tabletop_rl.rl.env import EnvSpec
 
 from .engine import N_ACTIONS, N_PLAYERS
-from .env import MARGIN_CLIP, MARGIN_COEF, OBS_DIM, TicketToRideEnv, game_log
+from .env import MARGIN_CLIP, MARGIN_COEF, PLAYER_COUNTS, TicketToRideEnv, game_log, obs_dim
 
-if (_tc.OBS_DIM, _tc.N_ACTIONS) != (OBS_DIM, N_ACTIONS):
+if getattr(_tc, "OBS_DIMS", None) != {n: obs_dim(n) for n in PLAYER_COUNTS} or _tc.N_ACTIONS != N_ACTIONS:
     raise ImportError("ttr_core is out of date: rebuild it (rust/ttr_core/README.md)")
 
 
@@ -27,12 +27,10 @@ class TicketToRideVecEnv:
 
     def __init__(self, n_envs: int, seed: int = 0, margin_coef: float = MARGIN_COEF,
                  margin_clip: float = MARGIN_CLIP, n_players: int = N_PLAYERS):
-        if n_players != N_PLAYERS:
-            raise ValueError("this environment is for 3 players")
-        v = _tc.VecEnv(int(n_envs), int(seed), float(margin_coef), float(margin_clip))
+        v = _tc.VecEnv(int(n_envs), int(seed), float(margin_coef), float(margin_clip), int(n_players))
         self._v = v
         self.n_envs = int(n_envs)
-        self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, N_PLAYERS)
+        self.spec = EnvSpec(self.name, v.obs_dim, N_ACTIONS, v.n_players)
         # the hot-loop calls go straight to the extension
         self.to_act = v.to_act
         self.observe_into = v.observe_into
@@ -53,7 +51,7 @@ class TicketToRideVecEnv:
     def export_log(self, env_id: int, annotations: Mapping | None = None,
                    players: Sequence[str] | None = None) -> dict:
         v, e = self._v, int(env_id)
-        return game_log(v.seed(e), v.history(e), annotations, players, v.scores(e) if v.done([e])[0] else None)
+        return game_log(v.seed(e), v.n_players, v.history(e), annotations, players, v.scores(e) if v.done([e])[0] else None)
 
 
 VEC_ENV_FACTORY = TicketToRideVecEnv

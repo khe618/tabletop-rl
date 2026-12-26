@@ -5,7 +5,7 @@
 import { strategyChart } from "./chart.js";
 import { drawInsight } from "./insights.js";
 import { esc } from "./common.js";
-import { creditHtml, drawReplays, friendsHref, getJSON, latestGames, LOAD_ERROR, playHref, shortTitle } from "./site.js";
+import { creditHtml, drawReplays, getJSON, latestGames, LOAD_ERROR, playHref, shortTitle } from "./site.js";
 
 const name = decodeURIComponent(location.pathname.split("/").filter(Boolean)[1] || "");
 
@@ -22,7 +22,7 @@ async function main() {
   const a = game.about;
   // a game can be listed before its bot is trained
   document.title = `${shortTitle(game)}: play against a ${a.bot ? "self-taught " : ""}bot · tabletop-rl`;
-  document.querySelector('meta[name="description"]').content = `${a.tagline} Play against ${a.bot ? "a bot that taught itself by self-play" : "bots or with friends"}, or watch annotated replays.`;
+  document.querySelector('meta[name="description"]').content = `${a.tagline} Play with friends and ${a.bot ? "bots that taught themselves by self-play" : "bots"}, or watch annotated replays.`;
   document.getElementById("credits").innerHTML = creditHtml(game);
 
   let logs = [];
@@ -34,8 +34,7 @@ async function main() {
         <p class="stand">${esc(a.tagline)}</p>
         <p class="facts-row">${esc(a.players)}, ${esc(a.length)}.</p>
         <div class="s-acts">
-          <a class="s-act main big" href="${esc(playHref(game))}">Play against the AI</a>
-          <a class="s-act big" href="${esc(friendsHref(game))}">Play with friends</a>
+          <a class="s-act main big" href="${esc(playHref(game))}">Play</a>
         </div>
         <p class="g-links">
           ${game.rules ? (game.rules.startsWith("/") ? `<a href="${esc(game.rules)}">Rules and card reference</a>` : `<a href="${esc(game.rules)}" target="_blank" rel="noopener">Official rules</a>`) : ""}

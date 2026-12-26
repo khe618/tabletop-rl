@@ -47,7 +47,7 @@ _ID = {n: i for i, n in enumerate(CITIES)}
 ROUTES = tuple((_ID[t["a"]], _ID[t["b"]], int(t["length"]), COLORS.index(t["color"]) if t["color"] else None)
                for t in MAP["routes"])       # (city, city, length, color or None: grey)
 TICKETS = tuple((_ID[c["a"]], _ID[c["b"]], int(c["points"])) for c in MAP["tickets"])
-N_PLAYERS = 3                                # on the site and in training
+N_PLAYERS = 3                                # the usual number, if none is given
 N_CITIES, N_ROUTES, N_TICKETS = len(CITIES), len(ROUTES), len(TICKETS)
 
 COPIES = (12,) * N_COLORS + (14,)

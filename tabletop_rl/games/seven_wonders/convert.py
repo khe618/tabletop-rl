@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ...rl.agents import load_params, save_npz
+from ...rl.agents import load_params, params_to_state_dict, save_npz
 from .env import OBS_DIM, PLAYER_COUNTS, obs_dim, obs_layout
 
 
@@ -41,27 +41,6 @@ def convert(params: dict, n_players: int) -> dict:
     return {**params, "trunk": [(out, b), *params["trunk"][1:]]}
 
 
-def state_dict(params: dict) -> dict:
-    """The numpy parameters as ``PolicyNet.load_state_dict`` takes them."""
-    import torch
-    out = {}
-
-    def put(name, pair):
-        out[f"{name}.weight"] = torch.from_numpy(np.array(pair[0].T, order="C"))
-        out[f"{name}.bias"] = torch.from_numpy(np.array(pair[1]))
-
-    for i, pair in enumerate(params["trunk"]):
-        put(f"trunk.{i}", pair)
-    put("pi", params["pi"])
-    put("v", params["v"])
-    for i, block in enumerate(params.get("blocks") or ()):
-        for name, pair in zip(("norm", "a", "b"), block):
-            put(f"blocks.{i}.{name}", pair)
-    if params.get("blocks"):
-        put("norm", params["norm"])
-    return out
-
-
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("source")
@@ -73,7 +52,7 @@ def main(argv=None) -> None:
     params = convert(params, a.players)
     net = {**meta["net"], "obs_dim": obs_dim(a.players)}
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"model": state_dict(params), "net": net}, a.out)
+    torch.save({"model": params_to_state_dict(params), "net": net}, a.out)
     save_npz(a.out.with_suffix(".npz"), params,
              {**meta, "net": net, "env_kwargs": {"n_players": a.players}})
 

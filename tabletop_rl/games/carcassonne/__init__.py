@@ -19,4 +19,5 @@ except ImportError as e:
 else:
     AGENT_FACTORY = "tabletop_rl.games.carcassonne.agent:from_file"
     ANALYSIS_FACTORY = "tabletop_rl.games.carcassonne.analysis:Analyst"
+    ENGINE = "carcassonne_core"       # the module that a web page needs too (ui/browser.py)
     __all__ = ["AGENT_FACTORY", "ANALYSIS_FACTORY", "ENV_FACTORY", "PLUGIN", "CarcassonneEnv", "CarcassonnePlugin"]

@@ -18,6 +18,7 @@ as "bot thinking": ``{"probs": {action: p} over legal actions, "value": v}``.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,7 @@ from typing import Any
 
 import numpy as np
 
+from .env import game_attr
 from .npolicy import forward
 
 NPZ_SUFFIX = ".npz"
@@ -94,6 +96,27 @@ def load_npz(path: str | Path) -> tuple[dict, dict]:
         return arrays_to_params(z), meta
 
 
+def params_to_state_dict(params: dict) -> dict:
+    """The numpy parameters as ``PolicyNet.load_state_dict`` takes them (not for networks with item layers)."""
+    import torch
+    out = {}
+
+    def put(name, pair):
+        out[f"{name}.weight"] = torch.from_numpy(np.array(pair[0].T, order="C"))
+        out[f"{name}.bias"] = torch.from_numpy(np.array(pair[1]))
+
+    for i, pair in enumerate(params["trunk"]):
+        put(f"trunk.{i}", pair)
+    put("pi", params["pi"])
+    put("v", params["v"])
+    for i, block in enumerate(params.get("blocks") or ()):
+        for name, pair in zip(("norm", "a", "b"), block):
+            put(f"blocks.{i}.{name}", pair)
+    if params.get("blocks"):
+        put("norm", params["norm"])
+    return out
+
+
 def state_dict_to_params(sd: dict) -> dict:
     """``PolicyNet.state_dict()`` (torch tensors or arrays) -> numpy params."""
     def arr(k):
@@ -141,6 +164,29 @@ def load_params(path: str | Path, write_npz: bool = True) -> tuple[dict, dict]:
         except OSError:
             pass
     return params, meta
+
+
+def load_agent(data: bytes, name: str) -> tuple[Any, dict]:
+    """The player in an ``.npz`` file and the file's facts. A game whose bot isn't a policy
+    network names its own ``AGENT_FACTORY``: ``factory(arrays, name)``. Such a player
+    may have ``ahead(samples, seconds)``: itself, thinking ahead, with ``stats()``."""
+    with np.load(io.BytesIO(data), allow_pickle=False) as z:
+        meta = json.loads(str(z["meta"])) if "meta" in z.files else {}
+        own = game_attr(meta.get("game"), "AGENT_FACTORY")
+        return own(z, name) if own else PolicyAgent(arrays_to_params(z), greedy=True, name=name), meta
+
+
+def thinking_ahead(agent: Any, game: str, samples: int, seconds: float) -> tuple[Any, Any]:
+    """``agent`` of :func:`load_agent`, thinking ahead if the game offers it (``ahead``, or a
+    ``LOOKAHEAD_FACTORY`` in its package), and what has its ``stats()`` (None: it doesn't)."""
+    if hasattr(agent, "ahead"):           # the game's own kind of player
+        deep = agent.ahead(samples, seconds)
+        return deep, deep
+    make = game_attr(game, "LOOKAHEAD_FACTORY")
+    if make is None:
+        return agent, None
+    look = make(agent.params, samples, seconds)
+    return PolicyAgent(agent.params, greedy=True, name=agent.name, think=look.think), look
 
 
 def label_of(path: str | Path) -> str:

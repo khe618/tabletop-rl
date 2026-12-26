@@ -24,17 +24,18 @@ GAME = "ticket_to_ride"
 PARTS = 16
 
 
-def play(seeds) -> tuple[np.ndarray, ...]:
+def play(job) -> tuple[np.ndarray, ...]:
     """Observation, packed legal mask, move and result of every real choice the builders
     make in these games (a third of them with a ``sprinter`` in one seat)."""
-    env = make_env(GAME)
+    seeds, n = job
+    env = make_env(GAME, n_players=n)
     obs, masks, acts, results = [], [], [], []
     for s in seeds:
         rng = random.Random(s)
         env.reset(s)
-        names = ["builder"] * 3
+        names = ["builder"] * n
         if s % 3 == 0:
-            names[s // 3 % 3] = "sprinter"
+            names[s // 3 % n] = "sprinter"
         bots = [env.scripted(n) for n in names]
         who = []
         while not env.done:
@@ -56,6 +57,7 @@ def play(seeds) -> tuple[np.ndarray, ...]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--players", type=int, default=3)
     ap.add_argument("--hidden", type=int, nargs="+", default=[512, 512])
     ap.add_argument("--games", type=int, default=11200)
     ap.add_argument("--chunk", type=int, default=1600)
@@ -66,7 +68,7 @@ def main(argv=None) -> int:
     import torch                    # the workers do without it
     from tabletop_rl.rl.policy import PolicyNet
 
-    spec = make_env(GAME).spec
+    spec = make_env(GAME, n_players=a.players).spec
     torch.manual_seed(0)
     net = PolicyNet(spec.obs_dim, spec.action_dim, a.hidden, 0)
     opt = torch.optim.Adam(net.parameters(), lr=a.lr, eps=1e-5)
@@ -76,7 +78,7 @@ def main(argv=None) -> int:
         for c in range(chunks):
             t0 = time.time()
             first = 10_000_000 + c * a.chunk
-            got = pool.map(play, [range(first + i, first + a.chunk, PARTS) for i in range(min(PARTS, a.chunk))])
+            got = pool.map(play, [(range(first + i, first + a.chunk, PARTS), a.players) for i in range(min(PARTS, a.chunk))])
             obs, masks, acts, results = (np.concatenate(x) for x in zip(*got))
             for g in opt.param_groups:
                 g["lr"] = a.lr * (1 - 0.95 * c / chunks)
@@ -97,7 +99,7 @@ def main(argv=None) -> int:
             print(f"{c + 1}/{chunks}: same move {np.mean(same):.3f} ({time.time() - t0:.0f}s)", flush=True)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"model": net.state_dict(), "config": {"game": GAME, "env_kwargs": {}},
+    torch.save({"model": net.state_dict(), "config": {"game": GAME, "env_kwargs": {"n_players": a.players}},
                 "net": {"obs_dim": spec.obs_dim, "action_dim": spec.action_dim, "hidden": a.hidden, "blocks": 0}}, out)
     return 0
 

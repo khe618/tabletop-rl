@@ -311,21 +311,21 @@ def test_a_game_waits_for_the_browser(tmp_path, monkeypatch):
     t = s["thinking"]
     assert t["seat"] == 1 and s["waiting"] == [] and t["step"] == s["step"] and t["network"] == brain["network"]
     assert send("act", seat=0, action_index=0, browser=True).status_code == 400          # not Ann's turn
-    good = {"action": 0, "value": 0.25, "probs": {"0": 0.75}}
-    for bad in ({"action": 450}, {"action": True}, {"action": "0"}, {"value": None}, {"value": "x"}, {"probs": {}}, {"probs": {"a": 1}},
+    good = {"seat": 1, "action": 0, "value": 0.25, "probs": {"0": 0.75}}
+    for bad in ({"seat": 0}, {"seat": True}, {"seat": "1"}, {"action": 450}, {"action": True}, {"action": "0"}, {"value": None}, {"value": "x"}, {"probs": {}}, {"probs": {"a": 1}},
                 {"probs": {"450": 0.5}}, {"probs": {"0": -1}}, {"probs": {"0": 2}}, {"probs": [1]}):
-        assert send("bot", step=t["step"], move={**good, **bad}).status_code == 400
-    assert send("bot", step=t["step"] - 1, move=good).status_code == 409
-    assert client.post(f"{url}/bot", json={"step": t["step"], "move": good}).status_code == 403
-    after = send("bot", step=t["step"], move=good).json()
+        assert send("bot", step=t["step"], moves=[{**good, **bad}]).status_code == 400
+    assert send("bot", step=t["step"] - 1, moves=[good]).status_code == 409
+    assert client.post(f"{url}/bot", json={"step": t["step"], "moves": [good]}).status_code == 403
+    after = send("bot", step=t["step"], moves=[good]).json()
     assert after["step"] == t["step"] + 1
-    assert send("bot", step=t["step"], move=good).status_code == 409                     # sent twice
+    assert send("bot", step=t["step"], moves=[good]).status_code == 409                     # sent twice
     # the rest of the game: the page chooses, and once it can't
     s, given = after, {t["step"]: 0}
     while not s["done"]:
         if t := s.get("thinking"):
             if len(given) == 5:
-                s = send("bot", step=t["step"], move=None).json()
+                s = send("bot", step=t["step"], moves=None).json()
                 assert "thinking" not in s
                 given[-1] = 0
                 continue
@@ -333,7 +333,7 @@ def test_a_game_waits_for_the_browser(tmp_path, monkeypatch):
             assert base64.b64decode(t["position"]) == env.game.position()
             a = env.game.legal()[0]
             given[t["step"]] = a
-            s = send("bot", step=t["step"], move={"action": a, "value": 0, "probs": {str(a): 1}}).json()
+            s = send("bot", step=t["step"], moves=[{"seat": 1, "action": a, "value": 0, "probs": {str(a): 1}}]).json()
         else:
             s = send("act", seat=0, action_index=legal(), browser=True).json()
     log = json.loads((tmp_path / "logs" / s["log_path"]).read_text())

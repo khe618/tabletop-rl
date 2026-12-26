@@ -3,13 +3,13 @@
 // board. Finished games are watched on a page of their own (/watch/game,
 // replay.js).
 //
-// "#play" (or no hash) is the new-game form, "#new=<game>" deals a game with
-// the usual seats at once, "#friends=<game>" the online-room form,
-// "#play=<id>" a hot-seat game in progress (play.js), "#room=<id>" an online
+// "#play" (or no hash) is the new-game form, "#setup=<game>" the same with that game
+// chosen ("#friends=<game>" in older links), "#new=<game>" deals a game with the usual
+// seats at once, "#play=<id>" a game in progress (play.js), "#room=<id>" an online
 // room (room.js), "#watch=<id>" somebody else's game as it is played (spectate.js).
 
 import { $ } from "./common.js";
-import { initPlay, isPlaying, leave as leavePlay, quickStart, resumeGame, showFriends, showSetup } from "./play.js";
+import { initPlay, isPlaying, leave as leavePlay, quickStart, resumeGame, showSetup } from "./play.js";
 import { initRoom, leaveRoom, openRoom } from "./room.js";
 import { stopWatching, watchLive } from "./spectate.js";
 
@@ -65,8 +65,7 @@ function route() {
     return watchLive(h.get("watch"), { setRulesGame });
   }
   if (h.get("new")) return quickStart(h.get("new"));
-  if (h.has("friends")) return showFriends(h.get("friends"));
-  return h.get("play") ? resumeGame(h.get("play")) : showSetup();
+  return h.get("play") ? resumeGame(h.get("play")) : showSetup({ name: h.get("setup") || h.get("friends") || "" });
 }
 
 // Follow hand-edited or pasted deep links. Our own replaceState calls don't fire hashchange.

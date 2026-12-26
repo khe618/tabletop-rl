@@ -4,7 +4,7 @@
 //!
 //! Nothing is random after the start, so the tree is exact.
 
-#[cfg(target_family = "wasm")]
+#[cfg(all(target_family = "wasm", not(feature = "python")))]
 use browser::now;
 
 use crate::net::{Net, Scratch};
@@ -37,7 +37,7 @@ impl Default for Settings {
 }
 
 /// Milliseconds since this was first asked.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(any(not(target_family = "wasm"), feature = "python"))]
 pub fn now() -> f64 {
     use std::{sync::OnceLock, time::Instant};
     static START: OnceLock<Instant> = OnceLock::new();

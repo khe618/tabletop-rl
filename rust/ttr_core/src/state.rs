@@ -1,12 +1,13 @@
 //! The rules, as in `tabletop_rl/games/ticket_to_ride/engine.py`, which explains them,
-//! for three players. The state is plain numbers, so a copy is cheap.
+//! for 2 to 5 players. The state is plain numbers, so a copy is cheap.
 
 use crate::data::{map, BUILD, DRAW_DECK, DRAW_OPEN, DRAW_TICKETS, KEEP, LOCO, N_CARDS, N_CITIES, N_COLORS, N_ROUTES,
                   N_TICKETS, PASS};
 use crate::paths::longest;
 use crate::rng::{PyRandom, Rng, Shuffler};
 
-pub const N: usize = 3;
+/// The most that can play.
+pub const MAX: usize = 5;
 pub const COPIES: [u8; N_CARDS] = [12, 12, 12, 12, 12, 12, 12, 12, 14];
 pub const ALL_CARDS: usize = 110;
 const ROUTE_POINTS: [u8; 7] = [0, 1, 2, 4, 7, 10, 15];
@@ -100,11 +101,13 @@ pub struct Seat {
 
 #[derive(Clone)]
 pub struct State {
+    /// How many play; the seats after them are never used.
+    pub n: usize,
     rng: Shuffler,
     pub deck: List<ALL_CARDS>,
     pub discard: Cards,
     pub market: List<MARKET>,
-    pub seats: [Seat; N],
+    all_seats: [Seat; MAX],
     pub owner: Owner,
     pub ticket_deck: List<N_TICKETS>,
     pub phase: Phase,
@@ -114,17 +117,18 @@ pub struct State {
     pub passes: u8,
 }
 
-/// May seat `p` still claim the route (cards and trains aside)?
-pub fn is_open(owner: &Owner, t: usize) -> bool {
-    owner[t] == NOBODY && map().routes[t].twin.is_none_or(|x| owner[x] == NOBODY)
+/// May seat `p` still claim the route (cards and trains aside)? With 2 or 3 players one track of
+/// a double route closes the other; with more, only for the seat that has it.
+pub fn is_open(owner: &Owner, t: usize, p: usize, n: usize) -> bool {
+    owner[t] == NOBODY && map().routes[t].twin.is_none_or(|x| if n > 3 { owner[x] != p as u8 } else { owner[x] == NOBODY })
 }
 
 /// Trains seat `p` still needs between any two cities: its own routes are free, those
 /// it can't claim any more are closed.
-pub fn distances(owner: &Owner, p: usize) -> Dist {
+pub fn distances(owner: &Owner, p: usize, n: usize) -> Dist {
     let mut d = [[FAR; N_CITIES]; N_CITIES];
     for (t, r) in map().routes.iter().enumerate() {
-        let cost = if owner[t] == p as u8 { 0 } else if is_open(owner, t) { r.len } else { FAR };
+        let cost = if owner[t] == p as u8 { 0 } else if is_open(owner, t, p, n) { r.len } else { FAR };
         let best = d[r.a][r.b].min(cost);
         d[r.a][r.b] = best;
         d[r.b][r.a] = best;
@@ -159,7 +163,7 @@ impl Score {
 }
 
 impl State {
-    pub fn deal(seed: u64) -> Self {
+    pub fn deal(seed: u64, n: usize) -> Self {
         let mut rng = Shuffler::Python(Box::new(PyRandom::new(&format!("ticket_to_ride:{seed}"))));
         let mut deck = List::new();
         for (c, &n) in COPIES.iter().enumerate() {
@@ -171,24 +175,29 @@ impl State {
         rng.shuffle(&mut ticket_deck);
         let owner = [NOBODY; N_ROUTES];
         let seat = Seat { hand: [0; N_CARDS], seen: [0; N_CARDS], trains: TRAINS, tickets: List::new(), offer: List::new(),
-                          dist: distances(&owner, 0), path: 0, route_points: 0 };
-        let mut s = State { rng, deck, discard: [0; N_CARDS], market: List::new(), seats: std::array::from_fn(|_| seat.clone()),
+                          dist: distances(&owner, 0, n), path: 0, route_points: 0 };
+        let mut s = State { n, rng, deck, discard: [0; N_CARDS], market: List::new(), all_seats: std::array::from_fn(|_| seat.clone()),
                             owner, ticket_deck, phase: Phase::Setup, turn: 0, final_turns: None, passes: 0 };
-        for i in 0..START_CARDS * N {
+        for i in 0..START_CARDS * n {
             let c = s.deck.pop().expect("a card");
-            s.seats[i % N].hand[c as usize] += 1;
+            s.all_seats[i % n].hand[c as usize] += 1;
         }
         s.refill();
-        for p in 0..N {
+        for p in 0..n {
             s.offer(p);
         }
         s
     }
 
+    /// Those who play.
+    pub fn seats(&self) -> &[Seat] {
+        &self.all_seats[..self.n]
+    }
+
     fn offer(&mut self, p: usize) {
         for _ in 0..OFFER {
             if let Some(c) = self.ticket_deck.pop() {
-                self.seats[p].offer.push(c);
+                self.all_seats[p].offer.push(c);
             }
         }
     }
@@ -214,7 +223,7 @@ impl State {
         if !self.acts(p) {
             return;
         }
-        let me = &self.seats[p];
+        let me = &self.all_seats[p];
         if matches!(self.phase, Phase::Setup | Phase::Choose) {
             let least = if self.phase == Phase::Setup { 2 } else { 1 };
             for k in 1..1u32 << me.offer.len() {
@@ -230,7 +239,7 @@ impl State {
             m[DRAW_TICKETS] = !self.ticket_deck.is_empty();
             let mut open = [false; N_ROUTES];
             for (t, r) in map().routes.iter().enumerate() {
-                open[t] = r.len <= me.trains && is_open(&self.owner, t);
+                open[t] = r.len <= me.trains && is_open(&self.owner, t, p, self.n);
             }
             for (x, b) in m[BUILD..].iter_mut().zip(&map().builds) {
                 *x = open[b.route] && me.hand[LOCO] >= b.locos && (b.real == 0 || me.hand[b.color] >= b.real);
@@ -242,8 +251,8 @@ impl State {
     }
 
     /// Everyone's choice at the start: legal actions, one for each seat.
-    pub fn setup(&mut self, acts: [usize; N]) {
-        for (p, a) in acts.into_iter().enumerate() {
+    pub fn setup(&mut self, acts: &[usize]) {
+        for (p, &a) in acts.iter().enumerate() {
             self.keep(p, a);
         }
         self.phase = Phase::Turn;
@@ -273,11 +282,11 @@ impl State {
     }
 
     fn keep(&mut self, p: usize, a: usize) {
-        let offer = std::mem::replace(&mut self.seats[p].offer, List::new());
+        let offer = std::mem::replace(&mut self.all_seats[p].offer, List::new());
         let mut back = 0;
         for (i, &c) in offer.iter().enumerate() {
             if (a - KEEP + 1) >> i & 1 == 1 {
-                self.seats[p].tickets.push(c);
+                self.all_seats[p].tickets.push(c);
             } else {
                 self.ticket_deck.insert(back, c); // to the bottom
                 back += 1;
@@ -293,10 +302,10 @@ impl State {
             let c = (a - DRAW_OPEN) as u8;
             let i = self.market.iter().position(|&x| x == c).expect("face up");
             self.market.remove(i);
-            self.seats[p].seen[c as usize] += 1;
+            self.all_seats[p].seen[c as usize] += 1;
             c
         } as usize;
-        self.seats[p].hand[c] += 1;
+        self.all_seats[p].hand[c] += 1;
         self.refill();
         if first && (a == DRAW_DECK || c != LOCO)
             && (self.cards_to_draw() || self.market.iter().any(|&x| x as usize != LOCO))
@@ -310,7 +319,7 @@ impl State {
     fn build(&mut self, p: usize, i: usize) {
         let b = &map().builds[i];
         let r = &map().routes[b.route];
-        let me = &mut self.seats[p];
+        let me = &mut self.all_seats[p];
         for (c, k) in [(b.color, b.real), (LOCO, b.locos)] {
             me.hand[c] -= k;
             me.seen[c] = me.seen[c].saturating_sub(k);
@@ -320,8 +329,8 @@ impl State {
         me.trains -= r.len;
         me.route_points += ROUTE_POINTS[r.len as usize];
         me.path = longest(&self.owner, p);
-        for (q, s) in self.seats.iter_mut().enumerate() {
-            s.dist = distances(&self.owner, q);
+        for (q, s) in self.all_seats[..self.n].iter_mut().enumerate() {
+            s.dist = distances(&self.owner, q, self.n);
         }
         self.refill();
     }
@@ -330,15 +339,15 @@ impl State {
         let p = self.turn;
         if let Some(n) = &mut self.final_turns {
             *n -= 1;
-        } else if self.seats[p].trains <= LAST_CALL {
-            self.final_turns = Some(N as u8);
+        } else if self.all_seats[p].trains <= LAST_CALL {
+            self.final_turns = Some(self.n as u8);
         }
-        if self.final_turns == Some(0) || self.passes as usize >= N {
+        if self.final_turns == Some(0) || self.passes as usize >= self.n {
             self.phase = Phase::Over;
             return;
         }
         self.phase = Phase::Turn;
-        self.turn = (p + 1) % N;
+        self.turn = (p + 1) % self.n;
     }
 
     fn pop(&mut self) -> u8 {
@@ -388,8 +397,8 @@ impl State {
     /// tickets fit their routes: the odds of one are exp(hint * the share of its way built).
     pub fn redeal(&mut self, p: usize, seed: u64, hint: f64) {
         let mut rng = Rng(seed);
-        let mut unseen = [0; N];
-        for (q, s) in self.seats.iter_mut().enumerate() {
+        let mut unseen = [0; MAX];
+        for (q, s) in self.all_seats[..self.n].iter_mut().enumerate() {
             if q != p {
                 for c in 0..N_CARDS {
                     let n = s.hand[c] - s.seen[c];
@@ -404,8 +413,8 @@ impl State {
         }
         rng.shuffle(&mut self.deck);
         rng.shuffle(&mut self.ticket_deck);
-        let fresh = if hint > 0.0 { distances(&[NOBODY; N_ROUTES], p) } else { [[0; N_CITIES]; N_CITIES] };
-        for (q, s) in self.seats.iter_mut().enumerate() {
+        let fresh = if hint > 0.0 { distances(&[NOBODY; N_ROUTES], p, self.n) } else { [[0; N_CITIES]; N_CITIES] };
+        for (q, s) in self.all_seats[..self.n].iter_mut().enumerate() {
             if q != p {
                 for _ in 0..unseen[q] {
                     s.hand[self.deck.pop().expect("a card") as usize] += 1;
@@ -434,10 +443,9 @@ impl State {
     }
 
     /// Per seat, as if the game ended now.
-    pub fn scores(&self) -> [Score; N] {
-        let best = self.seats.iter().map(|s| s.path).max().unwrap();
-        std::array::from_fn(|p| {
-            let s = &self.seats[p];
+    pub fn scores(&self) -> Vec<Score> {
+        let best = self.seats().iter().map(|s| s.path).max().unwrap();
+        self.seats().iter().map(|s| {
             let mut out = Score { routes: s.route_points as i32, tickets: 0, missed: 0, finished: 0,
                                   path: if s.path > 0 && s.path == best { PATH_BONUS } else { 0 } };
             for &c in s.tickets.iter() {
@@ -450,21 +458,21 @@ impl State {
                 }
             }
             out
-        })
+        }).collect()
     }
 
     /// +1 / 0 / -1 by place (shared places share), plus `coef * clip(own - best other)`.
-    pub fn rewards(&self, coef: f64, clip: f64) -> [f32; N] {
+    pub fn rewards(&self, coef: f64, clip: f64) -> Vec<f32> {
         let scores = self.scores();
-        let keys = scores.each_ref().map(|s| (s.total(), s.finished, s.path));
-        std::array::from_fn(|p| {
+        let keys: Vec<_> = scores.iter().map(|s| (s.total(), s.finished, s.path)).collect();
+        (0..self.n).map(|p| {
             let (mut place, mut best) = (0i32, i32::MIN);
-            for q in (0..N).filter(|&q| q != p) {
+            for q in (0..self.n).filter(|&q| q != p) {
                 place += (keys[p] > keys[q]) as i32 - (keys[p] < keys[q]) as i32;
                 best = best.max(keys[q].0);
             }
             let margin = coef * ((keys[p].0 - best) as f64).clamp(-clip, clip);
-            place as f32 / 2.0 + margin as f32
-        })
+            place as f32 / (self.n - 1) as f32 + margin as f32
+        }).collect()
     }
 }
