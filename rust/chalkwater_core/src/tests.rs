@@ -72,13 +72,13 @@ fn turns_and_years() {
 
 #[test]
 fn paying() {
-    let mut s = table(&["Quarry Railway", "Rope Crane", "Star Moss"]);
-    let (rail, crane) = (card("Quarry Railway"), card("Rope Crane"));
-    assert_eq!(s.payment(0, crane), Some((11, 0, 0)));
+    let mut s = table(&["Quarry Railway", "Soil Lab", "Star Moss"]);
+    let (rail, lab) = (card("Quarry Railway"), card("Soil Lab"));
+    assert_eq!(s.payment(0, lab), Some((11, 0, 0)));
     s.seats[0].goods = [1, 9, 9, 0, 0, 0];
-    assert_eq!((s.payment(0, crane), s.payment(0, rail)), (Some((1, 5, 0)), Some((1, 0, 4))));
+    assert_eq!((s.payment(0, lab), s.payment(0, rail)), (Some((1, 5, 0)), Some((0, 0, 4))));
     s.seats[0].goods = [0, 9, 0, 0, 0, 0]; // more than it costs, rather than nothing
-    assert_eq!((s.payment(0, crane), s.payment(0, rail)), (Some((0, 6, 0)), Some((0, 7, 0))));
+    assert_eq!((s.payment(0, lab), s.payment(0, rail)), (Some((0, 6, 0)), Some((0, 6, 0))));
     s.seats[0].goods = [2, 0, 1, 0, 0, 0];
     assert_eq!(s.payment(0, rail), None);
     s.seats[0].goods = [50, 0, 0, 0, 0, 0];
@@ -87,28 +87,28 @@ fn paying() {
     assert!(s.can_play(0, card("Star Moss")));
     play(&mut s, "Quarry Railway");
     s.place[card("Dining Car")] = Place::Hand(0);
-    assert_eq!((s.seats[0].goods[COIN], s.cost(0, card("Dining Car"))), (37, 10));
+    assert_eq!((s.seats[0].goods[COIN], s.cost(0, card("Dining Car"))), (38, 8));
 }
 
 #[test]
 fn choosing_how_to_pay() {
-    let mut s = table(&["Quarry Railway", "Rope Crane"]); // 13, Rail and Works; 11, Works
-    let (rail, crane) = (card("Quarry Railway"), card("Rope Crane"));
+    let mut s = table(&["Scrap Dealer", "Soil Lab"]); // 7, Rail and Works; 11, Works
+    let (rail, lab) = (card("Scrap Dealer"), card("Soil Lab"));
     s.seats[0].goods = [20, 9, 9, 0, 0, 0];
     let mut t = s.clone();
     go(&mut t, &[PLAY + rail]);
     assert_eq!(t.legal(), [DONE, LESS, MORE]);
     go(&mut t, &[LESS]);
-    assert_eq!(t.legal(), [DONE, LESS]); // 3 iron: one more would only undo it
+    assert_eq!(t.legal(), [DONE, LESS]); // 1 iron: one more would only undo it
     go(&mut t, &[DONE]); // 4 left: 2 stone, or fewer
     assert_eq!(t.legal(), [DONE, LESS]);
     go(&mut t, &[LESS, DONE]);
-    assert_eq!((t.seats[0].goods, t.place[rail], t.acted), ([18, 8, 6, 0, 0, 0], Place::Built(0), 1));
+    assert_eq!((t.seats[0].goods, t.place[rail], t.acted), ([18, 8, 8, 0, 0, 0], Place::Built(0), 1));
     let mut t = s.clone();
-    go(&mut t, &[PLAY + rail, MORE]); // 5 iron, worth 15: nothing left to choose
-    assert_eq!((t.seats[0].goods, t.place[rail]), ([20, 9, 4, 0, 0, 0], Place::Built(0)));
-    go(&mut s, &[PLAY + crane, LESS, LESS, LESS, LESS, LESS]); // no stone at all
-    assert_eq!((s.seats[0].goods[..2].to_vec(), s.place[crane]), (vec![9, 11], Place::Built(0)));
+    go(&mut t, &[PLAY + rail, MORE]); // 3 iron, worth 9: nothing left to choose
+    assert_eq!((t.seats[0].goods, t.place[rail]), ([20, 9, 6, 0, 0, 0], Place::Built(0)));
+    go(&mut s, &[PLAY + lab, LESS, LESS, LESS, LESS, LESS]); // no stone at all
+    assert_eq!((s.seats[0].goods[..2].to_vec(), s.place[lab]), (vec![9, 9], Place::Built(0)));
 }
 
 #[test]
@@ -308,7 +308,7 @@ fn metals_and_tags() {
     let mut s = table(&["Scaffolding", "Rope Crane", "Pylons", "Town Charter"]);
     play(&mut s, "Scaffolding");
     s.seats[0].goods[STONE] = 9;
-    assert_eq!(s.payment(0, card("Rope Crane")), Some((2, 3, 0))); // 3 each
+    assert_eq!(s.payment(0, card("Rope Crane")), Some((1, 3, 0))); // 3 each
     s.place[card("Kite Generator")] = Place::Built(0);
     s.seats[0].goods[STONE] = 0;
     play(&mut s, "Pylons"); // two Power tags with its own
