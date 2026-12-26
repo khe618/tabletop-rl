@@ -226,7 +226,7 @@ def next_pair(doc: dict, pairs: list[str], planned: dict[str, int], lot: int) ->
         return f["worth"] * deals * p * (1 - p) * np.outer(row, row)
     for k, d in planned.items():
         info = info + more(k, d)
-    care = np.array([0.01 if "scripted" in doc["bots"][k] else 1.0 for k in f["at"]])
+    care = np.array([1e-4 if "scripted" in doc["bots"][k] else 1.0 for k in f["at"]])
     return min(pairs, key=lambda k: float(care @ np.diag(np.linalg.inv(info + more(k, lot)))))
 
 
@@ -342,13 +342,13 @@ def ratings(doc: dict) -> dict[str, dict]:
 
 def misfits(doc: dict) -> list[dict]:
     """Every pairing: what it brought, what the ratings say, and how many standard errors lie between."""
-    fit, out = ratings(doc), []
+    fit, worth, out = ratings(doc), _fit(doc)["worth"], []
     for pair, r in doc.get("results", {}).items():
         if not r[0]:
             continue
         a, b = pair.split(":")
         s, p = summary(r), chance(fit[a]["elo"] - fit[b]["elo"], doc["players"])
-        se = max(s["first_se"], math.sqrt(p * (1 - p) / (r[0] * doc["players"])) / 2)
+        se = math.sqrt(p * (1 - p) / (worth * r[0]))        # not its own: that is 0 if A won them all
         out.append({"pair": pair, "games": int(r[0] * doc["players"]), "first": s["first"], "margin": 1.96 * s["first_se"],
                     "expected": p, "off": (s["first"] - p) / se, "points": s["points"],
                     "points_margin": 1.96 * s["points_se"]})
