@@ -9,7 +9,7 @@ import chalkwater_core as _sc
 
 from tabletop_rl.rl.env import EnvSpec
 
-from .env import MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, N_PLAYERS, OBS_DIM, ChalkwaterEnv, game_log
+from .env import N_ACTIONS, N_PLAYERS, OBS_DIM, ChalkwaterEnv, game_log, margins
 
 
 class ChalkwaterVecEnv:
@@ -19,9 +19,9 @@ class ChalkwaterVecEnv:
     scripted_names = ChalkwaterEnv.scripted_names
     eval_opponents = ChalkwaterEnv.eval_opponents
 
-    def __init__(self, n_envs: int, seed: int = 0, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP,
+    def __init__(self, n_envs: int, seed: int = 0, margin_coef: float | None = None, margin_clip: float | None = None,
                  n_players: int = N_PLAYERS):
-        v = _sc.VecEnv(int(n_envs), int(seed), float(margin_coef), float(margin_clip), n_players=int(n_players))
+        v = _sc.VecEnv(int(n_envs), int(seed), *margins(int(n_players), margin_coef, margin_clip), n_players=int(n_players))
         self._v = v
         self.n_envs = int(n_envs)
         self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, int(n_players))

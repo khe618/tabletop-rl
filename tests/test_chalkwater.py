@@ -71,7 +71,7 @@ def test_env(n):
 def test_alone():
     env = make_env(GAME, n_players=1)
     random_rollout(env, 0)
-    assert 1 <= abs(env.rewards()[0]) <= 1.2 and env.spec.n_players == 1
+    assert (env.rewards()[0] >= 1 or -5.2 <= env.rewards()[0] <= -1) and env.spec.n_players == 1
     assert player_counts(env) == (1, 2, 3, 4, 5)
     with pytest.raises(ValueError):
         ChalkwaterEnv(n_players=6)

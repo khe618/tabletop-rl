@@ -12,7 +12,7 @@ for five seats, so a network works at a table of any size. ``rust/chalkwater_cor
 
 **Reward**, at the end: +1 to the winner and -1 shared by the others, plus ``margin_coef * clip(own -
 best other)``, at most 0.2, so that the margin never outweighs winning. Alone: +1 for filling
-the gauges in time, otherwise -1.
+the gauges in time, otherwise -1 and 0.1 less for each step that is missing.
 """
 
 from __future__ import annotations
@@ -41,7 +41,16 @@ OBS_LAYOUT = {"table": slice(0, _sc.OBS_REST), "cards": slice(_sc.OBS_REST, _CEL
 # each, and where the actions on them start
 ITEMS = ((_sc.OBS_REST, K, _sc.OBS_ITEM, (PLAY, USE, TAKE, SELL)), (_CELLS, _sc.CELLS, _sc.OBS_CELL, (PLACE,)))
 MARGIN_COEF, MARGIN_CLIP = 0.01, 20.0
+# alone: 0.1 for each of the 42 steps the gauges are short of full. With less, training didn't
+# get anywhere: hardly any game is won at first, and the steps got lost in the value's noise
+ALONE_COEF, ALONE_CLIP = 0.1, 42.0
 LOG_VERSION = 3
+
+
+def margins(n_players: int, coef: float | None = None, clip: float | None = None) -> tuple[float, float]:
+    """What a point ahead is worth, and up to how many points; the usual ones where None."""
+    usual = (ALONE_COEF, ALONE_CLIP) if n_players == 1 else (MARGIN_COEF, MARGIN_CLIP)
+    return float(usual[0] if coef is None else coef), float(usual[1] if clip is None else clip)
 
 
 class ChalkwaterEnv:
@@ -51,10 +60,11 @@ class ChalkwaterEnv:
     obs_layout = OBS_LAYOUT
     player_counts = PLAYER_COUNTS
 
-    def __init__(self, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP, n_players: int = N_PLAYERS):
+    def __init__(self, margin_coef: float | None = None, margin_clip: float | None = None, n_players: int = N_PLAYERS):
+        margin_coef, margin_clip = margins(int(n_players), margin_coef, margin_clip)
         self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, int(n_players))
-        self.game = _sc.VecEnv(1, 0, float(margin_coef), float(margin_clip), events=True, n_players=int(n_players))
-        self.margin_coef, self.margin_clip = float(margin_coef), float(margin_clip)
+        self.game = _sc.VecEnv(1, 0, margin_coef, margin_clip, events=True, n_players=int(n_players))
+        self.margin_coef, self.margin_clip = margin_coef, margin_clip
         self.seed: int | None = None
 
     def reset(self, seed: int) -> None:

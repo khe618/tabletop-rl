@@ -21,13 +21,13 @@ import numpy as np
 from tabletop_rl.rl import search
 from tabletop_rl.rl.npolicy import forward
 
-from .env import BOTS, MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, N_PLAYERS, OBS_DIM, _sc
+from .env import BOTS, N_ACTIONS, N_PLAYERS, OBS_DIM, _sc, margins
 
 HORIZON = 12       # of the player's own decisions, about two years
 
 
 def make(n: int, n_players: int = N_PLAYERS) -> _sc.VecEnv:
-    return _sc.VecEnv(n, 0, MARGIN_COEF, MARGIN_CLIP, n_players=n_players)
+    return _sc.VecEnv(n, 0, *margins(n_players), n_players=n_players)
 
 
 class Searcher(search.Searcher):

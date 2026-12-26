@@ -18,14 +18,14 @@ import numpy as np
 from tabletop_rl.rl.agents import load_params
 from tabletop_rl.rl.npolicy import forward, sample
 
-from .env import CARDS, DONE, K, MARGIN_CLIP, MARGIN_COEF, N_ACTIONS, N_PLAYERS, OBS_DIM, SELL, TAKE, _sc
+from .env import CARDS, DONE, K, N_ACTIONS, N_PLAYERS, OBS_DIM, SELL, TAKE, _sc, margins
 
 
 def play(job) -> tuple[np.ndarray, ...]:
     """For each card: seats dealt it first, their wins, times kept, games in which it was played; and
     [games, wins of seat 0, years, points]."""
     params, games, seed, n = job
-    v, rng = _sc.VecEnv(games, seed, MARGIN_COEF, MARGIN_CLIP, n_players=n), np.random.default_rng(seed)
+    v, rng = _sc.VecEnv(games, seed, *margins(n), n_players=n), np.random.default_rng(seed)
     while True:
         e, s = v.to_act()
         if not len(e):

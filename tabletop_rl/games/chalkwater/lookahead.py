@@ -5,14 +5,15 @@ from __future__ import annotations
 from tabletop_rl.rl import lookahead
 
 from .env import N_PLAYERS
-from .search import Searcher
+from .search import HORIZON, Searcher
 
 PLAYOUTS = 4            # for each sample the site asks for: a few days of Chalkwater are quick to play out
 
 
 class Lookahead(lookahead.Lookahead):
     def __init__(self, params: dict, samples: int = 8, seconds: float = 1.5, top: int = 5, eta: float = 40.0):
-        self._make = lambda n: Searcher(params, sims=PLAYOUTS * int(samples), top=top, eta=eta, n_players=n)
+        self._make = lambda n: Searcher(params, sims=PLAYOUTS * int(samples), top=top, eta=eta, n_players=n,
+                                        horizon=max(4, 2 * HORIZON // max(n, 2)))     # more players: a shorter look, for the same time
         self._sizes = {N_PLAYERS: self._make(N_PLAYERS)}
         super().__init__(self._sizes[N_PLAYERS], seconds)
 
