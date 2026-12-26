@@ -1,5 +1,5 @@
 // The games' sounds: one short recording each in sounds/, already at the loudness it plays
-// at (scripts/make_sounds.py made those that aren't Wingspan's). A renderer that has any
+// at (generated, but for lay.mp3: scripts/make_sounds.py). A renderer that has any
 // exports their names as SOUNDS; the page then loads them and shows its sound button
 // (`offerSound`). `sound(name, after)` plays one `after` ms from now. A browser allows sound
 // only once the page has been clicked; until then, and while it is off, nothing plays.
