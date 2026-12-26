@@ -67,7 +67,7 @@ def arrays_to_params(z) -> dict:
     items = {k[6:]: np.array(z[k]) for k in z.keys() if k.startswith("items.")}
     if items:
         out["items"] = _items(items)
-    extra = {k[6:]: np.array(z[k]) for k in z.keys() if k.startswith("extra.")}
+    extra = {k[6:]: np.ascontiguousarray(z[k], dtype=np.float32) for k in z.keys() if k.startswith("extra.")}
     if extra:
         out["extra"] = extra
     return out

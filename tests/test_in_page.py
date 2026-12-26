@@ -296,7 +296,7 @@ def test_the_worker_runs_networks_fast(tmp_path):
     """static/python_worker.js (only Node wants a path where pages have a URL), for one game and then another."""
     (tmp_path / "code.zip").write_bytes(browser.code()[0])
     asks = []
-    for game, model in (("splendor", "splendor-v2"), ("azul", "azul-v2")):
+    for game, model in (("splendor", "splendor-v2"), ("azul", "azul-v3")):
         (tmp_path / model).write_bytes(browser.network(ROOT / f"models/{model}/latest.npz")[0])
         env = make_env(game)
         table = {"options": {}, "seed": 5, "moves": [], "chosen": {}, "bots": list(range(env.spec.n_players))}
