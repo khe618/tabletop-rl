@@ -10,6 +10,9 @@ value then learns those results, while ``KL(old moves || new moves)`` holds the 
 with one result each taught it more than fewer positions played out 16 times each, for the same
 time (docs/experiments/splendor-14).
 
+The results are few for so many weights, so a twentieth of the games is held back: the weights that
+judge those best are kept, not the last ones.
+
 A decision takes about 1 KB of memory in Splendor. ``scripts/prediction_check.py`` measures how
 well the result judges, and ``rl/search.py`` plays it against the network it came from.
 """
@@ -52,12 +55,29 @@ def play(job) -> tuple[np.ndarray, ...]:
     return np.concatenate(obs), np.concatenate(masks), result[e, s].astype(np.float32)
 
 
+def judge(net, block: tuple[np.ndarray, ...]) -> float:
+    """Squared error of the network's guess on one of ``play``'s blocks."""
+    import torch
+    err = 0.0
+    with torch.no_grad():
+        for i in range(0, len(block[2]), 8192):
+            o, m, z = (torch.from_numpy(x[i:i + 8192]) for x in block)
+            err += ((net(o.float(), torch.ones(len(o), net.action_dim, dtype=torch.bool))[1] - z) ** 2).sum().item()
+    return err / len(block[2])
+
+
 def fit(net, blocks: list[tuple[np.ndarray, ...]], steps: int, lr: float = 1e-3, batch: int = 2048, hold: float = 1.0,
         seed: int = 0, every: int = 1000) -> None:
-    """Trains ``net`` in place on ``play``'s blocks."""
+    """Trains ``net`` in place on ``play``'s blocks, all but the last twentieth of them (at least one),
+    and leaves it with the weights that judged those best."""
     import copy
 
     import torch
+    aside = max(1, len(blocks) // 20)
+    blocks, unseen = blocks[:-aside], tuple(map(np.concatenate, zip(*blocks[-aside:])))
+    best = judge(net, unseen)
+    kept = copy.deepcopy(net.state_dict())
+    print(f"at the start: error on unseen games {best:.4f}", flush=True)
     old, rng = copy.deepcopy(net).eval(), np.random.default_rng(seed)
     opt = torch.optim.AdamW(net.parameters(), lr=lr, eps=1e-5, weight_decay=0.0)
     sizes, seen, t = np.array([len(b[2]) for b in blocks]), [], time.time()
@@ -79,8 +99,13 @@ def fit(net, blocks: list[tuple[np.ndarray, ...]], steps: int, lr: float = 1e-3,
         opt.step()
         seen.append((error.item(), kl.item()))
         if (step + 1) % every == 0 or step + 1 == steps:
-            print("step {}  value error {:.4f}  moves KL {:.4f}  {:.0f} s".format(step + 1, *np.mean(seen, 0), time.time() - t), flush=True)
+            now = judge(net, unseen)
+            print("step {}  value error {:.4f}  moves KL {:.4f}  error on unseen games {:.4f}  {:.0f} s".format(
+                step + 1, *np.mean(seen, 0), now, time.time() - t), flush=True)
             seen.clear()
+            if now < best:
+                best, kept = now, copy.deepcopy(net.state_dict())
+    net.load_state_dict(kept)
 
 
 def main(argv=None) -> int:

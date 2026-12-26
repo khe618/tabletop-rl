@@ -60,6 +60,6 @@ A better guess is not yet a stronger bot. It should help most where thinking ahe
 ## Next
 
 Two-player Splendor's network got a better guess and wins more with it: [splendor-14](splendor-14-better-judgment-for-two.md).
-Ticket to Ride with 5 players is next.
+Ticket to Ride with 5 players [gained nothing clear](ttr-08-better-judgment-for-five.md) from the same training.
 
 Run it again: `python scripts/prediction_check.py models/splendor-2p-v2/latest.npz --games 1600`.

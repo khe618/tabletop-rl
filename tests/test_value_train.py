@@ -31,13 +31,26 @@ def test_the_value_learns_and_the_moves_stay():
     spec = make_env("splendor", n_players=2).spec
     net = PolicyNet(spec.obs_dim, spec.action_dim, (64,))
     start, kw = state_dict_to_params(net.state_dict()), {"n_players": 2}
-    blocks = [value_train.play(("splendor", start, kw, 128, 0.2, seed)) for seed in (1000, 2000)]
+    blocks = [value_train.play(("splendor", start, kw, 128, 0.2, seed)) for seed in (1000, 2000, 3000)]
     new = value_train.play(("splendor", start, kw, 128, 0.2, 9000))
     assert all(len(b[0]) == len(b[1]) == len(b[2]) > 1000 for b in blocks) and set(np.sign(new[2])) == {-1, 1}
     value_train.fit(net, blocks, steps=150, batch=512)
     (before, old), (after, now) = (judged(p, new, spec.action_dim) for p in (start, state_dict_to_params(net.state_dict())))
     assert after < before - 0.05            # on games it hasn't seen
     assert (np.exp(old) * (old - now)).sum(1).mean() < 0.01
+
+
+def test_the_best_weights_are_kept():
+    """Results that are only luck: learning them by heart makes the guess worse, so the start stays."""
+    torch.manual_seed(0)
+    net = PolicyNet(20, 3, (64,))
+    torch.nn.init.zeros_(net.v.weight)
+    rng = np.random.default_rng(0)
+    luck = lambda: (rng.normal(size=(200, 20)).astype(np.float16), np.packbits(np.ones((200, 3), bool), axis=1),  # noqa: E731
+                    rng.choice([-1, 1], 200).astype(np.float32))
+    start = {k: v.clone() for k, v in net.state_dict().items()}
+    value_train.fit(net, [luck(), luck()], steps=60, batch=200, lr=1e-2, every=20)
+    assert all(torch.equal(v, start[k]) for k, v in net.state_dict().items())
 
 
 def test_a_run(tmp_path):
