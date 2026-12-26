@@ -210,15 +210,24 @@ def save(path: Path, doc: dict) -> None:
     os.replace(tmp, path)
 
 
-def next_pair(doc: dict, pairs: list[str], planned: dict[str, int]) -> str:
-    """The pairing about which another game says most: an even one with few games so far."""
-    fit = ratings(doc)
+def next_pair(doc: dict, pairs: list[str], planned: dict[str, int], lot: int) -> str:
+    """The pairing whose next lot of deals narrows the trained bots' margins most. First, every pairing
+    gets a lot, as only that can show that one scale doesn't fit."""
+    got = lambda k: doc["results"].get(k, [0])[0] + planned.get(k, 0)  # noqa: E731
+    new = [k for k in pairs if not got(k)]
+    if new:
+        return new[0]
+    f = _fit({**doc, "results": {k: r for k, r in doc["results"].items() if r[0]}})
+    info = np.linalg.inv(f["cov"])
 
-    def worth(pair: str) -> float:
-        a, b = pair.split(":")
-        p = chance(fit[a]["elo"] - fit[b]["elo"], doc["players"])
-        return p * (1 - p) / (doc["results"].get(pair, [0])[0] + planned.get(pair, 0) + 1)
-    return max(pairs, key=worth)
+    def more(pair: str, deals: float) -> np.ndarray:
+        row = _row(pair, f["at"])
+        p = 1 / (1 + (doc["players"] - 1) * math.exp(-row @ f["x"]))
+        return f["worth"] * deals * p * (1 - p) * np.outer(row, row)
+    for k, d in planned.items():
+        info = info + more(k, d)
+    care = np.array([0.01 if "scripted" in doc["bots"][k] else 1.0 for k in f["at"]])
+    return min(pairs, key=lambda k: float(care @ np.diag(np.linalg.inv(info + more(k, lot)))))
 
 
 def play(path: Path, games: int, only: list[str] = (), folders: list[Path] = (ROOT,), workers: int = 4,
@@ -239,7 +248,7 @@ def play(path: Path, games: int, only: list[str] = (), folders: list[Path] = (RO
     with ProcessPoolExecutor(workers, mp.get_context("spawn"), initializer=_start, initargs=(fast,)) as pool:
         while left or running:
             while left and len(running) < workers and (end is None or time.time() < end):
-                pair = next_pair(doc, pairs, planned)
+                pair = next_pair(doc, pairs, planned, deals)
                 a, b = pair.split(":")
                 # deals nobody has played: every pairing has its own, and they go on where they stopped
                 at = doc.setdefault("next", {}).get(pair, 0)
@@ -280,51 +289,54 @@ def summary(r: list[float]) -> dict:
     return {"deals": d, "first": r[1] / d, "first_se": err(r[1], r[2]), "points": r[3] / d, "points_se": err(r[3], r[4])}
 
 
-def ratings(doc: dict) -> dict[str, dict]:
-    """``{bot: {elo, elo_margin, points, points_margin, games}}``, by weighted least squares on what each
-    pairing brought. The margins allow for the games of a deal not being independent, and are of
-    the difference from the anchor."""
-    names, n = list(doc["bots"]), doc["players"]
+def _row(pair: str, at: dict[str, int]) -> np.ndarray:
+    """A pairing as a line of the fit: +1 for A, -1 for B; the anchor has no column."""
+    x = np.zeros(len(at))
+    for name, sign in zip(pair.split(":"), (1, -1)):
+        if name in at:
+            x[at[name]] = sign
+    return x
+
+
+def _fit(doc: dict) -> dict:
+    """Weighted least squares on what each pairing brought: ``x`` (log-odds above the anchor) and its
+    covariance ``cov``, the same for points (``points``, ``points_cov``), and ``worth`` of a deal."""
+    n = doc["players"]
     got = {k: summary(r) for k, r in doc.get("results", {}).items() if r[0]}
-    free = [x for x in names if x != doc["anchor"]]
-    at = {x: i for i, x in enumerate(free)}
-    X = np.zeros((len(got), len(free)))
-    for i, k in enumerate(got):
-        a, b = k.split(":")
-        for x, sign in ((a, 1), (b, -1)):
-            if x in at:
-                X[i, at[x]] += sign
-    obs, deals = np.array([s["first"] for s in got.values()]), np.array([s["deals"] for s in got.values()], float)
+    at = {x: i for i, x in enumerate(k for k in doc["bots"] if k != doc["anchor"])}
+    X = np.array([_row(k, at) for k in got]).reshape(len(got), len(at))
+    obs, deals, ahead = (np.array([s[k] for s in got.values()], float) for k in ("first", "deals", "points"))
     # What a deal tells, in units of one game decided by a coin with the same odds. Taken over all
     # pairings: a single one with few games, or that is nearly always won, can't show it.
-    spread = np.array([s["first_se"] ** 2 for s in got.values()]) * deals ** 2
-    coin = obs * (1 - obs) * deals
-    worth = coin.sum() / spread.sum() if len(got) and spread.sum() > 0 else 1.0
-    x, keep = np.zeros(len(free)), np.eye(len(free)) * (ELO / LOOSE) ** 2
+    spread = (np.array([s["first_se"] for s in got.values()]) ** 2 * deals ** 2).sum()
+    worth = float((obs * (1 - obs) * deals).sum() / spread) if spread > 0 else 1.0
+    x, keep = np.zeros(len(at)), np.eye(len(at)) * (ELO / LOOSE) ** 2
     for _ in range(100):
         p = 1 / (1 + (n - 1) * np.exp(-X @ x))
-        w = worth * deals * p * (1 - p)
-        info = X.T @ (w[:, None] * X) + keep
-        move = np.linalg.solve(info, X.T @ (worth * deals * (obs - p)) - keep @ x) if len(free) else x
+        info = X.T @ ((worth * deals * p * (1 - p))[:, None] * X) + keep
+        move = np.linalg.solve(info, X.T @ (worth * deals * (obs - p)) - keep @ x)
         x = x + np.clip(move, -1, 1)
-        if not len(free) or np.abs(move).max() < 1e-9:
+        if np.abs(move).max(initial=0) < 1e-9:
             break
-    cov = np.linalg.inv(info) if len(free) else np.zeros((0, 0))
     # points: a straight line, with the same spread for every pairing
-    ahead = np.array([s["points"] for s in got.values()])
-    var = np.array([s["points_se"] ** 2 for s in got.values()]) * deals
-    var = max(float((var * deals).sum() / deals.sum()), 1e-9) if len(got) else 1.0
-    pinfo = X.T @ (deals[:, None] * X) / var + np.eye(len(free)) * 1e-6
-    pcov = np.linalg.inv(pinfo) if len(free) else cov
-    pts = pcov @ (X.T @ (deals * ahead)) / var
-    out = {}
-    for name in names:
-        i = at.get(name)
-        out[name] = {"elo": BASE + (0.0 if i is None else ELO * x[i]),
-                     "elo_margin": 0.0 if i is None else 1.96 * ELO * math.sqrt(cov[i, i]),
-                     "points": 0.0 if i is None else float(pts[i]),
-                     "points_margin": 0.0 if i is None else 1.96 * math.sqrt(pcov[i, i]),
-                     "games": int(sum(s["deals"] * n for k, s in got.items() if name in k.split(":")))}
+    var = np.array([s["points_se"] for s in got.values()]) ** 2 * deals
+    var = max(float((var * deals).sum() / deals.sum()), 1e-9) if got else 1.0
+    pcov = np.linalg.inv(X.T @ (deals[:, None] * X) / var + np.eye(len(at)) * 1e-6)
+    return {"at": at, "x": x, "cov": np.linalg.inv(info), "points": pcov @ (X.T @ (deals * ahead)) / var,
+            "points_cov": pcov, "worth": worth}
+
+
+def ratings(doc: dict) -> dict[str, dict]:
+    """``{bot: {elo, elo_margin, points, points_margin, games}}``. The margins allow for the games of a
+    deal not being independent, and are of the difference from the anchor."""
+    f, out = _fit(doc), {}
+    played = {k: int(r[0] * doc["players"]) for k, r in doc.get("results", {}).items()}
+    for name in doc["bots"]:
+        i, r = f["at"].get(name), {"elo": BASE, "elo_margin": 0.0, "points": 0.0, "points_margin": 0.0}
+        if i is not None:
+            r = {"elo": BASE + ELO * float(f["x"][i]), "elo_margin": 1.96 * ELO * math.sqrt(f["cov"][i, i]),
+                 "points": float(f["points"][i]), "points_margin": 1.96 * math.sqrt(f["points_cov"][i, i])}
+        out[name] = {**r, "games": sum(k for pair, k in played.items() if name in pair.split(":"))}
     return out
 
 

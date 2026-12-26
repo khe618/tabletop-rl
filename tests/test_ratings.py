@@ -62,6 +62,20 @@ def test_always_won_and_never_played():
     assert fit["c"]["games"] == 0 and "not played yet" in R.table(doc)
 
 
+def test_games_go_where_they_tell_most():
+    doc = made_up(2, {"a": 1000, "b": 1000, "c": 1000, "s": 400}, 100)
+    doc["bots"]["s"] = {"scripted": "s"}
+    pairs = R.pairs_of(doc)
+    del doc["results"]["b:s"]
+    assert R.next_pair(doc, pairs, {}, 10) == "b:s"             # everybody meets once
+    planned = {"b:s": 10}
+    for _ in range(30):
+        k = R.next_pair(doc, pairs, planned, 10)
+        planned[k] = planned.get(k, 0) + 10
+    assert planned["b:s"] == 10 and "a:s" not in planned        # nothing to learn from a sure win
+    assert min(planned["a:b"], planned["a:c"]) >= 80
+
+
 def test_pairs():
     doc = {"game": "azul", "players": 2, "bots": {"x": {}, "y": {}, "s": {"scripted": "greedy"}, "t": {"scripted": "random"}}}
     assert R.pairs_of(doc) == ["x:y", "x:s", "x:t", "y:s", "y:t"]
