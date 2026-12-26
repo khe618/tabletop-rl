@@ -398,8 +398,5 @@
 :where(.game-wingspan) .qbox.told { background: var(--ink); border-color: var(--ink); color: #fff; }
 :where(.game-wingspan) .told button { background: none; border-color: #8ba399; color: #fff; }
 :where(.game-wingspan) .told button:hover { border-color: #fff; }
-:where(.game-wingspan) .side > .snd { align-self: flex-end; margin: -4px 0 -14px; }
-:where(.game-wingspan) .narrow .side .snd { display: none; }
-:where(.game-wingspan) .slim .snd { flex: none; padding: 6px 0; }
 :where(.game-wingspan) .narrow .told { flex-direction: row; align-items: center; }
 @media (prefers-reduced-motion: reduce) { :where(.game-wingspan) :is(.mv-power, .mv-roll .die) { animation: none; } }

@@ -200,6 +200,18 @@ button.primary:disabled { opacity: .6; cursor: progress; }
 .rules-btn:hover { border-color: var(--accent); color: var(--accent-2); }
 @media (max-width: 720px) { .rules-btn { padding: 4px 9px; } .rules-txt { display: none; } }
 
+/* the sound button, for games that have sounds (games/sound.js) */
+.sound-btn { display: inline-flex; align-items: center; padding: 4px 8px; }
+.sound-btn[hidden], body.mode-setup .sound-btn { display: none !important; }
+.sound-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.sound-btn[aria-pressed="true"] .off, .sound-btn[aria-pressed="false"] .on { display: none; }
+
+/* what games/motion.js moves over a table */
+.mv-layer { position: absolute !important; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; background: none !important; }
+.mv { position: absolute; transform: translate(-50%, -50%); will-change: transform; }
+.mv-num { padding: 1px 10px; border-radius: 12px; background: #1d2a35; color: #fff; font-size: 18px; font-weight: 700; }
+.mv-num.less { background: #9b3322; }
+
 /* ---------------------------------------------------------------- the bots' outlook (outlook.js) */
 .ol { position: relative; height: 90px; }
 .ol svg { display: block; width: 100%; height: 100%; overflow: visible; }
