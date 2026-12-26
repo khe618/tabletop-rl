@@ -320,9 +320,35 @@ fn offers() {
     go(&mut t, &[A_NO, A_NO]);
     assert_eq!((t.phase, t.actor, t.offers()), (Phase::Main, 0, OFFERS - 1));
     go(&mut t, &[A_GIVE, A_GIVE, A_GIVE + 1, A_GET + 2]);
-    assert!(!t.is_legal(A_PROPOSE)); // the same again
+    let mut again = t.clone();
+    go(&mut again, &[A_PROPOSE, A_YES, A_NO]); // people may ask the same again
+    assert_eq!((again.hand[1], again.phase), ([2, 1, 0, 0, 0], Phase::Main));
     go(&mut t, &[A_GET + 2, A_PROPOSE, A_YES]); // two wool: only seat 2, and with one yes it's done
     assert_eq!((t.hand[2], t.phase, t.turn), ([2, 1, 0, 0, 0], Phase::Main, 0));
+}
+
+#[test]
+fn offers_of_any_size() {
+    let mut s = table();
+    give(&mut s, 0, [8, 0, 0, 0, 0]);
+    give(&mut s, 1, [0, 0, 7, 0, 0]);
+    go(&mut s, &[A_GIVE; 8]);
+    go(&mut s, &[A_GET + 2; 7]);
+    assert_eq!(s.legal(), [A_PROPOSE, A_CANCEL]);
+    go(&mut s, &[A_PROPOSE, A_YES]);
+    assert_eq!((s.hand[0], s.hand[1]), ([0, 0, 7, 0, 0], [8, 0, 0, 0, 0]));
+}
+
+#[test]
+fn bots_never_repeat_an_offer() {
+    let mut s = table();
+    give(&mut s, 0, [2, 0, 0, 0, 0]);
+    give(&mut s, 1, [0, 0, 2, 0, 0]);
+    let a = A_QUICK + pair_index(0, 2);
+    go(&mut s, &[a, A_YES]);
+    assert!(!s.refused && s.offers() > 0 && !s.for_bots(a));
+    go(&mut s, &[a, A_YES]); // a person swaps the same again
+    assert_eq!((s.hand[0], s.hand[1]), ([0, 0, 2, 0, 0], [2, 0, 0, 0, 0]));
 }
 
 #[test]
@@ -337,7 +363,6 @@ fn quick_offers() {
     go(&mut long, &[A_GIVE, A_GIVE, A_GET + 2, A_PROPOSE, A_NO]);
     go(&mut s, &[A_QUICK + PAIRS + k, A_NO]); // the same offer
     assert_eq!((s.made.clone(), s.vain), (long.made, long.vain));
-    assert!(!s.is_legal(A_QUICK + PAIRS + k));
     assert!(s.is_legal(A_QUICK + k) && !s.for_bots(A_QUICK + k)); // a bot asks no more this turn
     go(&mut s, &[A_QUICK + k, A_YES]);
     assert_eq!((s.hand[0], s.hand[1], s.phase), ([1, 0, 1, 0, 0], [1, 0, 0, 0, 0], Phase::Main));

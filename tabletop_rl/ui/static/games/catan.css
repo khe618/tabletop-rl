@@ -67,10 +67,14 @@
 :where(.game-catan) :is(.ct-choice, .ct-deals) { display: flex; align-items: center; gap: 5px; }
 :where(.game-catan) .ct-deals { flex-wrap: wrap; min-height: 38px; }
 :where(.game-catan) :is(.ct-choice, .ct-deals, .ct-go, .ct-cards) button { min-width: 38px; min-height: 38px; padding: 4px 9px; border: 2px solid var(--ink); border-radius: 7px; background: #fff; }
-:where(.game-catan) .ct-choice button { padding: 4px 6px; border-color: var(--edge); }
+:where(.game-catan) .ct-choice button { position: relative; padding: 4px 6px; border-color: var(--edge); }
+/* how many of it are in the trade: only there once it's picked */
+:where(.game-catan) .ct-choice button b { position: absolute; top: -9px; right: -7px; min-width: 20px; padding: 0 5px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 15px; line-height: 20px; text-align: center; }
 :where(.game-catan) button[aria-pressed="true"] { border-color: var(--ink); background: var(--mark); }
 :where(.game-catan) button:disabled { opacity: .4; cursor: default; }
 :where(.game-catan) :is(.ct-choice, .ct-deals, .ct-go, .ct-cards) button:not(:disabled):hover { background: var(--mark); }
+/* pointing at a card isn't picking it, so it doesn't turn yellow */
+:where(.game-catan) .ct-choice button:not(:disabled, [aria-pressed="true"]):hover { background: #fff; border-color: var(--soft); }
 :where(.game-catan) .ct-go .ct-main { background: var(--mark); }
 
 /* the panel */
