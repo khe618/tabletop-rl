@@ -23,7 +23,7 @@ include = ["tabletop_rl*"]
 "tabletop_rl.games.splendor" = ["data/*.json"]
 "tabletop_rl.games.wingspan" = ["data/*.json"]
 "tabletop_rl.games.ticket_to_ride" = ["data/*.json"]
-"tabletop_rl.ui" = ["static/*.html", "static/*.js", "static/*.css", "static/games/*.js", "static/games/*.wasm", "static/python/*", "static/games/*.css", "static/games/*.html", "static/games/*.json", "static/games/*.jpg", "static/games/wingspan_birds/*.webp", "static/site/*.html", "static/site/*.txt", "static/site/blog/*.html", "static/blog/*.js", "static/blog/*.css", "static/blog/*.json"]
+"tabletop_rl.ui" = ["static/*.html", "static/*.js", "static/*.css", "static/games/*.js", "static/games/*.wasm", "static/python/*", "static/games/*.css", "static/games/*.html", "static/games/*.json", "static/games/*.jpg", "static/games/wingspan_birds/*.webp", "static/games/wingspan_sounds/*.mp3", "static/site/*.html", "static/site/*.txt", "static/site/blog/*.html", "static/blog/*.js", "static/blog/*.css", "static/blog/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
