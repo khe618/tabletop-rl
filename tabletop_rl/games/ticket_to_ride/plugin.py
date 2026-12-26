@@ -113,7 +113,8 @@ class TicketToRidePlugin:
         "learned": ("It began by copying a simple scripted bot that builds for its tickets, and then learned by "
                     "playing, mostly against itself. It sees what you would see in its seat: its own cards and "
                     "tickets, and what lies on the table. Before each move it tries its best few ideas out a few "
-                    "turns ahead."),
+                    "turns ahead. There is one bot for each number of players; the others began as copies of the "
+                    "three-player one."),
         "credit": ("Ticket to Ride is a game by Alan R. Moon, published by Days of Wonder. This is an unofficial fan "
                    "project with its own artwork; the name and the game belong to their owners."),
         "official_rules": ("https://cdn.svc.asmodee.net/production-daysofwonder/uploads/2024/07/"
