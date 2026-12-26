@@ -28,3 +28,7 @@ services:
       # absolute links in sitemap.xml and llms.txt
       - key: SITE_URL
         value: https://tabletop-rl.onrender.com
+      # Set by hand to https://tabletoprl.com once the site runs there: this
+      # copy then only redirects (docs/deploy.md)
+      - key: MOVED_TO
+        sync: false

@@ -1,0 +1,57 @@
+# Builds the site's container and plays a game in it under the server's limits;
+# on main, then deploys it (docs/deploy.md). Deploying is off until the
+# repository variable DEPLOY_SERVER is "true".
+name: Deploy
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -p tabletop-rl -f deploy/docker-compose.yml up -d --build --wait --wait-timeout 120
+      - name: Play a game in it
+        run: |
+          set -euo pipefail
+          pip install -q requests
+          curl -fsS http://127.0.0.1:3200/robots.txt | grep -F 'Sitemap: https://tabletoprl.com/sitemap.xml'
+          curl -fsS -o /dev/null http://127.0.0.1:3200/play
+          timeout 300 python examples/play_vs_bot.py http://127.0.0.1:3200
+          docker stats --no-stream
+          docker image ls tabletop-rl-site
+          test "$(docker inspect -f '{{.RestartCount}} {{.State.OOMKilled}}' tabletop-rl-site-1)" = "0 false"
+      - if: always()
+        run: docker compose -p tabletop-rl -f deploy/docker-compose.yml logs --tail=50
+
+  deploy:
+    needs: container
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_SERVER == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:              # one after another: never stop one halfway
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - name: Run the server's deploy script
+        env:
+          DROPLET_HOST: ${{ secrets.DROPLET_HOST }}
+          DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+          DROPLET_KNOWN_HOSTS: ${{ secrets.DROPLET_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DROPLET_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DROPLET_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # the key can only run this script, whatever command is sent
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
+              "root@${DROPLET_HOST}" /srv/tabletop-rl/deploy.sh
+      - name: Check that the site answers
+        run: curl -fsS --retry 12 --retry-delay 5 --retry-all-errors --max-time 15 -o /dev/null https://tabletoprl.com/robots.txt
