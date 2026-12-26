@@ -19,8 +19,7 @@
 //! point card, 2 for the longest road (five or more) and 2 for the largest army (three or more).
 //!
 //! Two things that the rulebook doesn't say, so that a game on a screen gets on:
-//! - Only the player whose turn it is makes offers, and not the same one twice in a turn. The others
-//!   say yes or no.
+//! - Only the player whose turn it is makes offers. The others say yes or no.
 //! - After `TURNS` turns the game ends and the most points win.
 //!
 //! **What is known.** Cards that come from the bank or go to it are seen by all, and so are trades.
@@ -34,10 +33,8 @@ use crate::rng::Rng;
 pub const N: usize = 4;
 pub const WIN: u8 = 10;
 pub const TURNS: u16 = 300;
-/// A bot's offers in a turn. People have no limit.
+/// A bot's offers in a turn, all of them different. People have no limit, and may repeat one.
 pub const OFFERS: u8 = 3;
-/// Cards at most on each side of an offer.
-pub const SIDE: u8 = 6;
 pub const EACH: u8 = 19;
 
 pub const ROADS: u8 = 15;
@@ -449,7 +446,7 @@ impl State {
                     hand[a - A_GIVE] > 0 && (0..self.n).any(|q| q != p && count(&self.hand[q]) > 0)
                 } else if a >= A_QUICK {
                     let (give, get) = quick(a);
-                    covers(hand, &give) && self.may_get(&get) && !self.made.contains(&(give, get))
+                    covers(hand, &give) && self.may_get(&get)
                 } else {
                     a == A_END || self.can_play(a)
                 }
@@ -463,14 +460,14 @@ impl State {
                 if (A_GIVE..A_GET).contains(&a) {
                     let r = a - A_GIVE;
                     // in the order of the resources, so that there is one way to say it
-                    count(&self.get) == 0 && self.give[r + 1..].iter().all(|&x| x == 0) && hand[r] > self.give[r] && count(&self.give) < SIDE
+                    count(&self.get) == 0 && self.give[r + 1..].iter().all(|&x| x == 0) && hand[r] > self.give[r]
                 } else if (A_GET..A_PROPOSE).contains(&a) {
                     let r = a - A_GET;
                     // everybody can work out how many of each the others hold together
-                    self.give[r] == 0 && self.get[r + 1..].iter().all(|&x| x == 0) && count(&self.get) < SIDE
+                    self.give[r] == 0 && self.get[r + 1..].iter().all(|&x| x == 0)
                         && self.get[r] < EACH - self.bank[r] - hand[r]
                 } else {
-                    a == A_CANCEL || (a == A_PROPOSE && count(&self.get) > 0 && !self.made.contains(&(self.give, self.get)))
+                    a == A_CANCEL || (a == A_PROPOSE && count(&self.get) > 0)
                 }
             }
             Phase::Answer => a == A_YES || a == A_NO,
@@ -482,9 +479,10 @@ impl State {
         (0..RES).all(|r| get[r] <= EACH - self.bank[r] - self.hand[self.actor][r])
     }
     /// What a bot may choose from: all legal actions but the long way to an offer. At most
-    /// `OFFERS` a turn, and none once everybody has turned one down, so that nobody gets pestered.
+    /// `OFFERS` a turn, never the same one twice, and none once everybody has turned one down, so
+    /// that nobody gets pestered.
     pub fn for_bots(&self, a: usize) -> bool {
-        !(a >= A_QUICK && (self.refused || self.offers() == 0)) && !(self.phase == Phase::Main && (A_GIVE..A_GET).contains(&a)) && self.is_legal(a)
+        !(a >= A_QUICK && (self.refused || self.offers() == 0 || self.made.contains(&quick(a)))) && !(self.phase == Phase::Main && (A_GIVE..A_GET).contains(&a)) && self.is_legal(a)
     }
     /// Offers that a bot may still make this turn.
     pub fn offers(&self) -> u8 {
