@@ -45,6 +45,8 @@ const TOWN = "M-16 0v-15h10v-13L0-36l6 8v10l10 6V0z";
 export const house = (p) => `<path d="${HOUSE}" ${rim}/><g ${k}><path d="${HOUSE}" fill="${SEAT[p]}"/><path d="M-13-10L0-22 13-10" fill="none" stroke="${ROOF[p]}" stroke-width="3.500"/><path d="M-13-11.500L0-24 13-11.500" fill="none"/><path d="M-3 0v-7h6v7z" fill="#fff6da"/></g>`;
 export const town = (p) => `<path d="${TOWN}" ${rim}/><g ${k}><path d="${TOWN}" fill="${SEAT[p]}"/><path d="M-6-28L0-36l6 8zM6-18l10 6H6z" fill="${ROOF[p]}"/><path d="M-3-20h6v5h-6zM-12-10h5v5h-5zM7-8h5v8H7z" fill="#fff6da"/></g>`;
 export const robber = () => `<g ${k}><path d="M-13 14Q-14-4-6-7-9-20 0-21 9-20 6-7 14-4 13 14z" ${rim}/><path d="M-13 14Q-14-4-6-7-9-20 0-21 9-20 6-7 14-4 13 14z" fill="#4a3d63"/><path d="M-6-13q6-4 12 0v4q-6 3-12 0z" fill="#fff6da"/><circle cx="-2.500" cy="-11.500" r="1"/><circle cx="2.500" cy="-11.500" r="1"/></g>`;
+// a road along the path `d`
+export const strip = (p, d, k = 1) => [[INK, 16], ["#fff", 12], [SEAT[p], p === 2 ? 12 : 8]].map(([c, w]) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w * k}" stroke-linecap="round"/>`).join("");
 export const seatIcon = (p, what) => `<svg class="ct-i" viewBox="${{ house: "-15 -26 30 28", town: "-19 -39 38 41", road: "-16 -10 32 20" }[what]}" aria-hidden="true">${{
   house, town, road: (q) => `<path d="M-12 4L12-4" stroke="${INK}" stroke-width="10" stroke-linecap="round"/><path d="M-12 4L12-4" stroke="${SEAT[q]}" stroke-width="6" stroke-linecap="round"/>` }[what](p)}</svg>`;
 
