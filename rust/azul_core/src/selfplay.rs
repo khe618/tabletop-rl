@@ -121,6 +121,53 @@ pub fn play(net: &Net, players: usize, games: usize, cfg: Settings, quick: usize
     all.into_inner().unwrap()
 }
 
+/// One position between rounds of each game (before round `at` + 1; 0: any), and how it ends each of
+/// `reps` times with new deals: (observations, results with that seat first).
+#[allow(clippy::too_many_arguments)]
+pub fn redeals(net: &Net, players: usize, games: usize, reps: usize, at: u8, cfg: Settings, seed: u64,
+               threads: usize) -> (Vec<f32>, Vec<f32>) {
+    let (dim, outs) = (obs_dim(players), n_values(players));
+    let all = Mutex::new((Vec::new(), Vec::new()));
+    spread(games, threads, |i| {
+        let mut rng = Rng(seed.wrapping_add(i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut s = State::new(players, rng.next());
+        let mut search = Search::new(net, cfg);
+        let at = if at == 0 { 1 + rng.below(4) as u8 } else { at };
+        while !s.is_over() && !(s.phase == Phase::Deal && s.round >= at) {
+            if s.phase == Phase::Deal {
+                s.deal();
+                continue;
+            }
+            let a = search.run(&s, &mut rng).action;
+            s.play(a, &mut |_| ());
+        }
+        if s.is_over() {
+            return;
+        }
+        let mut obs = vec![0.0; dim];
+        observe(&s, s.turn, &mut obs);
+        let mut res = Vec::with_capacity(reps * outs);
+        for _ in 0..reps {
+            let mut x = s;
+            x.reseed(rng.next());
+            while !x.is_over() {
+                if x.phase == Phase::Deal {
+                    x.deal();
+                    continue;
+                }
+                let a = search.run(&x, &mut rng).action;
+                x.play(a, &mut |_| ());
+            }
+            let r = x.rewards(MARGIN_COEF, MARGIN_CLIP);
+            res.extend((0..outs).map(|k| r[(s.turn + k) % players]));
+        }
+        let mut all = all.lock().unwrap();
+        all.0.append(&mut obs);
+        all.1.append(&mut res);
+    });
+    all.into_inner().unwrap()
+}
+
 pub enum Player<'a> {
     /// A network, and how it searches; `sims` 0: it plays its likeliest move.
     Net(&'a Net, Settings),

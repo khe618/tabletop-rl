@@ -113,6 +113,18 @@ fn improve(node: &Node, scale: f32, q: &mut [f32]) {
     q.iter_mut().zip(&node.edges).for_each(|(q, e)| *q = e.logit + k * *q);
 }
 
+/// Everyone's values from what a value head says about a position seen from `seat`.
+fn values(v: &[f32], seat: usize, n: usize) -> Values {
+    let mut out = [0.0; MAX_SEATS];
+    if n == 2 {
+        out[seat] = v[0];
+        out[1 - seat] = -v[0];
+    } else {
+        (0..n).for_each(|i| out[(seat + i) % n] = v[i]);
+    }
+    out
+}
+
 impl<'a> Search<'a> {
     pub fn new(net: &'a Net, cfg: Settings) -> Self {
         Search { net, cfg, nodes: Vec::new(), obs: Vec::new(), scratch: Scratch::default(), path: Vec::new(), prob: Vec::new() }
@@ -124,16 +136,22 @@ impl<'a> Search<'a> {
 
     /// The network's values of a position, and its logits in `scratch`.
     fn ask(&mut self, s: &State) -> Values {
+        if let (Phase::Deal, Some(net)) = (s.phase, &self.net.between) {
+            // the average of what it says from every seat
+            let mut out = [0.0; MAX_SEATS];
+            for k in 0..s.n {
+                let seat = (s.turn + k) % s.n;
+                observe(s, seat, &mut self.obs);
+                self.obs[0] = 1.0; // it only ever sees positions as if it were to act
+                net.eval(&self.obs, k, &mut self.scratch);
+                let v = values(&self.scratch.values, seat, s.n);
+                out.iter_mut().zip(v).for_each(|(o, x)| *o += x / s.n as f32);
+            }
+            return out;
+        }
         observe(s, s.turn, &mut self.obs);
         self.net.eval(&self.obs, &mut self.scratch, s.phase == Phase::Take);
-        let (v, mut out) = (&self.scratch.values, [0.0; MAX_SEATS]);
-        if s.n == 2 {
-            out[s.turn] = v[0];
-            out[1 - s.turn] = -v[0];
-        } else {
-            (0..s.n).for_each(|i| out[(s.turn + i) % s.n] = v[i]);
-        }
-        out
+        values(&self.scratch.values, s.turn, s.n)
     }
 
     fn add(&mut self, state: State) -> u32 {

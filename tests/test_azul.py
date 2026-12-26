@@ -267,3 +267,27 @@ def test_a_tally_after_each_round():
                 t = after["tally"]
                 assert after["score"] - before["score"] == t["points"] - t["floor"]
                 assert all(after["wall"][r][c] and not before["wall"][r][c] for r, c in t["placed"])
+
+
+@pytest.mark.parametrize("n", [2, 3, 4])
+def test_a_network_for_positions_between_rounds(tmp_path, n):
+    pytest.importorskip("torch")
+    from tabletop_rl.games.azul.between import main
+    from tabletop_rl.rl.agents import load_npz, save_npz
+    old, new, data = tmp_path / "old.npz", tmp_path / "new.npz", [str(tmp_path / x) for x in ("a.npz", "b.npz")]
+    save_npz(old, small_params(n=n), {"game": "azul", "env_kwargs": {"n_players": n}})
+    common = ["--agent", str(old), "--minutes", "0.001", "--threads", "2"]
+    assert main(["play", *common, "--games", "6", "--out", data[0]]) == 0
+    assert main(["play", *common, "--games", "6", "--last", "--out", data[1]]) == 0
+    with np.load(data[1]) as z:
+        assert z["result"].shape == (len(z["obs"]), 1 if n == 2 else n) and np.allclose(z["obs"][:, 2], 0.4, atol=1e-3)
+        assert not z["obs"][:, 1].any()                                        # nothing to take
+    assert main(["fit", *common, "--data", *data, "--out", str(new)]) == 0
+    a, b = load_npz(old), load_npz(new)
+    assert a[1] == b[1] and np.array_equal(a[0]["pi"][0], b[0]["pi"][0]) and "extra" not in a[0]
+    env = played(3, n, {2: 8, 3: 12, 4: 26}[n])                                # near the end of a round
+    with_it, without = (rust_net(x[0]).search(env.game, 400, seed=1) for x in (b, a))
+    assert with_it != without and with_it == rust_net(b[0]).search(env.game, 400, seed=1)
+    b[0]["extra"]["between.seat"] = b[0]["extra"]["between.seat"][1:]
+    with pytest.raises(ValueError):
+        rust_net(b[0])
