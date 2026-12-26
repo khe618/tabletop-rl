@@ -217,6 +217,16 @@ def test_replay(tmp_path, n):
     assert {m["label"] for m in rows[0]["moves"]} == {f"Choose {CARDS[a - TAKE]['name']}", "Done, or pass"}
 
 
+def test_beginner_corporations(tmp_path):
+    env = make_env(GAME, n_players=3, beginners=True)
+    random_rollout(env, 4)
+    path = tmp_path / "g.json"
+    path.write_text(json.dumps(env.export_log()))
+    views = PLUGIN.views(PLUGIN.load_log(path))
+    assert views[0]["phase"] == "work" and [(q["goods"][0], len(q["hand"])) for q in views[0]["seats"]] == [(42, 10)] * 3
+    assert views[-1]["over"] and [q["points"] for q in views[-1]["seats"]] == [x["total"] for x in env.score_breakdown()]
+
+
 def test_labels():
     label = PLUGIN.action_label
     k = KIND["Birds"]

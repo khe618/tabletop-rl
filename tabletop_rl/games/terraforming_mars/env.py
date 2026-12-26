@@ -62,10 +62,13 @@ class TerraformingMarsEnv:
     obs_layout = OBS_LAYOUT
     player_counts = PLAYER_COUNTS
 
-    def __init__(self, margin_coef: float | None = None, margin_clip: float | None = None, n_players: int = N_PLAYERS):
+    def __init__(self, margin_coef: float | None = None, margin_clip: float | None = None, n_players: int = N_PLAYERS,
+                 beginners: bool = False):
+        """``beginners``: everyone plays a beginner corporation."""
         margin_coef, margin_clip = margins(int(n_players), margin_coef, margin_clip)
         self.spec = EnvSpec(self.name, OBS_DIM, N_ACTIONS, int(n_players))
-        self.game = _sc.VecEnv(1, 0, margin_coef, margin_clip, events=True, n_players=int(n_players))
+        self.game = _sc.VecEnv(1, 0, margin_coef, margin_clip, events=True, n_players=int(n_players), beginners=bool(beginners))
+        self.beginners = bool(beginners)
         self.margin_coef, self.margin_clip = margin_coef, margin_clip
         self.seed: int | None = None
 
@@ -119,17 +122,19 @@ class TerraformingMarsEnv:
 
     def export_log(self, annotations: Mapping | None = None, players: Sequence[str] | None = None) -> dict:
         final = (self.score_breakdown(), self.rewards()) if self.done else None
-        return game_log(self.spec.n_players, self.seed, self.history, annotations, players, final)
+        return game_log(self.spec.n_players, self.seed, self.history, annotations, players, final, self.beginners)
 
 
 def game_log(n_players: int, seed: int, history: Sequence[tuple[int, int]], annotations: Mapping | None,
-             players: Sequence[str] | None, final: tuple[list[dict[str, int]], np.ndarray] | None) -> dict:
+             players: Sequence[str] | None, final: tuple[list[dict[str, int]], np.ndarray] | None, beginners: bool = False) -> dict:
     """The game as JSON: the seed and the actions are all it takes to play it again."""
     d = {
         "game": TerraformingMarsEnv.name, "version": LOG_VERSION, "n_players": n_players, "seed": seed,
         "players": list(players) if players else ["?"] * n_players,
         "actions": [[int(p), int(a)] for p, a in history],
     }
+    if beginners:
+        d["beginners"] = True
     if annotations:
         d["annotations"] = {
             str(i): {str(p): {**a, "probs": {str(k): float(v) for k, v in a.get("probs", {}).items()}}

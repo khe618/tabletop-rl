@@ -5,8 +5,15 @@
 // A card in hand is played with a click, one in play is used with its button, and a tile goes
 // where the map is lit. Only moves in view.legal can be made. Selling is a mode of the hand
 // ("tm-selling"), so that the cards aren't cluttered with buttons.
+//
+// What happened between two tables is shown by terraforming_mars_motion.js, the others' turns one step
+// at a time (film.js). Its flights go between the things that have a data-at name.
 
+import { makeTable, tellHtml } from "./film.js";
 import { EVENT, GOOD, SIGN, TAG, claimed, ground, picture, tile as hexTile } from "./terraforming_mars_art.js";
+import { motion, SOUNDS } from "./terraforming_mars_motion.js";
+
+export { SOUNDS };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
@@ -56,7 +63,7 @@ function card(s, p, k) {
   const foot = sell ? `<button type="button" class="tm-sell" data-act="${sell.index}" aria-label="${part} ${esc(c.name)}${swap ? "" : " for 1 M€"}">${swap ? "Exchange" : `Sell for 1${GOOD[0]}`}</button>`
     : sellOdds >= SHOWN || sellNext ? `<span class="tm-sell tm-told${sellNext ? " tm-next" : ""}">${part} ${sellOdds >= SHOWN ? pct(sellOdds) : ""}</span>` : "";
   const off = acting && legal.length > 0 && !act && !(sell && (swap || view.phase === "sale"));
-  return `<div class="tm-card tm-k${c.event ? "e" : c.tags[0] ?? "n"}${act ? " tm-can" : ""}${next ? " tm-next" : ""}${off ? " tm-dim" : ""}">${face}${foot}</div>`;
+  return `<div data-at="hand-${k}" class="tm-card tm-k${c.event ? "e" : c.tags[0] ?? "n"}${act ? " tm-can" : ""}${next ? " tm-next" : ""}${off ? " tm-dim" : ""}">${face}${foot}</div>`;
 }
 
 // A card in play: its picture and name, what lies on it, and its button.
@@ -68,7 +75,7 @@ function built(s, p, k) {
   const use = pick ? `<button type="button" class="tm-use" data-act="${pick.index}" aria-label="${esc(`${picking}: ${c.name}`)}">${picking}</button>` : !does ? ""
     : act ? `<button type="button" class="tm-use" data-act="${act.index}" aria-label="Use ${esc(hint(c))}">${esc(does)}</button>`
       : `<span class="tm-use${used ? " tm-used" : ""}">${esc(does)}</span>`;
-  return `<div class="tm-tile${c.corporation ? " tm-corporation" : ""}${next ? " tm-next" : ""}" tabindex="0" aria-label="${esc(hint(c))}">${picture(k)}<span class="tm-tname">${esc(c.name)}</span>${n ? `<b class="tm-mark" title="${esc(`${n} ${c.holds[n === 1 ? 0 : 1]}`)}">${n}</b>` : ""}${use}${oddsTag(odds, next)}
+  return `<div data-at="card-${k}" class="tm-tile${c.corporation ? " tm-corporation" : ""}${next ? " tm-next" : ""}" tabindex="0" aria-label="${esc(hint(c))}">${picture(k)}<span class="tm-tname">${esc(c.name)}</span>${n ? `<b class="tm-mark" title="${esc(`${n} ${c.holds[n === 1 ? 0 : 1]}`)}">${n}</b>` : ""}${use}${oddsTag(odds, next)}
     <div class="tm-pop">${c.tags.map((t) => TAG[t]).join("")}<b>${esc(c.name)}</b><p>${esc(c.text)}</p></div></div>`;
 }
 
@@ -82,14 +89,14 @@ function mapHtml(s) {
     const at = `${"ABCDEFGHI"[c.row]}${c.at + 1}`, says = on ? `${at}: ${on[0] === 3 ? "special tile" : TILES[on[0]]}${on[0] ? `, ${ctx.seats[on[1]]?.name ?? "nobody’s"}` : ""}` : `${at}: ${c.noctis ? "Noctis City" : c.reserved ? "reserved for an ocean" : c.volcano ? "volcano" : "free"}${view.claims[i] != null ? `, reserved by ${ctx.seats[view.claims[i]].name}` : ""}${brings ? `, brings ${brings}` : ""}`;
     const light = act || next ? `<path class="tm-light" d="M0-51 44-25.500V25.500L0 51-44 25.500V-25.500Z"/>` : "";
     const tag = odds >= SHOWN || next ? `<g class="tm-hexodds"><rect x="-30" y="-19" width="60" height="38" rx="19"/><text y="10">${odds >= SHOWN ? pct(odds) : "here"}</text></g>` : "";
-    return `<g transform="translate(${x} ${y})" class="tm-hex${act ? " tm-can" : ""}${next ? " tm-next" : ""}" ${act ? `data-act="${act.index}" tabindex="0" role="button" aria-label="${esc(`${placing} ${says}`)}"` : ""}><title>${esc(says)}</title>${on ? hexTile(on[0], OWNER[on[1]]) : ground(c) + (view.claims[i] != null ? claimed(OWNER[view.claims[i]]) : "")}${light}${tag}</g>`;
+    return `<g transform="translate(${x} ${y})" data-at="cell-${i}" class="tm-hex${act ? " tm-can" : ""}${next ? " tm-next" : ""}" ${act ? `data-act="${act.index}" tabindex="0" role="button" aria-label="${esc(`${placing} ${says}`)}"` : ""}><title>${esc(says)}</title>${on ? `<g data-pop>${hexTile(on[0], OWNER[on[1]])}</g>` : ground(c) + (view.claims[i] != null ? claimed(OWNER[view.claims[i]]) : "")}${light}${tag}</g>`;
   });
   const off = view.off.map((who, i) => (who == null ? "" : `<span><i class="tm-flag" style="background:${OWNER[who]}"></i>City on ${MOONS[i]}</span>`)).join("");
   const gauge = (g, i) => {
     const n = view.gauges[i], top = ctx.tops[i];
     const sign = (m) => (m === "ocean" ? `<i class="tm-oceandot"></i>` : m === "warm" ? GOOD[5] : m != null ? `+${GOOD[m]}` : "");
     const steps = Array.from({ length: top }, (_, j) => { const m = g.marks[j + 1]; return `<li class="${j < n ? "tm-on" : ""}"${m ? ` title="At this step: ${m[1]}"` : ""}>${m ? sign(m[0]) : ""}</li>`; }).join("");
-    return `<div class="tm-gauge tm-t${i}"><h3>${g.name}</h3><ol aria-label="${g.name}: ${n} of ${top} steps">${steps}</ol><p><b>${g.now(n)}</b> of ${g.full}</p></div>`;
+    return `<div class="tm-gauge tm-t${i}" data-at="gauge-${i}"><h3>${g.name}</h3><ol aria-label="${g.name}: ${n} of ${top} steps">${steps}</ol><p><b>${g.now(n)}</b> of ${g.full}</p></div>`;
   };
   return `<section class="tm-mars" aria-label="Mars"><div class="tm-gauges">${GAUGE.map(gauge).join("")}</div><svg class="tm-map" viewBox="0 0 900 809">${cells.join("")}</svg>${off ? `<p class="tm-off">${off}</p>` : ""}</section>`;
 }
@@ -124,12 +131,12 @@ function goalsHtml(s) {
 }
 
 // ------------------------------------------------------------------ the players
-function goodsHtml(ctx, q) {
+function goodsHtml(ctx, q, p) {
   return `<span class="tm-goods">${q.goods.map((n, i) => {
     const more = i ? q.production[i] : q.rating + q.production[0];
     const worth = i === 1 || i === 2 ? `each worth ${q.worth[i - 1]} M€ for ${i === 1 ? "Building" : "Space"} cards, ` : "";
     const why = i ? `${worth}${minus(more)} made every generation` : `${more} made every generation: ${q.rating} for the terraform rating, ${plus(q.production[0])} production`;
-    return `<span title="${n} ${ctx.goods[i]}, and ${why}">${GOOD[i]}<b>${n}</b><small>${plus(more)}</small></span>`;
+    return `<span data-at="good-${p}-${i}" title="${n} ${ctx.goods[i]}, and ${why}">${GOOD[i]}<b>${n}</b><small>${plus(more)}</small></span>`;
   }).join("")}</span>`;
 }
 
@@ -137,9 +144,9 @@ function seatHtml(s, p) {
   const { ctx, view } = s, q = view.seats[p], acting = view.to_act[0] === p;
   const tags = q.tags.map((n, t) => (n ? `<span title="${many(n, `${ctx.tags[t]} tag`)}">${TAG[t]}${n}</span>` : "")).join("");
   const state = view.over ? "" : q.passed ? `<span class="tm-state">Passed</span>` : view.first === p && ctx.seats.length > 1 ? `<span class="tm-state tm-pale">Starts this generation</span>` : "";
-  return `<section class="tm-seat tm-p${p}${p === s.me ? " tm-me" : ""}${acting ? " tm-acting" : ""}" aria-label="${esc(ctx.seats[p].name)}">
-    <div class="tm-who"><h3><i class="tm-flag" style="background:${OWNER[p]}"></i>${esc(ctx.seats[p].name)}</h3><span class="tm-points" title="Points so far">${SIGN.star}${q.points}</span><span class="tm-points" title="Terraform rating">${SIGN.flag}${q.rating}</span><span class="tm-points" title="Cards in hand">${SIGN.card}${q.hand_size}</span>${state}</div>
-    ${goodsHtml(ctx, q)}<span class="tm-count">${tags || `<small>No tags yet</small>`}</span></section>`;
+  return `<section data-at="seat-${p}" class="tm-seat tm-p${p}${p === s.me ? " tm-me" : ""}${acting ? " tm-acting" : ""}" aria-label="${esc(ctx.seats[p].name)}">
+    <div class="tm-who"><h3><i class="tm-flag" style="background:${OWNER[p]}"></i>${esc(ctx.seats[p].name)}</h3><span class="tm-points" data-at="points-${p}" title="Points so far">${SIGN.star}${q.points}</span><span class="tm-points" title="Terraform rating">${SIGN.flag}${q.rating}</span><span class="tm-points" title="Cards in hand">${SIGN.card}${q.hand_size}</span>${state}</div>
+    ${goodsHtml(ctx, q, p)}<span class="tm-count">${tags || `<small>No tags yet</small>`}</span></section>`;
 }
 
 function builtHtml(s, p) {
@@ -148,7 +155,7 @@ function builtHtml(s, p) {
   const list = [...q.built].sort((a, b) => c[b].corporation - c[a].corporation || (c[b].abilities.length > 0) - (c[a].abilities.length > 0) || a - b);
   const events = q.done.length ? `<p class="tm-events" title="${esc(q.done.map((k) => c[k].name).join(", "))}">${many(q.done.length, "event")} played: ${esc(q.done.map((k) => c[k].name).join(", "))}</p>` : "";
   const name = ctx.seats[p].name;
-  return `<section class="tm-play tm-p${p}"><h3><i class="tm-flag" style="background:${OWNER[p]}"></i>${name === "You" ? "Your cards" : `${esc(name)}: cards`} in play</h3><div class="tm-built">${list.map((k) => built(s, p, k)).join("") || `<p class="tm-empty">None yet</p>`}</div>${events}</section>`;
+  return `<section class="tm-play tm-p${p}" data-at="play-${p}"><h3><i class="tm-flag" style="background:${OWNER[p]}"></i>${name === "You" ? "Your cards" : `${esc(name)}: cards`} in play</h3><div class="tm-built">${list.map((k) => built(s, p, k)).join("") || `<p class="tm-empty">None yet</p>`}</div>${events}</section>`;
 }
 
 // ------------------------------------------------------------------ what now
@@ -160,6 +167,7 @@ function payText({ ctx, view }) {
 
 function nowHtml(s) {
   const { ctx, view, legal } = s;
+  if (s.told) return `<div class="tm-now told">${tellHtml(view, ctx, "tm-toggle")}</div>`;
   if (view.over) {
     const w = view.leader, name = ctx.seats[w].name;
     if (view.seats.length < 2) {
@@ -229,7 +237,7 @@ function draw(box, s) {
   const scroll = old?.scrollTop || 0, hadFocus = old?.contains(document.activeElement);
   if (old) old.replaceWith(root); else box.replaceChildren(root);
   root.scrollTop = scroll;
-  root.querySelector(".tm-toggle:not([data-act])")?.setAttribute("aria-pressed", String(Boolean(selling)));
+  root.querySelector(".tm-toggle:not([data-act]):not([data-skip])")?.setAttribute("aria-pressed", String(Boolean(selling)));
   if (hadFocus) root.querySelector("[data-act]")?.focus({ preventScroll: true });
   const go = (b) => {
     if (!b || !s.onAct) return;
@@ -239,7 +247,7 @@ function draw(box, s) {
     act(+b.dataset.act);
   };
   root.addEventListener("click", (e) => {
-    const t = e.target.closest(".tm-toggle:not([data-act])");
+    const t = e.target.closest(".tm-toggle:not([data-act]):not([data-skip])");
     if (t) t.setAttribute("aria-pressed", String(root.classList.toggle("tm-selling")));
     else go(e.target.closest("[data-act]"));
   });
@@ -260,14 +268,12 @@ function table(view, ctx, opts, more) {
   };
 }
 
-// opts: {seat, odds, final} from the replay viewer, {demo: {odds, reveal}} from the home page.
-// Without a seat, the hand shown is that of the player to move.
-export function render(box, view, ctx, opts = {}) {
-  draw(box, table(view, ctx, opts, { play: false, spectator: true, me: opts.seat ?? view.to_act[0] ?? view.leader, legal: [], onAct: null }));
-}
-
-// seat null: a spectator.
-export function renderPlay(box, view, ctx, opts = {}) {
-  const spectator = opts.seat == null;
-  draw(box, table(view, ctx, opts, { play: true, spectator, me: spectator ? 0 : opts.seat, legal: opts.locked || spectator ? [] : view.legal || [], onAct: opts.onAct }));
-}
+const { render, renderPlay, whenIdle } = makeTable({
+  cls: "game-terraforming_mars",
+  // Without a seat, the hand a replay shows is that of the player to move.
+  show: (box, view, ctx, { opts, ...state }) => draw(box, table(view, ctx, opts, { ...state, spectator: state.spectator || !state.play, me: state.play ? state.me : opts.seat ?? view.to_act[0] ?? view.leader })),
+  motion,
+  winners: (view) => (view.over ? [view.leader] : null),
+  own: (e, seat) => e[1] === seat,
+});
+export { render, renderPlay, whenIdle };

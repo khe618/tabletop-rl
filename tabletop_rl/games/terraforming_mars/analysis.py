@@ -57,7 +57,7 @@ class Analyst:
                        "moves": {i: dict(m) for i, m in (known.get("moves") or {}).items()}}
         review = {(int(i), int(p)) for p, at in ((raw.get("review") or {}).get("steps") or {}).items() for i in at}
         notes = raw.get("annotations") or {}
-        env = TerraformingMarsEnv(n_players=raw["n_players"])
+        env = TerraformingMarsEnv(n_players=raw["n_players"], beginners=raw.get("beginners", False))
         if self.n != raw["n_players"]:
             self.n = raw["n_players"]
             self.search = self._make(self.n)

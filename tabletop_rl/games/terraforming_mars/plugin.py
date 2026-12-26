@@ -152,7 +152,7 @@ class TerraformingMarsPlugin:
     @staticmethod
     def _replay(log: dict):
         """The game before every step, then finished. Always the same env object."""
-        env = TerraformingMarsEnv(n_players=log["n_players"])
+        env = TerraformingMarsEnv(n_players=log["n_players"], beginners=log.get("beginners", False))
         env.reset(log["seed"])
         yield env
         for p, a in log["actions"]:
@@ -207,7 +207,7 @@ class TerraformingMarsPlugin:
     def views(self, log: dict) -> list[dict[str, Any]]:
         out, marks = [], list(MARKED)
         for i, env in enumerate(self._replay(log)):
-            v = self._view(env, i, None, everything=True)
+            v = self._view(self.play_snapshot(env), i, None, everything=True)
             if i == 0:
                 v["marker"] = "Start"
             elif env.done:
@@ -233,9 +233,10 @@ class TerraformingMarsPlugin:
         raise ValueError(a)
 
     @staticmethod
-    def _view(env: TerraformingMarsEnv, step: int, seat: int | None, everything: bool = False) -> dict[str, Any]:
-        g = env.game.view(0)
-        who, seats = env.to_act(), []
+    def _view(at: dict, step: int, seat: int | None, everything: bool = False) -> dict[str, Any]:
+        """A position (``play_snapshot``) as ``seat`` sees it (None: a spectator)."""
+        g, over = at["game"], at["over"]
+        who, seats = at["to_act"], []
         for p, q in enumerate(g["seats"]):
             known = everything or p == seat
             seats.append({
@@ -246,20 +247,21 @@ class TerraformingMarsPlugin:
                 "look": q["look"] if known else [], "look_size": len(q["look"]),
                 "costs": q["costs"] if known else {},
             })
-        title = "Game over" if env.done else f"Generation {g['generation']} · {seat_label(who[0])} " + (DOING.get(g["phase"]) or f"places {TILES[g['phase']]}")
+        title = "Game over" if over else f"Generation {g['generation']} · {seat_label(who[0])} " + (DOING.get(g["phase"]) or f"places {TILES[g['phase']]}")
         return {
-            "step": step, "over": env.done, "to_act": who, "title": title,
+            "step": step, "over": over, "to_act": who, "title": title,
             **{k: g[k] for k in ("generation", "first", "phase", "by", "pay", "target", "options", "acted", "gauges", "tiles", "claims", "off", "milestones", "awards", "award_price", "deck", "leader")},
             "seats": seats,
-            "events": TerraformingMarsPlugin._events(env, seat, everything),
+            "events": TerraformingMarsPlugin._events(at["events"], over, len(seats), seat, everything),
+            # the last step's events for the table to show; a card that the seat doesn't know is None
+            "happened": [[what, p, None if secret and not everything and p != seat else card, x, n] for what, p, card, x, n, secret in at["events"] or []],
         }
 
     @staticmethod
-    def _events(env: TerraformingMarsEnv, seat: int | None, everything: bool = False) -> list[str]:
-        if not env.events:
-            n = env.spec.n_players
+    def _events(events: list[tuple] | None, over: bool, n: int, seat: int | None, everything: bool = False) -> list[str]:
+        if events is None:
             return [f"{('One corporation sets', 'Two corporations set', 'Three corporations set', 'Four corporations set', 'Five corporations set')[n - 1]} out for Mars"]
-        return event_texts(env.events[-1], seat, everything) + (["Game over"] if env.done else [])
+        return event_texts(events, seat, everything) + (["Game over"] if over else [])
 
     # ------------------------------------------------------------- the bot's odds
     @staticmethod
@@ -300,21 +302,28 @@ class TerraformingMarsPlugin:
         return out
 
     # ------------------------------------------------------------- play mode
-    def play_snapshot(self, env: TerraformingMarsEnv) -> int:
-        return len(env.history)                  # what a step did is in ``env.events``
+    play_choices = [{"option": "beginners", "label": "Beginner corporations", "on": "Everyone plays a beginner corporation",
+                     "hint": "Good for a first game: everyone starts with 42 M€ and keeps all ten first cards for free."}]
+
+    def play_snapshot(self, env: TerraformingMarsEnv) -> dict[str, Any]:
+        """All that a view shows; ``events`` is None before the first step."""
+        return {"game": env.game.view(0), "over": env.done, "to_act": env.to_act(), "events": env.events[-1] if env.events else None}
 
     def play_context(self, env: TerraformingMarsEnv, names: list[str]) -> dict[str, Any]:
         return self._context(names)
 
-    def play_events(self, prev: int | None, env: TerraformingMarsEnv, seat: int | None) -> list[str]:
-        return self._events(env, seat)
+    def play_events(self, prev: dict | None, env: TerraformingMarsEnv, seat: int | None) -> list[str]:
+        return self._events(env.events[-1] if env.events else None, env.done, env.spec.n_players, seat)
 
-    def play_view(self, env: TerraformingMarsEnv, seat: int | None, prev: int | None, step: int) -> dict[str, Any]:
-        v = self._view(env, step, seat, everything=env.done)
+    def play_view(self, env: TerraformingMarsEnv, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        v = self._view(self.play_snapshot(env), step, seat, everything=env.done)
         v["you"] = seat
         if seat is not None and seat in env.to_act():
             v["legal"] = [self._move(a) for a in env.game.legal(0)]
         return v
+
+    def play_past_view(self, snap: dict, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        return {**self._view(snap, step, seat, everything=snap["over"]), "you": seat}
 
 
 PLUGIN = TerraformingMarsPlugin()

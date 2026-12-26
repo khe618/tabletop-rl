@@ -306,6 +306,9 @@ fn is_metal(b: &Bonus) -> bool {
     b.steel + b.titanium > 0
 }
 
+/// What a beginner corporation starts with, in M€.
+pub const BEGINNER: i16 = 42;
+
 impl State {
     pub fn deal(seed: u64, n: usize) -> Self {
         assert!((1..=N).contains(&n));
@@ -330,6 +333,22 @@ impl State {
             s.settle();
         }
         s.quiet = false;
+        s
+    }
+
+    /// A game in which everyone plays a beginner corporation: 42 M€ and all of the first ten cards,
+    /// with nothing to choose. Such a corporation does nothing more, so it is no card here.
+    pub fn deal_beginners(seed: u64, n: usize) -> Self {
+        let mut s = Self::deal(seed, n);
+        for k in 0..KINDS {
+            if let Place::Look(p) = s.place[k] {
+                s.place[k] = if k < PROJECTS { Place::Hand(p) } else { Place::Out };
+            }
+        }
+        for q in &mut s.seats[..n] {
+            q.goods[MC] = BEGINNER;
+        }
+        s.phase = Phase::Work;
         s
     }
 

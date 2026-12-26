@@ -215,3 +215,16 @@
 @media (prefers-reduced-motion: no-preference) {
   :where(.game-terraforming_mars) .tm-face { transition: transform .12s; }
 }
+
+/* what terraforming_mars_motion.js moves over the table */
+:where(.game-terraforming_mars) :is(.tm-mv-card, .tm-mv-back) { width: 96px; height: 58px; border: 3px solid #fff; border-radius: 7px; overflow: hidden; background: #b4512c; box-shadow: 0 6px 16px rgb(35 28 43 / .45); }
+:where(.game-terraforming_mars) .tm-mv-back { width: 40px; height: 54px; background: repeating-linear-gradient(45deg, #b4512c 0 5px, #c96a42 5px 10px); }
+:where(.game-terraforming_mars) .tm-mv-shown { width: 168px; height: 100px; }
+:where(.game-terraforming_mars) .tm-mv-held { width: 220px; border-radius: 9px; overflow: hidden; background: #fff; color: #231c2b; font: 400 15px/1.3 "Alegreya Sans", "Gill Sans", "Segoe UI", sans-serif; box-shadow: 0 14px 28px rgb(35 28 43 / .5); }
+:where(.game-terraforming_mars) .tm-mv-held :is(b, span) { display: block; padding: 4px 12px; }
+:where(.game-terraforming_mars) .tm-mv-held b { background: #231c2b; color: #fff; font-size: 17px; }
+:where(.game-terraforming_mars) .tm-mv-held span { padding-bottom: 9px; }
+:where(.game-terraforming_mars) .tm-mv-good .tm-i { display: block; width: 28px; height: 28px; filter: drop-shadow(0 3px 4px rgb(35 28 43 / .4)); }
+:where(.game-terraforming_mars) .tm-mv-hex { width: 58px; }
+:where(.game-terraforming_mars) .tm-mv-used { outline: 3px solid var(--mark); }
+:where(.game-terraforming_mars) .tm-mv-up { outline: 2px solid var(--mark); outline-offset: 3px; border-radius: 3px; }

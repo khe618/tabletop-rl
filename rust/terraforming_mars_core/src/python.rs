@@ -47,8 +47,8 @@ struct Slot {
 }
 
 impl Slot {
-    fn new(seed: u64, n: usize, quiet: bool) -> Self {
-        let mut g = State::deal(seed, n);
+    fn new(seed: u64, n: usize, quiet: bool, beginners: bool) -> Self {
+        let mut g = if beginners { State::deal_beginners(seed, n) } else { State::deal(seed, n) };
         g.quiet = quiet;
         Slot { g, seed, history: Vec::new() }
     }
@@ -61,6 +61,7 @@ pub struct VecEnv {
     margin_clip: f64,
     quiet: bool,
     n: usize,
+    beginners: bool,
 }
 
 impl VecEnv {
@@ -89,21 +90,21 @@ impl VecEnv {
 #[pymethods]
 impl VecEnv {
     /// `n_envs` games; game `i` starts from seed `seed + i`. With `events`, `events(i)` tells
-    /// what the last action did.
+    /// what the last action did. With `beginners`, everyone plays a beginner corporation.
     #[new]
-    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false, n_players = 2))]
-    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, events: bool, n_players: usize) -> PyResult<Self> {
+    #[pyo3(signature = (n_envs, seed, margin_coef, margin_clip, events = false, n_players = 2, beginners = false))]
+    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, events: bool, n_players: usize, beginners: bool) -> PyResult<Self> {
         if !(1..=N).contains(&n_players) {
             return Err(verr(format!("1 to {N} players, not {n_players}")));
         }
-        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), n_players, !events)).collect();
-        Ok(VecEnv { slots, margin_coef, margin_clip, quiet: !events, n: n_players })
+        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), n_players, !events, beginners)).collect();
+        Ok(VecEnv { slots, margin_coef, margin_clip, quiet: !events, n: n_players, beginners })
     }
 
     /// Start a new game in slot `env_id`, dealt from `seed`.
     fn reset(&mut self, env_id: i64, seed: u64) -> PyResult<()> {
         self.slot(env_id)?;
-        self.slots[env_id as usize] = Slot::new(seed, self.n, self.quiet);
+        self.slots[env_id as usize] = Slot::new(seed, self.n, self.quiet, self.beginners);
         Ok(())
     }
 

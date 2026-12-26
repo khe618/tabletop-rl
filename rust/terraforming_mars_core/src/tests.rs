@@ -631,3 +631,14 @@ fn texts() {
         assert!(!text(k).is_empty());
     }
 }
+
+#[test]
+fn beginner_corporations() {
+    let g = State::deal_beginners(3, 4);
+    assert!(g.phase == Phase::Work && g.generation == 1 && g.turn == 0);
+    for p in 0..4 {
+        assert_eq!((g.seats[p].goods[MC], g.count(Place::Hand(p as u8)), g.count(Place::Look(p as u8))), (42, 10, 0));
+        assert!(g.seats[p].built.is_empty());
+    }
+    assert!(g.place[PROJECTS..].iter().all(|x| *x == Place::Out));
+}
