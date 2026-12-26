@@ -108,7 +108,7 @@ def test_a_review_made_by_two_workers(site):
     url = f"/api/analysis/{s.log_path}"
     got = c.get(url, params={"here": 1}).json()
     job = got["job"]
-    assert got["state"] == "yours" and job["engines"] == ["wonders_core", "dense_core"]
+    assert got["state"] == "yours" and job["engines"] == ["wonders_core"]
     network, code = c.get(job["network"]), c.get(job["code"])
     assert network.status_code == code.status_code == 200 and "immutable" in network.headers["cache-control"]
 
@@ -272,3 +272,29 @@ def test_a_table_of_another_size(tmp_path, monkeypatch, game, n):
         t = play.status(table, private=True)["thinking"]
         play.bot_move(table, t["step"], json.loads(bot.play_on(json.dumps(t["table"]))))
         assert "thinking" not in play.status(table) and table.moves == bot.moves
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_worker_runs_networks_fast(tmp_path):
+    """static/python_worker.js (only Node wants a path where pages have a URL), for one game and then another."""
+    (tmp_path / "code.zip").write_bytes(browser.code()[0])
+    asks = []
+    for game, model in (("splendor", "splendor-v2"), ("azul", "azul-v2")):
+        (tmp_path / model).write_bytes(browser.network(ROOT / f"models/{model}/latest.npz")[0])
+        env = make_env(game)
+        table = {"options": {}, "seed": 5, "moves": [], "chosen": {}, "bots": list(range(env.spec.n_players))}
+        asks += [("start", {"game": game, "engines": [browser.engine(game)], "code": str(tmp_path / "code.zip"),
+                            "network": str(tmp_path / model), "samples": 1, "seconds": 9}),
+                 ("fast", None), ("playOn", {"table": json.dumps(table)})]
+    (tmp_path / "asks.json").write_text(json.dumps(asks))
+    (tmp_path / "python").symlink_to(browser.FILES)
+    code = (browser.FILES.parent / "python_worker.js").read_text(encoding="utf-8")
+    assert "indexURL: FILES" in code
+    (tmp_path / "worker.mjs").write_text(code.replace("indexURL: FILES", f"indexURL: {json.dumps(str(browser.FILES) + '/')}"), encoding="utf-8")
+    out = subprocess.run(["node", ROOT / "tests/worker.mjs", tmp_path / "worker.mjs", tmp_path / "asks.json"],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr[-3000:]
+    replies = json.loads(out.stdout)
+    assert not [r["error"] for r in replies if "error" in r]
+    assert replies[1]["reply"] is replies[4]["reply"] is True
+    assert json.loads(replies[2]["reply"]) and json.loads(replies[5]["reply"])

@@ -13,12 +13,15 @@ async function get(url) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-// What every game needs, once.
+// What every game needs, once. dense_core has to be there before the first import: rl/npolicy.py
+// looks for it then, and makes do with numpy, which is several times slower, if it isn't.
 let base = null;
 async function boot(code) {
-  const [py, numpy, source] = await Promise.all([loadPyodide({ indexURL: FILES }), get(`${FILES}numpy.zip`), get(code)]);
+  const [py, numpy, source, dense] = await Promise.all([
+    loadPyodide({ indexURL: FILES }), get(`${FILES}numpy.zip`), get(code), get(`${FILES}dense_core.wasm`)]);
   const home = py.runPython("import site; site.getsitepackages()[0]");
   for (const zip of [numpy, source]) py.unpackArchive(zip, "zip", { extractDir: home });
+  py.FS.writeFile(`${home}/dense_core.abi3.so`, dense);
   page = py.pyimport("tabletop_rl.ui.in_page");
   return { py, home };
 }
@@ -53,6 +56,7 @@ const does = {
     steps.destroy();
   },
   playOn: ({ table }) => bot.play_on(table),
+  fast: () => page.fast(),
   shown: ({ log, rows, names, block }) => page.shown(log, rows, names, block),
 };
 
