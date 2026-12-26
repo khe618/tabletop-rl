@@ -504,6 +504,12 @@ body.mode-setup :is(#btn-mode-play, #toggle-drawer, .step-title, .log-meta, .rul
   .toast { left: 8px; right: 8px; transform: none; bottom: 12px; }
 }
 
+/* a phone on its side: the height goes to the table */
+@media (orientation: landscape) and (max-height: 500px) {
+  body:not(.mode-setup) { --bar-h: 42px; }
+  body:not(.mode-setup) .bar :is(.icon-btn, .transport button) { height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+}
+
 /* ---------------------------------------------------------------- game review */
 .rv-strip { display: flex; align-items: center; gap: 8px 24px; padding: 5px 18px; background: var(--panel-2); border-bottom: 1px solid var(--line); font-size: 14px; }
 .rv-strip[hidden] { display: none; }

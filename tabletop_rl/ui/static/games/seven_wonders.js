@@ -85,6 +85,7 @@ const STAGE_W = 1280;
 const STAGE_H = 760;
 const DEMO_PHONE_W = 560;
 const MIN_H = 720;      // the least height the rows fit in, in stage pixels
+const PHONE_H = 450;   // ... or below this height: the same with the hand beside the seats, for a phone on its side
 const PHONE_W = 820;   // below this container width: the vertical phone layout
 const COLOR_NAMES = {
   brown: "raw material", grey: "manufactured good", blue: "civilian", yellow: "commercial",
@@ -1376,7 +1377,9 @@ function fit(initial = false) {
   const w = c.clientWidth;
   const h = c.clientHeight;
   // phone layout below PHONE_W (a hidden container, width 0, keeps its mode)
-  const phone = w > 0 ? w < (ui.demo ? DEMO_PHONE_W : PHONE_W) : ui.phone;
+  const low = !ui.demo && w > h && h < PHONE_H;
+  const phone = w > 0 ? low || w < (ui.demo ? DEMO_PHONE_W : PHONE_W) : ui.phone;
+  if (w > 0) c.querySelector(".sw-viewport").classList.toggle("low", low);
   if (phone !== ui.phone || initial) {
     const changed = phone !== ui.phone;
     ui.phone = phone;
