@@ -18,7 +18,7 @@ class Lookahead(lookahead.Lookahead):
         super().__init__(Searcher(params, sims=2 * int(samples), top=top, eta=eta, horizon=horizon), seconds)
 
     def mirror(self, env):
-        v = TicketToRideVecEnv(1)._v
+        v = TicketToRideVecEnv(1, n_players=env.n_players)._v
         v.reset(0, env.seed)               # a seed deals the same game in both engines
         for acts in env.history:
             v.step([0] * len(acts), list(acts), list(acts.values()))

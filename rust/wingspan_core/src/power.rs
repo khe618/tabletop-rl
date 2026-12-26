@@ -57,17 +57,17 @@ impl State {
 
     /// Is a yes/no question needed before the power starts?
     fn ask_first(&self, p: u8, effect: Effect) -> bool {
-        let o = 1 - p;
+        let any = |is: &dyn Fn(u8) -> bool| self.others(p).any(is);
         match effect {
             // a cost
             Effect::PayTuckDeck { .. } => true,
-            // the opponent gains too
+            // others gain too
             Effect::SupplyFood { everyone, .. } => everyone,
             Effect::AllDraw { .. } | Effect::Draft { .. } => true,
-            Effect::FewestGain { habitat, die: false } => self.has_fewest(o, habitat),
-            Effect::AllLay { nest, .. } => self.with_room(o, nest) != 0,
-            // success would feed the opponent's scavengers
-            Effect::Hunt { .. } | Effect::RollDice { .. } => self.scavenger_ready(o),
+            Effect::FewestGain { habitat, die: false } => any(&|o| self.has_fewest(o, habitat)),
+            Effect::AllLay { nest, .. } => any(&|o| self.with_room(o, nest) != 0),
+            // success would feed someone else's scavengers
+            Effect::Hunt { .. } | Effect::RollDice { .. } => any(&|o| self.scavenger_ready(o)),
             _ => false,
         }
     }
@@ -76,31 +76,31 @@ impl State {
     fn use_power(&mut self, p: u8, slot: u8, effect: Effect, may: bool) {
         #[cfg(test)]
         crate::tests::note_used(self.at(p, slot).bird);
-        let (me, o) = (p as usize, 1 - p);
+        let me = p as usize;
         match effect {
             Effect::FeederFood { foods, all: true, .. } => self.push(Step::TakeAll { p, slot, foods, may }),
             Effect::FeederFood { foods, may_cache, .. } => {
                 self.push(Step::TakeDie { p, slot, foods, n: 1, cache: may_cache, may, from: Source::Power })
             }
             Effect::SupplyFood { foods, count, everyone } => {
-                if everyone {
-                    self.push(Step::GainFood { p: o, slot, foods, n: count });
+                for q in self.clockwise(p).rev().filter(|&q| everyone || q == p) {
+                    self.push(Step::GainFood { p: q, slot, foods, n: count });
                 }
-                self.push(Step::GainFood { p, slot, foods, n: count });
             }
             Effect::EachGainsDie => self.push(Step::WhoFirst { p, slot, may }),
             Effect::FewestGain { habitat, die: true } => {
-                if self.has_fewest(o, habitat) {
+                if self.others(p).any(|o| self.has_fewest(o, habitat)) {
                     self.push(Step::WhoFirst { p, slot, may });
                 } else {
                     self.take_dice(p, slot, ALL_FOODS, 1, may, Source::Power);
                 }
             }
             Effect::FewestGain { habitat, die: false } => {
-                if self.has_fewest(o, habitat) {
-                    self.draw(o, slot, 1);
+                for q in self.clockwise(p).rev() {
+                    if self.has_fewest(q, habitat) {
+                        self.draw(q, slot, 1);
+                    }
                 }
-                self.draw(p, slot, 1);
             }
             Effect::TradeFood => self.push(Step::GiveFood { p, slot, may }),
             Effect::CacheSupply { count } => self.at_mut(p, slot).cached += count,
@@ -108,7 +108,7 @@ impl State {
                 self.last_roll = self.roll(5 - self.dice_inside());
                 if self.last_roll[food as usize] > 0 || food < 2 && self.last_roll[TWO_FOOD] > 0 {
                     self.at_mut(p, slot).cached += 1;
-                    self.push(Step::Pink { p: o, slot: 0, event: Event::Predator });
+                    self.set_off_pink(p, Event::Predator);
                 }
             }
             Effect::Hunt { below } => {
@@ -117,7 +117,7 @@ impl State {
                 if bird(b).wingspan < below {
                     self.tucked_seen[me].add(b);
                     self.at_mut(p, slot).tucked += 1;
-                    self.push(Step::Pink { p: o, slot: 0, event: Event::Predator });
+                    self.set_off_pink(p, Event::Predator);
                 } else {
                     self.discard.add(b);
                 }
@@ -138,7 +138,7 @@ impl State {
                 self.push(Step::Draw { p, slot, n: count, discard, draft: false });
             }
             Effect::AllDraw { count } => {
-                for seat in [p, o] {
+                for seat in self.clockwise(p) {
                     for _ in 0..count {
                         if let Some(b) = self.pop_deck() {
                             self.to_hand(seat, b, false);
@@ -148,9 +148,8 @@ impl State {
             }
             Effect::Draft { extra } => {
                 self.push(Step::DraftRest { p });
-                self.push(Step::DraftPick { p: o, slot, first: false });
-                self.push(Step::DraftPick { p, slot, first: true });
-                self.push(Step::Draw { p, slot, n: 2 + extra, discard: 0, draft: true });
+                self.clockwise(p).rev().for_each(|q| self.push(Step::DraftPick { p: q, slot }));
+                self.push(Step::Draw { p, slot, n: self.n + extra, discard: 0, draft: true });
             }
             Effect::DrawTray => {
                 for b in std::mem::replace(&mut self.tray, [NONE; 3]) {
@@ -182,8 +181,10 @@ impl State {
             }
             // Each egg of yours on a different bird (ruling 26).
             Effect::AllLay { nest, extra } => {
-                self.push(Step::Lay { p: o, slot, nest, n: 1, exclude: 0, spread: true });
-                self.push(Step::Lay { p, slot, nest, n: 1 + extra, exclude: 0, spread: true });
+                for q in self.clockwise(p).rev() {
+                    let n = if q == p { 1 + extra } else { 1 };
+                    self.push(Step::Lay { p: q, slot, nest, n, exclude: 0, spread: true });
+                }
             }
             Effect::PlayAnother { habitat } => {
                 let h = if habitat == 255 { slot / COLUMNS } else { habitat };
@@ -197,7 +198,13 @@ impl State {
         }
     }
 
-    /// `p`'s pink powers from `slot` on that `event`, on the other player's turn,
+    /// `event`, on `p`'s turn, may set off everyone else's pink powers: one player
+    /// after another, starting on `p`'s left (ruling 37).
+    pub(crate) fn set_off_pink(&mut self, p: u8, event: Event) {
+        self.others(p).rev().for_each(|q| self.push(Step::Pink { p: q, slot: 0, event }));
+    }
+
+    /// `p`'s pink powers from `slot` on that `event`, on another player's turn,
     /// sets off. Each works once between two of p's turns; declining doesn't use it
     /// up. Several go left to right, forest first (ruling 36).
     pub(crate) fn pink(&mut self, p: u8, slot: u8, event: Event) {
@@ -254,11 +261,14 @@ impl State {
                     self.push(Step::Power { p, slot, chosen: true });
                 }
             }
-            // Either may still decline the die itself (ruling 3).
+            // Each may still decline the die itself (ruling 3).
             Step::WhoFirst { p, slot, .. } => {
-                let first = if a == ME_FIRST { p } else { 1 - p };
-                self.take_dice(1 - first, slot, ALL_FOODS, 1, true, Source::Power);
-                self.take_dice(first, slot, ALL_FOODS, 1, true, Source::Power);
+                let first = self.clockwise(p).nth(first_of(a) as usize).expect("a seat");
+                for q in self.clockwise(first).rev() {
+                    if self.takes_die(q, p, slot) {
+                        self.take_dice(q, slot, ALL_FOODS, 1, true, Source::Power);
+                    }
+                }
             }
             Step::Tuck { p, slot, .. } => {
                 let b = a - BIRD;
@@ -293,11 +303,13 @@ impl State {
                     }
                 }
             }
-            Step::DraftPick { p, first, .. } => {
+            Step::DraftPick { p, .. } => {
                 let b = a - BIRD;
                 self.draft.del(b);
-                // The first player to pick has seen every card; the other sees what is left.
-                self.to_hand(p, b, !first || self.draft_seen.has(b));
+                // Whoever picked before has seen what was left, so when the last player
+                // picks all others know the cards.
+                let last = self.next(p) == self.active;
+                self.to_hand(p, b, last || self.draft_seen.has(b));
             }
             Step::KeepBonus { p, slot, n } => {
                 let b = 1 << (a - BONUS);
@@ -326,7 +338,15 @@ impl State {
 
     /// Has `p` as few birds in the habitat as anyone (none counts, ties count: ruling 30)?
     fn has_fewest(&self, p: u8, h: u8) -> bool {
-        self.count[p as usize][h as usize] <= self.count[1 - p as usize][h as usize]
+        self.others(p).all(|o| self.count[p as usize][h as usize] <= self.count[o as usize][h as usize])
+    }
+
+    /// Does `q` get a die from the power in `slot` of `p`, which gives several players one?
+    pub(crate) fn takes_die(&self, q: u8, p: u8, slot: u8) -> bool {
+        match self.power_at(p, slot).map(|w| w.effect) {
+            Some(Effect::FewestGain { habitat, .. }) => self.has_fewest(q, habitat),
+            _ => true,
+        }
     }
 
     /// Birds whose egg the power in `slot` may discard (ruling 28).

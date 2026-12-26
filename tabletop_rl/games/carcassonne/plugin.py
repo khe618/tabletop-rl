@@ -14,7 +14,7 @@ from typing import Any
 
 import carcassonne_core as tc
 
-from .env import KINDS, LOG_VERSION, N_PLAYERS as N, CarcassonneEnv
+from .env import KINDS, LOG_VERSION, PLAYER_COUNTS, CarcassonneEnv
 
 TURNED = ("", ", turned right", ", upside down", ", turned left")
 SIDES = ("north", "east", "south", "west")
@@ -67,17 +67,18 @@ class CarcassonnePlugin:
     about: dict[str, Any] = {
         "tagline": "Lay a tile, grow cities, roads and fields, and place your meeples where they will score.",
         "players": "3 players",
-        "length": "about 24 turns each",
+        "length": "72 tiles",
         "image": "/static/games/carcassonne.jpg",
         "tile": "/static/games/carcassonne_tile.jpg",
         "sample": "@samples/carcassonne/carcassonne-v1-agent-selfplay_seed14.json",     # scripts/make_play_sample.py
-        "learned": ("It first copied a simple scripted player, then played about 100,000 games against itself. Before "
+        "learned": ("It first copied a simple scripted player, then played about 100,000 games against itself "
+                    "with three players. From there a bot for each other number of players played about 35,000 more. Before "
                     "it lays a tile, it follows its likeliest moves a round further a few times, guessing which tiles "
                     "come next."),
         "bot": {
             "name": "carcassonne-v1",
             "trained_games": 108600,
-            "wins": [                   # without thinking ahead, one seat against two
+            "wins": [                   # without thinking ahead, one seat against two, 3 players
                 {"vs": "planner bots", "rate": 0.863},
                 {"vs": "greedy bots", "rate": 0.947},
                 {"vs": "random bots", "rate": 1.0},
@@ -109,7 +110,7 @@ class CarcassonnePlugin:
     @staticmethod
     def _replay(log: dict):
         """The game before every step, then finished. Always the same env object."""
-        env = CarcassonneEnv()
+        env = CarcassonneEnv(n_players=len(log["players"]))
         env.reset(log["seed"])
         yield env
         for p, a in log["actions"]:
@@ -118,7 +119,7 @@ class CarcassonnePlugin:
 
     @staticmethod
     def _placing(scores: list[dict]) -> list[int]:
-        return sorted(range(N), key=lambda p: -scores[p]["total"])
+        return sorted(range(len(scores)), key=lambda p: -scores[p]["total"])
 
     def meta(self, log: dict) -> dict[str, Any]:
         names, winner = self._names(log), None
@@ -146,7 +147,7 @@ class CarcassonnePlugin:
         return {"kinds": KINDS, "seats": [{"label": seat_label(p), "name": n} for p, n in enumerate(names)]}
 
     def reference(self) -> dict[str, Any]:
-        return self._context(["?"] * N)
+        return self._context(["?"] * max(PLAYER_COUNTS))
 
     # ------------------------------------------------------------- moves in words
     @staticmethod

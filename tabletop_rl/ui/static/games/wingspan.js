@@ -5,7 +5,7 @@
 //   renderPlay(container, view, ctx, {seat, onAct, onUndo, locked, history, steps})
 //   whenIdle()                                           what happened has been shown
 //
-// Wide: your mat with the opponent's above it, the question and your hand below,
+// Wide: your mat with the opponents' above it, the question and your hand below,
 // and goals, birdfeeder, tray and bonus cards beside it. Narrow: one of four tabs
 // at a time over the question, opening on the tab where the answer is.
 //
@@ -19,7 +19,7 @@
 
 import { esc } from "../common.js";
 import { clear, motion, places } from "./wingspan_motion.js";
-import { setSound, sound, soundOn } from "./wingspan_sound.js";
+import { loadSounds, setSound, sound, soundOn } from "./wingspan_sound.js";
 
 const HABITATS = ["forest", "grassland", "wetland"];
 const FOODS = ["invertebrate", "seed", "fish", "fruit", "rodent"];
@@ -33,6 +33,7 @@ const ui = {
   seat: 0,          // whose place at the table this is
   big: null,        // the seat whose mat is the large one (null: your own)
   tab: "mat",       // narrow layout
+  look: null,       // the opponent on its second tab
   asked: "",        // the question on screen, to tell a new one from a redraw
   picked: null,     // the bird about to be played
   setup: null,      // {birds, foods, bonus}: chosen so far
@@ -198,6 +199,12 @@ function rowCard(id, attrs, slot) {
 
 // ------------------------------------------------------------------ parts
 const who = (p) => ui.ctx.names[p] || `Player ${p + 1}`;
+const seats = () => ui.view.players.length;
+const few = () => seats() < 3;
+// The others, in turn order from the seat's left.
+const others = (p) => ui.view.players.slice(1).map((_, k) => (p + 1 + k) % seats());
+// With more than two players the texts say P1, P2...
+const named = (text) => (few() ? text : text.replace(/\bP([1-9])\b/g, (_, p) => (isYou(p - 1) ? "You" : who(p - 1))).replace(/^You goes/, "You go"));
 const isYou = (p) => ui.mode === "play" && ui.onAct && p === ui.seat;
 
 function foodHtml(food, act = false) {
@@ -253,10 +260,12 @@ function matHtml(p) {
 }
 
 function stripHtml(p) {
-  const x = ui.view.players[p];
-  return `<section class="opp" data-seat="${p}" aria-label="${esc(who(p))}"><div class="hd">${headHtml(p)}${foodHtml(x.food)}
-      ${x.hand_n === null ? "" : `<span class="hn">${x.hand_n} card${x.hand_n === 1 ? "" : "s"} in hand</span>`}
-      <button class="lk" data-big="${p}">${ui.big === null ? "Enlarge" : "Swap back"}</button></div>
+  const v = ui.view, x = v.players[p];
+  const head = few() ? headHtml(p)
+    : `<span class="hd-n${v.active === p ? " on" : ""}">${esc(who(p))}</span><b class="hd-s">${x.score.total}</b>`;
+  return `<section class="opp" data-seat="${p}" aria-label="${esc(who(p))}"><div class="hd">${head}${foodHtml(x.food)}
+      ${x.hand_n === null ? "" : `<span class="hn">${x.hand_n} card${x.hand_n === 1 ? "" : "s"}${few() ? " in hand" : ""}</span>`}
+      <button class="lk" data-big="${p}">${p === ui.seat ? "Swap back" : "Enlarge"}</button></div>
     <div class="minis">${HABITATS.map((h) => `<div class="mr h-${h}" data-row="${h}">${[0, 1, 2, 3, 4].map((c) => {
       const y = x.board[h][c];
       if (!y) return `<span class="mn none"></span>`;
@@ -281,10 +290,13 @@ function feederHtml() {
 function goalsHtml() {
   const v = ui.view, pts = ui.ctx.goal_points;
   const a = ui.seat, b = 1 - ui.seat;
+  // more than two: every player's count (then points) in a row under the goal
+  const all = (g) => `<span class="gall">${[a, ...others(a)].map((p) => `<span><b>${(g.over ? g.points : g.counts)[p]}</b><i>${esc(isYou(p) ? "You" : who(p))}</i></span>`).join("")}</span>`;
+  const worth = (r) => `${pts[r].first} for most, ${pts[r].second} for second${!few() && pts[r].third ? `, ${pts[r].third} for third` : ""}`;
   return `<section class="sec goals"><h3>Round goals</h3><ol>${v.goals.map((g, r) => {
     const now = !v.over && g.round === v.round && !v.setup;
     const tally = g.over ? `<span class="gp"><b>${g.points[a]}</b> to ${g.points[b]} points</span>` : `<span class="gp"><b>${g.counts[a]}</b> to ${g.counts[b]}</span>`;
-    return `<li class="${g.over ? "over" : now ? "now" : ""}"><span class="gt">${esc(ui.ctx.goals[g.id].text)}</span>${tally}<small>${g.over ? "scored" : `${pts[r].first} for most, ${pts[r].second} for second`}</small></li>`;
+    return `<li class="${g.over ? "over" : now ? "now" : ""}"><span class="gt">${esc(ui.ctx.goals[g.id].text)}</span>${few() ? tally : ""}<small>${g.over ? (few() ? "scored" : "points scored") : worth(r)}</small>${few() ? "" : all(g)}</li>`;
   }).join("")}</ol></section>`;
 }
 
@@ -309,7 +321,7 @@ function bonusWords(d) {
 
 function newsHtml() {
   const lines = (ui.mode === "play" ? ui.history : ui.view.events || []).slice(-8).reverse();
-  return lines.length ? `<section class="sec news"><h3>${ui.mode === "play" ? "Latest" : "This step"}</h3><ul>${lines.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></section>` : "";
+  return lines.length ? `<section class="sec news"><h3>${ui.mode === "play" ? "Latest" : "This step"}</h3><ul>${lines.map((e) => `<li>${esc(named(e))}</li>`).join("")}</ul></section>` : "";
 }
 
 function handHtml(p) {
@@ -348,7 +360,7 @@ function buttonsHtml(a) {
     const row = Object.values(ROW_ACTION).includes(n);
     const icon = what === "food" ? foodIcon(x) : what === "die" ? foodIcon(y || x) : "";
     const dup = row || what === "die" || n === "deck";
-    let text = label;
+    let text = named(label);
     if (row) { const h = HABITATS[Object.values(ROW_ACTION).indexOf(n)], g = gives(h, ui.view.players[a.seat].board[h].length); text = `${g.what}: ${g.n}`; }
     const cls = `${dup ? "dup" : ""}${["done", "no", "reroll"].includes(n) ? "" : " go"}${row ? ` h-${HABITATS[Object.values(ROW_ACTION).indexOf(n)]}` : ""}`;
     return `<button class="${cls}"${mine() ? ` data-act="${esc(n)}"` : " disabled"}${chosen(n) ? " data-chosen" : ""}>${icon}${esc(text)}</button>`;
@@ -361,18 +373,19 @@ function askHtml() {
   const again = isTurn(a) && mine() && film.last ? `<button data-again>Show the last turn again</button>` : "";
   const undo = ui.onUndo && !ui.sent ? `<button class="undo" data-undo>Undo</button>` : "";
   if (v.over) {
-    const [x, y] = v.players.map((p) => p.score.total);
-    return `<div class="qbox"><p class="q">The game is over: ${x} to ${y}</p></div>`;
+    const all = v.players.map((p) => p.score.total);
+    return `<div class="qbox"><p class="q">The game is over: ${few() ? all.join(" to ") : all.map((n, p) => `${esc(who(p))} ${n}`).join(", ")}</p></div>`;
   }
-  if (!a || (ui.mode === "play" && ui.locked) || ui.sent) return `<div class="qbox idle"><p class="q">${ui.sent ? "…" : ui.mode === "play" ? `Waiting for ${ui.onAct || v.active === null ? "the other player" : esc(who(v.active))}` : ""}</p>${undo}</div>`;
+  if (!a || (ui.mode === "play" && ui.locked) || ui.sent) return `<div class="qbox idle"><p class="q">${ui.sent ? "…" : ui.mode === "play" ? `Waiting for ${ui.onAct && few() || v.active === null ? theOthers() : esc(who(v.active))}` : ""}</p>${undo}</div>`;
   const name = a.seat === ui.seat && ui.mode === "play" ? "" : `<span class="asked">${esc(who(a.seat))}</span> `;
   const q = ui.picked ? `Play ${bird(ui.picked).name}?` : a.text;
   const pick = !ui.picked && a.options.some(([, n]) => /^(place|tray|bird|bonus):/.test(n));
-  const taken = ui.mode === "replay" && a.chosen !== undefined ? a.options.find((o) => o[0] === a.chosen)?.[2] : "";
+  const back = ui.big !== null && mine() && tabFor(a) === "mat" ? `<button class="go back" data-big="${ui.seat}">Show your mat</button>` : "";
+  const taken = ui.mode === "replay" && a.chosen !== undefined ? named(a.options.find((o) => o[0] === a.chosen)?.[2] || "") : "";
   return `<div class="qbox"><div class="qs"><p class="q">${name}${esc(q)}</p>
       ${a.source ? `<p class="src p-${bird(a.source.bird).power?.color}"><b>${esc(bird(a.source.bird).name)}</b> ${esc(a.source.text)}</p>` : ""}
       ${taken ? `<p class="taken">Chose: ${esc(taken)}</p>` : pick && mine() ? `<p class="how">${HOW[a.kind] || "Choose one of the marked ones"}</p>` : ""}</div>
-    <div class="bt">${taken ? "" : buttonsHtml(a)}${again}${undo}</div></div>`;
+    <div class="bt">${taken ? "" : back + buttonsHtml(a)}${again}${undo}</div></div>`;
 }
 // While others' moves are shown: this one in words, and the bird whose power it is.
 function toldHtml(v) {
@@ -384,10 +397,11 @@ function toldHtml(v) {
 const CHOSE = { gain_food: ["forest", "gain food"], lay_eggs: ["grassland", "lay eggs"], draw_cards: ["wetland", "draw cards"] };
 function tell(v) {
   const c = v.cause, row = c?.kind === "turn" && CHOSE[c.answer];
-  const did = row ? [`${isYou(c.seat) ? "You use" : ui.onAct ? "Your opponent uses" : `P${c.seat + 1} uses`} the ${row[0]} to ${row[1]}`] : [];
-  return [...did, ...(v.events || [])].join(". ");
+  const did = row ? [`${isYou(c.seat) ? "You use" : ui.onAct && few() ? "Your opponent uses" : `P${c.seat + 1} uses`} the ${row[0]} to ${row[1]}`] : [];
+  return [...did, ...(v.events || [])].map(named).join(". ");
 }
 const soundHtml = () => `<button class="lk snd" data-sound aria-pressed="${soundOn()}">Sound ${soundOn() ? "on" : "off"}</button>`;
+const theOthers = () => (few() ? "the other player" : "the other players");
 const HOW = {
   turn: "Choose a card in your hand to play it, or a habitat to use it", play_another: "Choose a card in your hand",
   draw: "Choose a card in the tray, or the deck", tuck: "Choose the card", card_for_die: "Choose the card", discard_card: "Choose the card",
@@ -420,7 +434,7 @@ function setupHtml() {
       return `<span class="fc lg${off ? " given" : ""}"${b(`data-food="${f}"`, !off)} aria-label="${f}${off ? ", given up" : ""}">${foodIcon(f)}<small>${off ? "give up" : f}</small></span>`;
     }).join("")}</div></div>
     <div><h3>Keep one bonus card</h3><div class="su-bonus">${bonuses.map((id) => bonusCard(id, b(`data-bonus="${id}"`, bonus === id), bonus === id ? "kept" : "")).join("")}</div></div></div>
-    <div class="su-go"><p class="q">${ui.sent || !editing ? (ui.mode === "play" ? "Waiting for the other player" : esc(a ? `${a.text}: ${a.options.find((o) => o[0] === a.chosen)?.[2] || ""}` : "Ready")) : esc(say)}</p>
+    <div class="su-go"><p class="q">${ui.sent || !editing ? (ui.mode === "play" ? `Waiting for ${theOthers()}` : esc(a ? `${a.text}: ${a.options.find((o) => o[0] === a.chosen)?.[2] || ""}` : "Ready")) : esc(say)}</p>
       ${editing ? `<button class="go" data-ready${ready ? "" : " disabled"}>Start the game</button>` : ""}</div></div>`;
 }
 function sendSetup() {
@@ -442,18 +456,20 @@ function tabFor(a) {
 
 function tableHtml() {
   const v = ui.view;
-  const me = ui.seat, big = ui.big ?? me, small = 1 - big;
+  const me = ui.seat, big = ui.big ?? me, small = [me, ...others(me)].filter((q) => q !== big);
+  const look = others(me).includes(ui.look) ? ui.look : others(me)[0];
   const wide = ui.container.clientWidth >= NARROW;
-  const p = wide ? big : ui.tab === "opp" ? 1 - me : me;
+  const p = wide ? big : ui.tab === "opp" ? look : me;
   // after looking around on another tab: the way back to the answer
   const there = mine() && asksMe() ? tabFor(ask()) : null;
-  const tabs = `<nav class="tabs">${TABS.map(([id, label]) => `<button data-tab="${id}" aria-current="${ui.tab === id}"${id === there && id !== ui.tab ? ` class="there" aria-description="Your answer is here"` : ""}>${ui.mode === "play" && ui.onAct ? label : { mat: esc(who(me)), opp: esc(who(1 - me)) }[id] || label}${id === "hand" && v.players[me].hand ? ` ${v.players[me].hand.length}` : ""}</button>`).join("")}</nav>`;
+  const tabs = `<nav class="tabs">${TABS.map(([id, label]) => `<button data-tab="${id}" aria-current="${ui.tab === id}"${id === there && id !== ui.tab ? ` class="there" aria-description="Your answer is here"` : ""}>${ui.mode === "play" && ui.onAct && (few() || id !== "opp") ? label : { mat: esc(who(me)), opp: few() ? esc(who(look)) : "Others" }[id] || label}${id === "hand" && v.players[me].hand ? ` ${v.players[me].hand.length}` : ""}</button>`).join("")}</nav>`;
   const mat = `<section class="own" data-seat="${p}"><div class="hd">${headHtml(p)}${p === me ? "" : foodHtml(v.players[p].food)}</div>${matHtml(p)}</section>`;
   const side = `<aside class="side">${soundHtml()}${goalsHtml()}${feederHtml()}${trayHtml()}${bonusHtml(me)}${newsHtml()}</aside>`;
   const hand = `<section class="hand" data-seat="${me}"><div class="hand-l"><h3>${isYou(me) ? "Your food" : "Food"}</h3>${foodHtml(v.players[me].food, asksMe())}</div>${handHtml(me)}</section>`;
-  if (wide) return `<div class="wide"><div class="left">${stripHtml(small)}${mat}${askHtml()}${hand}</div>${side}</div>`;
-  const score = `<div class="slim">${[me, 1 - me].map((q) => `<span class="${v.active === q ? "yes" : ""}">${esc(who(q))} <b>${v.players[q].score.total}</b></span>`).join("")}<small>${v.over ? "" : `Round ${v.round}, ${v.players[me].turns_left} turns left`}</small>${soundHtml()}</div>`;
-  const body = { mat, opp: mat, table: side, hand }[ui.tab];
+  if (wide) return `<div class="wide"><div class="left">${few() ? stripHtml(small[0]) : `<div class="opps">${small.map(stripHtml).join("")}</div>`}${mat}${askHtml()}${hand}</div>${side}</div>`;
+  const score = `<div class="slim${few() ? "" : " many"}">${[me, ...others(me)].map((q) => `<span class="${v.active === q ? "yes" : ""}">${esc(who(q))} <b>${v.players[q].score.total}</b></span>`).join("")}${!few() ? "" : `<small>${v.over ? "" : `Round ${v.round}, ${v.players[me].turns_left} turns left`}</small>`}${soundHtml()}</div>`;
+  const pick = few() ? "" : `<div class="looks">${others(me).map((q) => `<button data-look="${q}" aria-pressed="${q === look}">${esc(who(q))}</button>`).join("")}</div>`;
+  const body = { mat, opp: pick + mat, table: side, hand }[ui.tab];
   return `<div class="narrow">${score}<div class="body">${body}</div>${askHtml()}${tabs}</div>`;
 }
 
@@ -478,7 +494,7 @@ function draw() {
   hideTip();
   const keep = [".side", ".body", ".cards", ".left"].map((s) => [s, root.querySelector(s)]).filter(([, e]) => e).map(([s, e]) => [s, e.scrollTop, e.scrollLeft]);
   const f = root.contains(document.activeElement) ? document.activeElement : null;
-  const again = f && ["data-act", "data-pick", "data-keep", "data-food", "data-bonus", "data-tab", "data-play"].filter((k) => f.hasAttribute(k)).map((k) => `[${k}="${CSS.escape(f.getAttribute(k))}"]`)[0];
+  const again = f && ["data-act", "data-pick", "data-keep", "data-food", "data-bonus", "data-tab", "data-look", "data-play"].filter((k) => f.hasAttribute(k)).map((k) => `[${k}="${CSS.escape(f.getAttribute(k))}"]`)[0];
   root.classList.toggle("sent", ui.sent);
   root.innerHTML = ui.view.setup ? setupHtml() : tableHtml();
   for (const [s, y, x] of keep) { const e = root.querySelector(s); if (e) { e.scrollTop = y; e.scrollLeft = x; } }
@@ -508,11 +524,12 @@ function onClick(e, root) {
   const nest = matchMedia("(hover: none)").matches && e.target.closest("[data-nest]");
   if (nest) { showNest(nest); return; }
   hideTip();
-  const el = e.target.closest("[data-act],[data-pick],[data-play],[data-unpick],[data-undo],[data-big],[data-tab],[data-keep],[data-food],[data-bonus],[data-ready],[data-skip],[data-again],[data-sound],[data-bird]");
+  const el = e.target.closest("[data-act],[data-pick],[data-play],[data-unpick],[data-undo],[data-big],[data-tab],[data-look],[data-keep],[data-food],[data-bonus],[data-ready],[data-skip],[data-again],[data-sound],[data-bird]");
   if (!el || !root.contains(el)) return;
   const d = el.dataset;
   if (d.tab) { ui.tab = d.tab; draw(); return; }
-  if (d.big !== undefined) { ui.big = ui.big === null ? Number(d.big) : null; draw(); return; }
+  if (d.look) { ui.look = Number(d.look); draw(); return; }
+  if (d.big !== undefined) { ui.big = Number(d.big) === ui.seat ? null : Number(d.big); draw(); return; }
   if (d.sound !== undefined) { setSound(!soundOn()); draw(); return; }
   if (d.skip !== undefined) { endFilm(); return; }
   if (d.again !== undefined) { if (mine() && film.last) showAgain(); return; }
@@ -570,7 +587,7 @@ function putTip(el, above = false) {
 function show(container, view, ctx, quiet = false) {
   const same = ui.ctx === ctx && ui.container === container;
   ui.prev = same && ui.view && ui.view.step < view.step ? ui.view : null;
-  if (!same) { ui.big = null; ui.tab = "mat"; ui.picked = null; ui.setup = null; ui.asked = ""; }
+  if (!same) { ui.big = null; ui.look = null; ui.tab = "mat"; ui.picked = null; ui.setup = null; ui.asked = ""; }
   Object.assign(ui, { container, view, ctx, sent: false });
   if (ui.mode === "play" && ui.locked && view.ask && !view.setup) ui.sent = true;     // answered, and drawn again meanwhile
   const a = view.ask, key = a ? `${view.step}/${a.seat}/${a.kind}` : "";
@@ -641,8 +658,9 @@ function nextFrame() {
   const { opts, ctx } = film.goal, own = v.cause && isSeat(opts, v.cause.seat), before = ui.view;
   Object.assign(ui, { told: v, locked: true, onUndo: null, history: film.replaying ? ui.history : [...ui.history, ...(v.events || [])] });
   if (v.cause) ui.tab = !own ? "opp" : v.players[ui.seat].score.birds !== before.players[ui.seat].score.birds ? "mat" : ui.tab;
+  if (v.cause && !own) ui.look = v.cause.seat;
   const took = show(ui.container, { ...v, ask: null }, ctx), words = tell(v).length;
-  const read = roundOver(before, v) ? 3200 : own ? 0 : Math.min(3400, 800 + 14 * words);
+  const read = roundOver(before, v) ? 3200 : own ? 0 : Math.min(3400, 800 + 14 * words) * (few() ? 1 : 0.7);     // more opponents, more to watch
   film.timer = setTimeout(nextFrame, Math.max(read, took + (own ? 0 : 300)));
 }
 const isSeat = (opts, p) => opts.seat != null && opts.seat === p;
@@ -674,7 +692,7 @@ export function render(container, view, ctx, { seat = null } = {}) {
   if (ui.ctx !== ctx || ui.mode !== "replay") ui.seat = 0;
   if (seat != null) ui.seat = seat;
   Object.assign(ui, { mode: "replay", onAct: null, onUndo: null, locked: true, history: [] });
-  // two players choose at once in setup: show the one whose place this is
+  // all players choose at once in setup: show the one whose place this is
   const own = view.asks?.[ui.seat];
   show(container, own ? { ...view, ask: own } : view, ctx);
 }
@@ -683,7 +701,7 @@ export function renderPlay(container, view, ctx, opts = {}) {
   const { seat = null, steps = [] } = opts;
   const here = ui.mode === "play" && ui.ctx === ctx && ui.container === container && ui.opts
     && (ui.opts.seat ?? null) === seat && !!container.querySelector(":scope > .ws");
-  if (!here) { stopFilm(); film.last = null; }
+  if (!here) { stopFilm(); film.last = null; loadSounds(); }
   const goal = { view, ctx, opts };
   if (film.goal) {
     const seen = film.goal.view.step;

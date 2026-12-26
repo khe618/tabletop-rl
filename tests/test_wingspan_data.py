@@ -245,9 +245,8 @@ def test_goal_tiles():
 
 
 def test_goal_scores():
-    rows = GOALS["two_player_scores"]
-    assert [(r["round"], r["first"], r["second"]) for r in rows] == [(1, 4, 1), (2, 5, 2), (3, 6, 3), (4, 7, 4)]
-    assert all(r["tied_first"] == (r["first"] + r["second"]) // 2 for r in rows)
+    rows = [tuple(r[k] for k in ("round", "first", "second", "third")) for r in GOALS["scores"]]
+    assert rows == [(1, 4, 1, 0), (2, 5, 2, 1), (3, 6, 3, 2), (4, 7, 4, 3)]
 
 
 def test_checklist_is_up_to_date():

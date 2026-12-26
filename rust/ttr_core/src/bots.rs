@@ -37,7 +37,7 @@ fn best<T>(xs: impl Iterator<Item = T>, key: impl Fn(&T) -> f64) -> Option<T> {
 
 /// The subset of the offer with the best points for the trains it takes.
 fn keep(s: &State, p: usize, picky: bool, m: &[bool]) -> usize {
-    let me = &s.seats[p];
+    let me = &s.seats()[p];
     let trains = me.trains as f64;
     let worth = |&k: &usize| {
         let (mut total, mut need) = (0.0, 0.0);
@@ -85,9 +85,9 @@ fn longest(m: &[bool], least: u8) -> Option<usize> {
 
 /// Cards that bring the longest free routes closest.
 fn want_long(s: &State, p: usize) -> Want {
-    let (mut want, me) = ([0.0; N_COLORS], &s.seats[p]);
+    let (mut want, me) = ([0.0; N_COLORS], &s.seats()[p]);
     for (t, r) in map().routes.iter().enumerate() {
-        if r.len > me.trains || !is_open(&s.owner, t) {
+        if r.len > me.trains || !is_open(&s.owner, t, p, s.n) {
             continue;
         }
         for c in if r.color == GREY { 0..N_COLORS } else { r.color..r.color + 1 } {
@@ -109,7 +109,7 @@ fn no_tickets(m: &mut [bool]) {
 
 fn sprinter(s: &State, p: usize, m: &mut [bool], rng: &mut Rng) -> usize {
     if s.phase == Phase::Turn {
-        let me = &s.seats[p];
+        let me = &s.seats()[p];
         let urgent = s.final_turns.is_some() || me.hand.iter().sum::<u8>() >= 14;
         if let Some(a) = longest(m, if urgent || me.trains <= 5 { 1 } else { 3 }) {
             return a;
@@ -122,17 +122,17 @@ fn sprinter(s: &State, p: usize, m: &mut [bool], rng: &mut Rng) -> usize {
 /// Free routes on a cheapest way to join every open ticket that can still be done, the
 /// dearest ticket first (each way uses those before it).
 fn plan(s: &State, p: usize) -> Vec<usize> {
-    let (me, routes) = (&s.seats[p], &map().routes);
+    let (me, routes) = (&s.seats()[p], &map().routes);
     let (mut owner, mut left, mut plan) = (s.owner, me.trains, Vec::new());
     let mut tickets: Vec<_> = me.tickets.iter().map(|&c| &map().tickets[c as usize]).collect();
     tickets.sort_by_key(|t| std::cmp::Reverse(t.points));
     for ticket in tickets {
         let (mut at, b) = (ticket.a, ticket.b);
-        let d = if plan.is_empty() { me.dist } else { distances(&owner, p) };
+        let d = if plan.is_empty() { me.dist } else { distances(&owner, p, s.n) };
         if d[at][b] == 0 || d[at][b] > left {
             continue;
         }
-        let free: [bool; N_ROUTES] = std::array::from_fn(|t| is_open(&owner, t));
+        let free: [bool; N_ROUTES] = std::array::from_fn(|t| is_open(&owner, t, p, s.n));
         let mut seen = 1u64 << at;
         while at != b {
             // walk down the distances to b
@@ -156,7 +156,7 @@ fn plan(s: &State, p: usize) -> Vec<usize> {
 }
 
 fn builder(s: &State, p: usize, m: &mut [bool], rng: &mut Rng) -> usize {
-    let (me, plan, routes) = (&s.seats[p], plan(s, p), &map().routes);
+    let (me, plan, routes) = (&s.seats()[p], plan(s, p), &map().routes);
     if s.phase == Phase::Turn {
         // the hardest to replace first: long, then few locos; keep color other planned routes need
         let mut need = [0.0; N_COLORS + 1];
@@ -172,7 +172,7 @@ fn builder(s: &State, p: usize, m: &mut [bool], rng: &mut Rng) -> usize {
         }
         let last = s.final_turns.is_some();
         if plan.is_empty() {
-            let low = s.seats.iter().map(|x| x.trains).min().unwrap();
+            let low = s.seats().iter().map(|x| x.trains).min().unwrap();
             if m[DRAW_TICKETS] && !last && me.trains >= 18 && low >= 12 {
                 return DRAW_TICKETS;
             }

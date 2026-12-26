@@ -32,7 +32,7 @@ class Lookahead:
         self.total = self.longest = 0.0
 
     def think(self, env, p: int, logits: np.ndarray, rng) -> np.ndarray | None:
-        if env.spec.n_players != 2:
+        if env.spec.n_players != self.net.n_players:
             return None
         t0 = time.perf_counter()
         try:

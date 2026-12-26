@@ -9,9 +9,9 @@ use pyo3::types::PyDict;
 
 use crate::bots::{self, Bot, BOT_NAMES};
 use crate::data::map;
-use crate::obs::{observe, OBS_DIM};
+use crate::obs::{obs_dim, observe};
 use crate::rng::Rng;
-use crate::state::{Phase, State, N};
+use crate::state::{Phase, State, MAX};
 
 fn verr(s: impl Into<String>) -> PyErr {
     PyValueError::new_err(s.into())
@@ -36,13 +36,13 @@ struct Slot {
     g: State,
     seed: u64,
     /// What each seat chose, of those that choose at once.
-    staged: [Option<u16>; N],
+    staged: [Option<u16>; MAX],
     history: Vec<Vec<(u8, u16)>>,
 }
 
 impl Slot {
-    fn new(seed: u64) -> Self {
-        Slot { g: State::deal(seed), seed, staged: [None; N], history: Vec::new() }
+    fn new(seed: u64, n: usize) -> Self {
+        Slot { g: State::deal(seed, n), seed, staged: [None; MAX], history: Vec::new() }
     }
 
     fn acts(&self, p: usize) -> bool {
@@ -62,10 +62,11 @@ impl Slot {
             return Ok(());
         }
         self.staged[p] = Some(a as u16);
-        if let [Some(x), Some(y), Some(z)] = self.staged {
-            self.staged = [None; N];
-            self.g.setup([x, y, z].map(|a| a as usize));
-            self.history.push(vec![(0, x), (1, y), (2, z)]);
+        let all: Vec<u16> = self.staged.iter().flatten().copied().collect();
+        if all.len() == self.g.n {
+            self.staged = [None; MAX];
+            self.g.setup(&all.iter().map(|&a| a as usize).collect::<Vec<_>>());
+            self.history.push((0..).zip(all).collect());
         }
         Ok(())
     }
@@ -79,6 +80,10 @@ fn legal(g: &State, p: usize, m: &mut Vec<bool>) {
 
 #[pyclass(module = "ttr_core")]
 pub struct VecEnv {
+    #[pyo3(get)]
+    n_players: usize,
+    #[pyo3(get)]
+    obs_dim: usize,
     slots: Vec<Slot>,
     margin_coef: f64,
     margin_clip: f64,
@@ -101,7 +106,7 @@ impl VecEnv {
         }
         let one = |(&e, &p): (&i64, &i64)| {
             self.slot(e)?;
-            if !(0..N as i64).contains(&p) {
+            if !(0..self.n_players as i64).contains(&p) {
                 return Err(PyIndexError::new_err(format!("seat {p} out of range")));
             }
             Ok((e as usize, p as usize))
@@ -112,17 +117,20 @@ impl VecEnv {
 
 #[pymethods]
 impl VecEnv {
-    /// `n_envs` games; game `i` starts from seed `seed + i`.
+    /// `n_envs` games for `n_players`; game `i` starts from seed `seed + i`.
     #[new]
-    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64) -> Self {
-        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64))).collect();
-        VecEnv { slots, margin_coef, margin_clip, hint: 0.0 }
+    fn new(n_envs: usize, seed: u64, margin_coef: f64, margin_clip: f64, n_players: usize) -> PyResult<Self> {
+        if !(2..=MAX).contains(&n_players) {
+            return Err(verr("Ticket to Ride is for 2 to 5 players"));
+        }
+        let slots = (0..n_envs).map(|i| Slot::new(seed.wrapping_add(i as u64), n_players)).collect();
+        Ok(VecEnv { n_players, obs_dim: obs_dim(n_players), slots, margin_coef, margin_clip, hint: 0.0 })
     }
 
     /// Start a new game in slot `env_id`, dealt from `seed`.
     fn reset(&mut self, env_id: i64, seed: u64) -> PyResult<()> {
         self.slot(env_id)?;
-        self.slots[env_id as usize] = Slot::new(seed);
+        self.slots[env_id as usize] = Slot::new(seed, self.n_players);
         Ok(())
     }
 
@@ -132,36 +140,37 @@ impl VecEnv {
     fn fork(&mut self, src: PyRef<'_, VecEnv>, src_env: i64, seat: usize, env_ids: &Bound<'_, PyAny>,
             seeds: &Bound<'_, PyAny>) -> PyResult<()> {
         let (ids, seeds) = (idx_vec(env_ids)?, idx_vec(seeds)?);
-        if ids.len() != seeds.len() || seat >= N {
-            return Err(verr("env_ids and seeds differ in length, or the seat is out of range"));
+        if ids.len() != seeds.len() || seat >= self.n_players || src.n_players != self.n_players {
+            return Err(verr("env_ids and seeds differ in length, the seat is out of range, or the tables differ in size"));
         }
         let from = src.slot(src_env)?;
         for (&e, &sd) in ids.iter().zip(&seeds) {
             self.slot(e)?;
             let mut g = from.g.clone();
             g.redeal(seat, sd as u64, self.hint);
-            self.slots[e as usize] = Slot { g, seed: 0, staged: [None; N], history: Vec::new() };
+            self.slots[e as usize] = Slot { g, seed: 0, staged: [None; MAX], history: Vec::new() };
         }
         Ok(())
     }
 
     /// (env_ids, seats): every seat that must choose now, in every game that isn't over (int64).
     fn to_act<'py>(&self, py: Python<'py>) -> (Bound<'py, PyArray1<i64>>, Bound<'py, PyArray1<i64>>) {
-        let all = self.slots.iter().enumerate().flat_map(|(i, s)| (0..N).filter(|&p| s.acts(p)).map(move |p| (i as i64, p as i64)));
+        let all = self.slots.iter().enumerate().flat_map(|(i, s)| (0..s.g.n).filter(|&p| s.acts(p)).map(move |p| (i as i64, p as i64)));
         let (e, p): (Vec<i64>, Vec<i64>) = all.unzip();
         (PyArray1::from_vec(py, e), PyArray1::from_vec(py, p))
     }
 
     /// Write the observation of each (env, seat) into row i of `buf`
-    /// (float32, C-contiguous, shape (>= k, OBS_DIM)).
+    /// (float32, C-contiguous, shape (>= k, obs_dim)).
     fn observe_into(&self, py: Python<'_>, mut buf: PyReadwriteArray2<'_, f32>, env_ids: &Bound<'_, PyAny>,
                     seats: &Bound<'_, PyAny>) -> PyResult<()> {
         let pairs = self.pairs(env_ids, seats)?;
-        fits(buf.shape(), pairs.len(), OBS_DIM)?;
+        let dim = self.obs_dim;
+        fits(buf.shape(), pairs.len(), dim)?;
         let out = buf.as_slice_mut().map_err(|_| verr("buffer must be C-contiguous"))?;
         let slots = &self.slots;
         py.detach(|| {
-            for (row, &(e, p)) in out.chunks_exact_mut(OBS_DIM).zip(&pairs) {
+            for (row, &(e, p)) in out.chunks_exact_mut(dim).zip(&pairs) {
                 observe(&slots[e].g, p, row);
             }
         });

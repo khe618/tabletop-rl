@@ -8,7 +8,7 @@
 import { $, esc, evLoss, loadGame } from "./common.js";
 import { movesHtml } from "./chart.js";
 import { drawInsight } from "./insights.js";
-import { friendsHref, getJSON, getLog, listedGames, playHref, reviewHref, sampleLog, shortTitle, stepName } from "./site.js";
+import { getJSON, getLog, listedGames, playHref, reviewHref, sampleLog, shortTitle, stepName } from "./site.js";
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const THINK_MS = 2800;         // the odds are up, the choice isn't
@@ -88,11 +88,10 @@ class Showcase {
 let show = null;
 let showing = 0;     // bumped per switch, so a slow load can't replace a newer one
 
-// Point the play buttons at a game.
+// Point the play button at a game.
 function offer(g) {
   $("go").href = playHref(g);
   $("go").textContent = `Play ${shortTitle(g)}`;
-  $("go-friends").href = friendsHref(g);
 }
 
 // Below the board: a reviewed game.

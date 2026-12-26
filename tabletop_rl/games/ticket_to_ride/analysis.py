@@ -6,7 +6,7 @@ the end by the network in all seats. What a player can't see is dealt again in e
 (``VecEnv.fork``), with tickets for the others that fit their routes (``search.copies``). In 96
 games of the bot against itself the chances agreed with who won (docs/experiments/ttr-05).
 
-- The chances to win are worked out where a turn begins, a third of them from each seat's own
+- The chances to win are worked out where a turn begins, as many from each seat's own
   view, so they use only what the players could know, and add up to 1.
 - A reviewed decision tries the bot's likeliest moves and the one played, all on the same deals.
   ``loss`` is how much less often a move wins than the best of them, and ``se`` that
@@ -24,8 +24,9 @@ import numpy as np
 from tabletop_rl.rl.npolicy import forward, sample
 from tabletop_rl.ui.review import CLEAR, COSTLY
 
-from .engine import N_ACTIONS, N_PLAYERS, TURN
-from .env import OBS_DIM, TicketToRideEnv
+from .convert import players_of
+from .engine import N_ACTIONS, TURN
+from .env import TicketToRideEnv, obs_dim
 from .search import copies
 from .vec_env import TicketToRideVecEnv
 
@@ -46,9 +47,10 @@ class Analyst:
         self.params, self.pause = params, pause or (lambda: None)
         self.rng = np.random.default_rng(seed)
         self.rough, self.more, self.few, self.many = rough, more, few, max(few, many)
-        self.v = copies(SLOTS)
-        self.obs = np.empty((N_PLAYERS * SLOTS, OBS_DIM), np.float32)
-        self.mask = np.empty((N_PLAYERS * SLOTS, N_ACTIONS), bool)
+        self.n = n = players_of(params)
+        self.v = copies(SLOTS, n)
+        self.obs = np.empty((n * SLOTS, obs_dim(n)), np.float32)
+        self.mask = np.empty((n * SLOTS, N_ACTIONS), bool)
 
     def _play(self, src, i: int, jobs: list[tuple[int, int, int]]) -> np.ndarray:
         """Copies of game ``i`` of ``src``. ``jobs``: (seat whose view it is, that seat's move
@@ -57,7 +59,7 @@ class Analyst:
         for slot, (seat, _, seed) in enumerate(jobs):
             v.fork(src, i, seat, [slot], [seed])
         me, first = np.array([j[0] for j in jobs]), np.array([j[1] for j in jobs])
-        out, left = np.zeros((k, N_PLAYERS)), k
+        out, left = np.zeros((k, self.n)), k
         while left:
             self.pause()
             e, s = v.to_act()
@@ -80,19 +82,19 @@ class Analyst:
 
     def _chances(self, src, i: int, copies: int) -> np.ndarray:
         """Each seat's share of first places in ``copies`` copies, as many from every seat's view."""
-        jobs = [(p, -1, sd) for p in range(N_PLAYERS) for sd in self._seeds(max(1, copies // N_PLAYERS))]
+        jobs = [(p, -1, sd) for p in range(self.n) for sd in self._seeds(max(1, copies // self.n))]
         return sum(self._play(src, i, jobs[j:j + SLOTS]).sum(0) for j in range(0, len(jobs), SLOTS)) / len(jobs)
 
     def run(self, raw: dict, known: dict | None = None) -> Iterator[tuple[float, dict]]:
         known, actions = known or {}, raw["actions"]
-        if len(raw["players"]) != N_PLAYERS:
-            raise ValueError(f"the network plays {N_PLAYERS}-player games")
+        if len(raw["players"]) != self.n:
+            raise ValueError(f"the network plays {self.n}-player games")
         block: dict = {"wins": dict(known.get("wins") or {}),
                        "moves": {i: dict(m) for i, m in (known.get("moves") or {}).items()}}
         review = {(int(i), int(p)) for p, at in ((raw.get("review") or {}).get("steps") or {}).items() for i in at}
         notes = raw.get("annotations") or {}
         turns, asked = [], []
-        env, src = TicketToRideEnv(), TicketToRideVecEnv(len(actions) or 1)._v      # src: every position, one per slot
+        env, src = TicketToRideEnv(n_players=self.n), TicketToRideVecEnv(len(actions) or 1, n_players=self.n)._v      # src: every position, one per slot
         env.reset(raw["seed"])
         for i in range(len(actions)):
             src.reset(i, raw["seed"])

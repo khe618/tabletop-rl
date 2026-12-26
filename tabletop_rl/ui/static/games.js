@@ -1,7 +1,7 @@
 // The games page (/games): what is being played right now, then every game.
 
 import { $, esc } from "./common.js";
-import { friendsHref, getJSON, listedGames, LOAD_ERROR, playHref, shortTitle } from "./site.js";
+import { getJSON, listedGames, LOAD_ERROR, playHref, shortTitle } from "./site.js";
 
 const LIVE_EVERY = 15;          // seconds between looks at the live games, while the tab is in view
 const LIVE_FOR = 20 * 60;       // and for how long, until someone comes back to the tab
@@ -19,8 +19,7 @@ const item = (g) => {
     <p class="g-tag">${esc(a.tagline)}</p>
     <p class="g-facts">${facts.map((x) => `<span>${x}</span>`).join("")}</p>
     <div class="s-acts">
-      <a class="s-act main" href="${esc(playHref(g))}" aria-label="Play ${name} against the AI">Play the AI</a>
-      <a class="s-act" href="${esc(friendsHref(g))}" aria-label="Play ${name} with friends">With friends</a>
+      <a class="s-act main" href="${esc(playHref(g))}" aria-label="Play ${name}">Play</a>
     </div>
   </article>`;
 };

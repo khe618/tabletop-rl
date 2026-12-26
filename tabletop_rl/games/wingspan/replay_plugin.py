@@ -3,7 +3,7 @@
 The renderer is ``ui/static/games/wingspan.js``. A view is one decision:
 
 - ``round``, ``active`` (whose turn), ``tray``, ``dice`` (in the birdfeeder, by
-  face), ``deck``, ``discard`` (counts), ``goals`` (each with both counts now
+  face), ``deck``, ``discard`` (counts), ``goals`` (each with every count now
   and the points given so far);
 - ``players``: ``food``, ``board`` (rows of birds with ``eggs``, ``cached``,
   ``tucked``), ``hand`` (None: not to be seen), ``hand_n``, ``bonus`` (likewise),
@@ -13,7 +13,8 @@ The renderer is ``ui/static/games/wingspan.js``. A view is one decision:
   (see ``_ask``); None if there is none.
 
 Everything a seat may not know is taken out in ``_view`` by the table at the top
-of ``rust/wingspan_core/src/state.rs``. What happened (``_events``) is worked out
+of ``rust/wingspan_core/src/state.rs``. With more than two players the texts call
+the others P1, P2..., for which the renderer puts their names. What happened (``_events``) is worked out
 from the states before and after an answer, since the engine keeps no log.
 """
 
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from .card_text import condition_text, either, goal_text, plural, power_body, scoring_text
-from .env import ACTIONS, CATEGORIES, N_PLAYERS, OBS_LAYOUT, WingspanEnv, replay
+from .env import ACTIONS, CATEGORIES, OBS_LAYOUT, PLAYER_COUNTS, WingspanEnv, replay
 
 DATA = Path(__file__).resolve().parent / "data"
 STATIC, ART = Path(__file__).resolve().parents[2] / "ui" / "static", "games/wingspan_birds"   # scripts/wingspan_art.py
@@ -50,7 +51,7 @@ BIRDS: dict[str, dict] = {b["id"]: b for b in _load("birds.json")}
 BONUS: dict[str, dict] = {b["id"]: b for b in _load("bonus_cards.json")}
 _GOALS = _load("goals.json")
 GOALS: dict[str, dict] = {g["id"]: g for g in _GOALS["goals"]}
-GOAL_POINTS = _GOALS["two_player_scores"]
+GOAL_POINTS = _GOALS["scores"]
 
 
 def _cap(s: str) -> str:
@@ -145,9 +146,11 @@ def bonus_progress(card: str, board: dict[str, list[dict]], hand_n: int) -> tupl
 # --------------------------------------------------------------------------- #
 # Answers and questions in words
 # --------------------------------------------------------------------------- #
-def answer_label(name: str, kind: str | None = None) -> str:
-    """An answer of the engine as a move ("Take a fish die")."""
+def answer_label(name: str, kind: str | None = None, seat: int = 0, players: int = 2) -> str:
+    """An answer of the engine as a move ("Take a fish die"), given by ``seat`` at a table of ``players``."""
     what, _, rest = name.partition(":")
+    if name in GOES_FIRST and players > 2:
+        return f"P{(seat + GOES_FIRST.index(name)) % players + 1} goes first"
     if what == "bird":
         verb = {"turn": "Play", "play_another": "Play", "setup_birds": "Keep", "tuck": "Tuck", "draft_pick": "Take",
                 "discard_card": "Discard", "card_for_die": "Discard"}.get(kind or "", "Choose")
@@ -173,6 +176,10 @@ def answer_label(name: str, kind: str | None = None) -> str:
         "deck": "Draw from the deck", "yes": "Pay as printed" if kind == "pay_food" else "Yes", "no": "No", "done": done,
         "me_first": "I go first", "opponent_first": "My opponent goes first",
     }.get(name, name)
+
+
+# by how many places to the left of the seat asked
+GOES_FIRST = ("me_first", "opponent_first", *(f"opponent{k}_first" for k in range(2, PLAYER_COUNTS[-1])))
 
 
 def _left(n: int) -> str:
@@ -248,15 +255,17 @@ class WingspanPlugin:
     first_bot = "greedy"        # of the scripted bots; trained ones come before them
     about: dict[str, Any] = {
         "tagline": "Bring birds to your woods, fields and wetlands, and make each turn there worth more than the last.",
-        "players": "2 players",
+        "players": f"{PLAYER_COUNTS[0]} to {PLAYER_COUNTS[-1]} players",
         "length": "4 rounds, 26 turns each",
         "image": "/static/games/wingspan.jpg",
         "tile": "/static/games/wingspan_tile.jpg",
         "sample": "@samples/wingspan/wingspan-v1-agent-selfplay_seed8.json",     # scripts/make_play_sample.py
         "learned": ("It began knowing only the rules and played about a million games against itself. For the last "
                     "140,000 it also tried out moves by playing on from them, and learned from what worked. At the "
-                    "table it doesn't think ahead: it plays the move that training taught it."),
-        "bot": {     # rl/evaluate.py, 10,000 games against each
+                    "table it tries its likeliest answers out up to four turns ahead, each time with other "
+                    "guesses at the cards it can't see. That wins it 74% of its games against itself without. "
+                    "Each number of players has a bot of its own; larger tables look less far ahead."),
+        "bot": {     # rl/evaluate.py, 10,000 games against each, without thinking ahead
             "name": "wingspan-v1",
             "trained_games": 1031936,
             "wins": [
@@ -321,15 +330,17 @@ class WingspanPlugin:
         final = log.get("final")
         if not final:
             return {"players": list(log["players"]), "rows": [], "placing": []}
-        scores, w = final["scores"], final["winners"]
+        scores = final["scores"]
         env = replay(log)
         food = [sum(p["food"].values()) for p in json.loads(env.game.state())["players"]]
-        rows = [{"label": "Place", "values": ["1st" if p in w else "2nd" for p in range(N_PLAYERS)]}]
+        keys = [(s["total"], f) for s, f in zip(scores, food)]
+        place = [sum(k > mine for k in keys) for mine in keys]
+        rows = [{"label": "Place", "values": [("1st", "2nd", "3rd", "4th", "5th")[k] for k in place]}]
         rows += [{"label": CATEGORY_LABELS[c], "values": [s[c] for s in scores]} for c in CATEGORIES]
         rows.append({"label": "Total", "values": [s["total"] for s in scores], "total": True})
         rows.append({"label": "Food left (tiebreak)", "values": food})
         return {"players": list(log["players"]), "rows": rows,
-                "placing": sorted(range(N_PLAYERS), key=lambda p: p not in w)}
+                "placing": sorted(range(len(place)), key=place.__getitem__)}
 
     def annotations(self, log: dict) -> dict[int, list[dict]]:
         notes = log.get("annotations") or {}
@@ -342,7 +353,7 @@ class WingspanPlugin:
             for p, ann in sorted(notes.get(str(i), {}).items()):
                 p = int(p)
                 kind = (env.game.current(p) or {}).get("kind")
-                moves = [{"label": answer_label(ACTIONS[int(k)], kind), "action": int(k), "p": float(v),
+                moves = [{"label": answer_label(ACTIONS[int(k)], kind, p, len(log["players"])), "action": int(k), "p": float(v),
                           "chosen": int(k) == chosen.get(p)} for k, v in ann.get("probs", {}).items()]
                 row: dict[str, Any] = {"player": log["players"][p], "seat": p, "moves": sorted(moves, key=lambda m: -m["p"])}
                 if ann.get("value") is not None:
@@ -449,7 +460,7 @@ class WingspanPlugin:
         plays = [a[5:] for a in d["legal"] if a.startswith("bird:")] if k in ("turn", "play_another") else []
         ask: dict[str, Any] = {
             "seat": seat, "kind": k, "n": d["n"], "bird": d["bird"], "text": _question(d, d.get("due", ""), bool(plays)),
-            "options": [[INDEX[a], a, answer_label(a, k)] for a in d["legal"]],
+            "options": [[INDEX[a], a, answer_label(a, k, seat, len(s["players"]))] for a in d["legal"]],
         }
         if chosen is not None:
             ask["chosen"] = chosen
@@ -508,18 +519,18 @@ class WingspanPlugin:
             return ["Cards dealt"]
         if s["setup"]:
             return []                      # secret until both are ready
+        n = len(s["players"])
+        who = lambda p: self._who(p, viewer, n)                                             # noqa: E731
         if prev["setup"]:
-            out = []
-            for p, x in enumerate(s["players"]):
-                n = len(x["hand"])
-                out.append(f"{self._who(p, viewer)} kept {plural(n, 'bird')} and {plural(sum(x['food'].values()), 'food')}")
-            return out + [f"{self._who(s['first'], viewer)} {'go' if s['first'] == viewer else 'goes'} first"]
+            out = [f"{who(p)} kept {plural(len(x['hand']), 'bird')} and {plural(sum(x['food'].values()), 'food')}"
+                   for p, x in enumerate(s["players"])]
+            return out + [f"{who(s['first'])} {'go' if s['first'] == viewer else 'goes'} first"]
         out: list[str] = []
         actor = next(iter(prev["asked"]), prev["active"])
-        for p in (actor, 1 - actor):
+        for p in ((actor + k) % n for k in range(n)):
             did = self._changes(prev, s, p, viewer)
             if did:
-                out.append(f"{self._who(p, viewer)} {'; '.join(did)}")
+                out.append(f"{who(p)} {'; '.join(did)}")
         hunted = s["last_hunt"]
         if hunted and (hunted != prev["last_hunt"] or (hunted in s["discard"]) != (hunted in prev["discard"])):
             caught = any(hunted in x["tucked_seen"] for x in s["players"])
@@ -533,14 +544,14 @@ class WingspanPlugin:
             if s["round"] > prev["round"] == r + 1:
                 pts = [x["goal_points"][r] for x in s["players"]]
                 out.append(f"Round {r + 1} goal ({_cap(goal_text(GOALS[s['goals'][r]]['count']))}): "
-                           + ", ".join(f"{self._who(p, viewer)} {n}" for p, n in enumerate(pts)))
+                           + ", ".join(f"{who(p)} {x}" for p, x in enumerate(pts)))
         if s["done"]:
             out.append("Game over")
         return out
 
     @staticmethod
-    def _who(p: int, viewer: int | str | None) -> str:
-        return "You" if p == viewer else f"P{p + 1}" if viewer in (ALL, None) else "Your opponent"
+    def _who(p: int, viewer: int | str | None, players: int) -> str:
+        return "You" if p == viewer else f"P{p + 1}" if viewer in (ALL, None) or players > 2 else "Your opponent"
 
     def _changes(self, prev: dict, s: dict, p: int, viewer: int | str | None) -> list[str]:
         """What changed for seat ``p``, as verbs."""

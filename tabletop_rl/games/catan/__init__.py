@@ -22,5 +22,6 @@ else:
     VEC_ENV_FACTORY = "tabletop_rl.games.catan.vec_env:CatanVecEnv"
     LOOKAHEAD_FACTORY = "tabletop_rl.games.catan.lookahead:Lookahead"
     ANALYSIS_FACTORY = "tabletop_rl.games.catan.analysis:Analyst"
+    ENGINE = "catan_core"       # the module that a web page needs too (ui/browser.py)
     __all__ = ["ANALYSIS_FACTORY", "ENV_FACTORY", "LOOKAHEAD_FACTORY", "PLUGIN", "CatanEnv", "CatanPlugin",
                "VEC_ENV_FACTORY"]

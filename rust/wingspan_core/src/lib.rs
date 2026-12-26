@@ -1,4 +1,4 @@
-//! `wingspan_core`: two-player Wingspan (base game) as a Rust rules engine.
+//! `wingspan_core`: Wingspan for two to five players (base game) as a Rust rules engine.
 //!
 //! A game is its seed, one option and the answers given: `State::deal`, then
 //! `current` (who is asked what), `legal` (the answers, `answer.rs`) and `apply`,

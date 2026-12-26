@@ -41,6 +41,16 @@ Things that matter more than they look:
 
 The trainer that comes with the repo is self-play PPO. It's a good start for games with hidden cards or more than two players, but not a rule: a game that suits another method or network can bring its own, as long as its bot can play through the same environment. Carcassonne does that: its bot values positions instead of choosing from a list of moves. So does Patchwork: with two players and no secrets, it learns from a tree search (`tabletop_rl/games/patchwork/train.py`), and its network has a head of its own for judging placements. Azul learns the same way (`tabletop_rl/games/azul/train.py`) but keeps the ordinary network, so it needs nothing more. A game with a player of its own names an `AGENT_FACTORY` (`"module:attr"`) in its package, a function `(arrays of the .npz, name)` that returns a player with `act` and `act_annotated` like `PolicyAgent`'s. If the player also has `ahead(samples, seconds)`, live games use what that returns: itself, thinking ahead.
 
+When someone plays alone against bots, the bots think in that person's browser: a computer or phone is several times faster than the free server, and doesn't have to be shared. For a bot that thinks ahead this needs only the game's Rust module, named as `ENGINE` in the package and built with `rust/browser/python/build.sh <crate>`. The page then runs the same Python code as the server (`ui/browser.py`, `ui/in_page.py`), some 10 MB the first time. It is given the seed and the moves, so a person who goes looking can see every card, in a game that is only theirs. Online rooms, with other people in them, always think on the server.
+
+A bot that is all Rust can do with much less, as Patchwork's does. That takes three things.
+
+- In the game's Rust crate, a `Brain` (`rust/browser`): how to read the network, and the move at a position. `rust/browser/build.sh <game>` makes `ui/static/games/<game>.wasm` of it, which is committed; test that it plays like the engine in the wheel (`tests/test_patchwork.py`).
+- On the player, `brain` (the module, and how many positions to look at), `network()` and `position(env, p)`, the last two as bytes (`rl/browser.py` writes a network).
+- Nothing hidden in the position, because the person's page receives it. Don't do this for a game with secret hands or decks unless what is sent leaves them out and the bot searches without knowing them.
+
+Everything else is shared (`ui/play.py`, `ui/static/thinker.js`, `python.js`). The server checks every move, and thinks itself for browsers that can't, for devices that are too slow, and in online rooms.
+
 Then train and evaluate:
 
 ```bash
@@ -52,7 +62,7 @@ Add tests next to the others in `tests/`: `test_rl.py` shows how the toy game is
 
 ## 2. The UI plugin
 
-Game reviews need no work of their own. Once a game has play mode, `annotations(log)` and a trained agent, every person's finished game can be gone over with the bot (`tabletop_rl/ui/review.py`). A renderer that accepts `{seat}` opens the review from that player's place.
+Game reviews need no work of their own. (What a move cost takes an `ANALYSIS_FACTORY`, see `tabletop_rl/ui/analysis.py`. Name the game's Rust module as `ENGINE` in the package and run `rust/browser/python/build.sh <crate>`, and the browser of whoever opens a review works that out instead of the server, with the same Python code. It shares the steps among several workers, so an analyst must leave out every step that `known` has.) Once a game has play mode, `annotations(log)` and a trained agent, every person's finished game can be gone over with the bot (`tabletop_rl/ui/review.py`). A renderer that accepts `{seat}` opens the review from that player's place.
 
 Nor do players' profiles (`/me`, `tabletop_rl/ui/profile.py`): places come from `final(log)["placing"]`, and points by category from the rows above its `total` row, if they add up to it.
 

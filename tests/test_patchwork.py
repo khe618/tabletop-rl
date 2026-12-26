@@ -3,8 +3,12 @@ The rules themselves are tested in Rust (``rust/patchwork_core/src/tests.rs``)."
 
 from __future__ import annotations
 
+import base64
 import json
 import random
+import shutil
+import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -17,7 +21,7 @@ from tabletop_rl.games.patchwork import PLUGIN  # noqa: E402
 from tabletop_rl.games.patchwork.agent import SHOWN, Agent, rust_net  # noqa: E402
 from tabletop_rl.games.patchwork.analysis import Analyst  # noqa: E402
 from tabletop_rl.games.patchwork.env import FIRST_PLACE, LEATHER, PIECES, PLACES, PatchworkEnv  # noqa: E402
-from tabletop_rl.rl.agents import save_npz  # noqa: E402
+from tabletop_rl.rl.agents import arrays_to_params, save_npz  # noqa: E402
 from tabletop_rl.rl.env import GameEnv, make_env, margin_rewards, random_rollout  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 
@@ -240,3 +244,111 @@ def test_a_game_on_the_site(tmp_path):
     rows = [r for rs in log["annotations"].values() for r in rs]
     # a move is always among those listed, even one the bot would hardly think of
     assert {r["seat"] for r in rows} == {0, 1} and all(sum(m["chosen"] for m in r["moves"]) == 1 for r in rows)
+
+
+# ------------------------------------------------------------------ thinking in the player's browser
+MODEL = Path(__file__).parents[1] / "models/patchwork-v1/latest.npz"
+WASM = Path(__file__).parents[1] / "tabletop_rl/ui/static/games/patchwork.wasm"
+ENGINE = r"""
+const fs = require("fs");
+const [wasm, network, cases] = process.argv.slice(1);
+WebAssembly.instantiate(fs.readFileSync(wasm), {page: {now: () => performance.now()}}).then(({instance: {exports: e}}) => {
+  const put = (b) => { const at = e.room(b.length); new Uint8Array(e.memory.buffer, at, b.length).set(b); return b.length; };
+  if (e.load(put(Buffer.from([1, 0, 0, 0]))) || !e.load(put(fs.readFileSync(network)))) throw new Error("load");
+  console.log(JSON.stringify(JSON.parse(fs.readFileSync(cases)).map(([at, positions]) => {
+    const n = e.think(put(Buffer.from(at, "base64")), positions, 1e9), to = e.room(n);
+    return Array.from(new Float32Array(e.memory.buffer.slice(to, to + n)));
+  })));
+});
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_engine_for_browsers_plays_like_this_one(tmp_path):
+    """Fails if ``patchwork.wasm`` is older than the engine: ``rust/browser/build.sh patchwork``."""
+    agent = Agent(arrays_to_params(np.load(MODEL)), sims=300, seconds=60)
+    (tmp_path / "net").write_bytes(agent.network())
+    here, cases = [], []
+    for seed in range(3):
+        env = PatchworkEnv()
+        env.reset(seed)
+        while not env.done:
+            p, = env.to_act()
+            cases.append((base64.b64encode(agent.position(env, p)).decode(), 300))
+            here.append(agent.act_annotated(env, p, random.Random(1)))
+            env.step({p: here[-1][0]})
+    (tmp_path / "cases").write_text(json.dumps([*cases, ("AAAA", 300)]))
+    out = subprocess.run(["node", "-e", ENGINE, WASM, tmp_path / "net", tmp_path / "cases"], capture_output=True, text=True, check=True)
+    *there, nothing = json.loads(out.stdout)
+    assert nothing == []
+    # the network's numbers are rounded there, so a close call may go the other way
+    assert np.mean([int(x[0]) == a for x, (a, _) in zip(there, here)]) > 0.93
+    assert np.mean([abs(x[1] - ann["value"]) < 0.02 for x, (_, ann) in zip(there, here)]) > 0.93
+    for x, (_, ann) in zip(there, here):
+        shares = dict(zip(map(int, x[3::2]), x[4::2]))
+        assert int(x[0]) == next(iter(shares)) and len(shares) == len(ann["probs"]) and 0 < sum(shares.values()) < 1.001
+
+
+def test_a_game_waits_for_the_browser(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOOKAHEAD_SECONDS", "0.02")
+    client = TestClient(create_app(tmp_path / "logs", runs_dir=MODEL.parents[1]))
+    seats = [{"kind": "human", "name": "Ann"}, {"kind": "bot", "bot": "agent:patchwork-v1/latest.npz"}]
+    s = client.post("/api/play/new", json={"game": GAME, "seats": seats}).json()
+    brain, = s["brains"]
+    assert client.get(brain["module"]).content == WASM.read_bytes()
+    r = client.get(brain["network"])
+    assert "immutable" in r.headers["cache-control"] and len(r.content) > 1e6
+    assert "immutable" not in client.get(brain["network"].split("?")[0]).headers["cache-control"]
+    assert client.get("/api/brains/nobody/latest.npz").status_code == 400
+
+    head, url = {"X-Play-Token": s["token"]}, f"/api/play/{s['id']}"
+    send = lambda what, **body: client.post(f"{url}/{what}", json=body, headers=head)  # noqa: E731
+    legal = lambda: client.get(f"{url}/view?seat=0", headers=head).json()["view"]["legal"][0]["index"]  # noqa: E731
+    # a page that says nothing gets the server's bot
+    s = send("act", seat=0, action_index=0).json()
+    assert "thinking" not in s and s["waiting"] == [0]
+    s = send("act", seat=0, action_index=0, browser=True).json()
+    t = s["thinking"]
+    assert t["seat"] == 1 and s["waiting"] == [] and t["step"] == s["step"] and t["network"] == brain["network"]
+    assert send("act", seat=0, action_index=0, browser=True).status_code == 400          # not Ann's turn
+    good = {"seat": 1, "action": 0, "value": 0.25, "probs": {"0": 0.75}}
+    for bad in ({"seat": 0}, {"seat": True}, {"seat": "1"}, {"action": 450}, {"action": True}, {"action": "0"}, {"value": None}, {"value": "x"}, {"probs": {}}, {"probs": {"a": 1}},
+                {"probs": {"450": 0.5}}, {"probs": {"0": -1}}, {"probs": {"0": 2}}, {"probs": [1]}):
+        assert send("bot", step=t["step"], moves=[{**good, **bad}]).status_code == 400
+    assert send("bot", step=t["step"] - 1, moves=[good]).status_code == 409
+    assert client.post(f"{url}/bot", json={"step": t["step"], "moves": [good]}).status_code == 403
+    after = send("bot", step=t["step"], moves=[good]).json()
+    assert after["step"] == t["step"] + 1
+    assert send("bot", step=t["step"], moves=[good]).status_code == 409                     # sent twice
+    # the rest of the game: the page chooses, and once it can't
+    s, given = after, {t["step"]: 0}
+    while not s["done"]:
+        if t := s.get("thinking"):
+            if len(given) == 5:
+                s = send("bot", step=t["step"], moves=None).json()
+                assert "thinking" not in s
+                given[-1] = 0
+                continue
+            env = client.app.state.play.sessions[s["id"]].env
+            assert base64.b64decode(t["position"]) == env.game.position()
+            a = env.game.legal()[0]
+            given[t["step"]] = a
+            s = send("bot", step=t["step"], moves=[{"seat": 1, "action": a, "value": 0, "probs": {str(a): 1}}]).json()
+        else:
+            s = send("act", seat=0, action_index=legal(), browser=True).json()
+    log = json.loads((tmp_path / "logs" / s["log_path"]).read_text())
+    assert len(given) > 5 and all(log["actions"][i] == [1, a] for i, a in given.items() if i >= 0)
+
+
+def test_a_waiting_game_goes_on_after_a_restart(tmp_path):
+    play = create_app(tmp_path, runs_dir=MODEL.parents[1]).state.play
+    seats = [{"kind": "human"}, {"kind": "bot", "bot": "agent:patchwork-v1/latest.npz"}]
+    s = play.new(GAME, seats, seed=5)
+    play.act(s, 0, 0, browser=True)
+    kept = json.loads(json.dumps(play.dump(s)))
+    again = play.restore(kept)
+    assert play.status(again)["thinking"] == play.status(s)["thinking"]
+    # an update replaced the bot by one that thinks here
+    kept["seats"][1]["bot"] = "planner"
+    again = play.restore(kept)
+    assert "thinking" not in play.status(again) and play.status(again)["waiting"] == [0]
