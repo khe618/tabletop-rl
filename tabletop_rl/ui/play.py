@@ -492,7 +492,7 @@ class PlayManager:
         own theirs). ``browser``: the player's page is ready to think for the bots."""
         plugin = self._plugin(game)
         options = {**getattr(plugin, "play_options", {}), **(options or {})}
-        env, _ = self.table(game, options, len(seats))
+        env, options = self.table(game, options, len(seats))       # with the number of players in them
         n = len(seats)
         if seed is None:
             seed = random_seed()
@@ -578,7 +578,7 @@ class PlayManager:
 
     def _replay(self, d: dict) -> Session:
         game, seed = d["game"], int(d["seed"])
-        env, _ = self.table(game, d["options"], len(d["seats"]))
+        env, options = self.table(game, d["options"], len(d["seats"]))
         env.reset(seed)
         seats = []
         for i, x in enumerate(d["seats"]):
@@ -593,7 +593,7 @@ class PlayManager:
             seat.user, seat.late = x["user"], x["late"]
             seats.append(seat)
         s = Session(id=d["id"], game=game, plugin=self._plugin(game), env=env, seats=seats, seed=seed,
-                    options=d["options"], created=d["created"], token="", token_hash=d["token"])
+                    options=options, created=d["created"], token="", token_hash=d["token"])
         s.annotations = {int(i): {int(p): {**a, "probs": {int(k): v for k, v in a.get("probs", {}).items()}}
                                   for p, a in per.items()} for i, per in d["annotations"].items()}
         s.reviewed = {int(p): list(steps) for p, steps in d["reviewed"].items()}
@@ -751,16 +751,16 @@ class PlayManager:
 
     def _elsewhere(self, s: Session, p: int) -> bool:
         """Does the player's browser think for the bot at seat ``p``?"""
-        return s.browser and s.seats[p].kind == "bot" and (hasattr(s.seats[p].policy, "position") or self._in_python(s, p))
+        return s.browser and s.seats[p].kind == "bot" and (hasattr(s.seats[p].policy, "position") or self._in_python(s.game, s.seats, p))
 
-    def _in_python(self, s: Session, p: int) -> bool:
+    def _in_python(self, game: str, seats: list[Seat], p: int) -> bool:
         """Can it, by running the bot's Python (``browser.py``)? That takes the whole deal, everyone's
         cards included: so only in a game of one person, who may spoil it for nobody else. And
         a bot that doesn't think ahead isn't worth a page's while."""
-        x = s.seats[p]
+        x = seats[p]
         ahead = x.agent and self._thinking.get(x.bot[len(AGENT_PREFIX):])
-        return (bool(ahead) and ahead[2] is not None and not hasattr(x.policy, "position") and web.engine(s.game) is not None
-                and sum(y.kind == "human" for y in s.seats) == 1)
+        return (bool(ahead) and ahead[2] is not None and not hasattr(x.policy, "position") and web.engine(game) is not None
+                and sum(y.kind == "human" for y in seats) == 1)
 
     def _awaited(self, s: Session) -> int | None:
         """The bot whose decision the player's browser owes, if any."""
@@ -784,11 +784,21 @@ class PlayManager:
     def python(self, s: Session) -> dict | None:
         """What the page loads to think for this game's bots with their own Python code, if
         it may. One network for all of them."""
-        bots = {s.seats[p].bot for p in range(len(s.seats)) if self._in_python(s, p)}
+        return self._python(s.game, s.seats)
+
+    def _python(self, game: str, seats: list[Seat]) -> dict | None:
+        bots = {x.bot for p, x in enumerate(seats) if self._in_python(game, seats, p)}
         if len(bots) != 1 or self.samples <= 0:
             return None
         rel = bots.pop()[len(AGENT_PREFIX):]
-        return {**web.needs(s.game, rel, self.agents.resolve(rel)), "samples": self.samples, "seconds": PYTHON_SECONDS}
+        return {**web.needs(game, rel, self.agents.resolve(rel)), "samples": self.samples, "seconds": PYTHON_SECONDS}
+
+    def ahead(self, game: str, bot: str, players: int | None = None) -> dict:
+        """The ``brains`` and ``python`` of a game that one person is about to begin against
+        ``bot`` in every other seat, so that the page can load them already."""
+        env, _ = self.table(game, players=players)
+        seats = [Seat("human", ""), self._bot_seat(game, env, 0, 1, bot, "")]
+        return {"brains": self._brains(seats), "python": self._python(game, seats)}
 
     def _brain(self, seat: Seat) -> dict:
         rel = seat.bot[len(AGENT_PREFIX):]
@@ -797,7 +807,10 @@ class PlayManager:
 
     def brains(self, s: Session) -> list[dict]:
         """What the page may load to think for this game's bots."""
-        return [self._brain(x) for x in s.seats if hasattr(x.policy, "position")] if self.samples > 0 else []
+        return self._brains(s.seats)
+
+    def _brains(self, seats: list[Seat]) -> list[dict]:
+        return [self._brain(x) for x in seats if hasattr(x.policy, "position")] if self.samples > 0 else []
 
     def undo(self, s: Session, seat: int, step: int | None = None) -> None:
         """Take back what ``seat`` last sent (``step`` as in ``act``)."""

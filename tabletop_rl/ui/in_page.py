@@ -11,6 +11,7 @@ import random
 import time
 from typing import Any, Iterator
 
+from tabletop_rl.rl import npolicy
 from tabletop_rl.rl.agents import load_agent, thinking_ahead
 from tabletop_rl.rl.env import game_attr, make_env
 
@@ -35,6 +36,8 @@ class Bot:
     def ahead(self, samples: int, seconds: float) -> None:
         """How much ``play_on`` thinks: as ``PlayManager`` has it."""
         self.player, self.look = thinking_ahead(self.agent, self.game, samples, seconds)
+        if hasattr(self.look, "rest"):
+            self.look.rest = 1      # the first moves are slow, until the browser has compiled the engine well
 
     def _go_to(self, table: dict) -> None:
         """``env`` as the server has it. Mostly that is a few moves on from the last time."""
@@ -96,6 +99,11 @@ class Bot:
             new = {i: {p: m for p, m in seats.items() if p not in had.get(i, ())} for i, seats in block["moves"].items()}
             yield json.dumps([share, {"wins": {i: w for i, w in block["wins"].items() if mine(i) and w is not None},
                                       "moves": {i: m for i, m in new.items() if m}}])
+
+
+def fast() -> bool:
+    """Whether networks run on ``dense_core`` here, not on numpy's slow product (for the tests)."""
+    return npolicy.product.__module__ == "dense_core"
 
 
 def shown(raw: str, rows: str, names: str, block: str) -> str:

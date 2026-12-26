@@ -811,6 +811,10 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     def play_bots(game: str, players: int | None = None) -> list[dict]:
         return _play(play.bots, game, players)
 
+    @app.get("/api/play/ahead", include_in_schema=False)
+    def play_ahead(game: str, bot: str, players: int | None = None) -> dict:
+        return _play(play.ahead, game, bot, players)
+
     @app.post("/api/play/new")
     def play_new(request: Request, body: dict = Body(...)) -> dict:
         seats = body.get("seats")
