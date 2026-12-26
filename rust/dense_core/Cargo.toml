@@ -1,0 +1,18 @@
+[package]
+name = "dense_core"
+version = "0.1.0"
+edition = "2021"
+description = "Matrix products for the networks in a web page, where numpy has no BLAS"
+publish = false
+
+[lib]
+name = "dense_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py312", "extension-module"] }
+numpy = "0.30"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

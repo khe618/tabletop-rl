@@ -19,5 +19,6 @@ except ImportError as e:
     __all__ = []
 else:
     ANALYSIS_FACTORY = "tabletop_rl.games.wingspan.analysis:Analyst"
+    ENGINE = "wingspan_core"       # the module that a web page needs too (ui/browser.py)
     VEC_ENV_FACTORY = "tabletop_rl.games.wingspan.vec_env:WingspanVecEnv"
     __all__ = ["ANALYSIS_FACTORY", "ENV_FACTORY", "PLUGIN", "VEC_ENV_FACTORY", "WingspanEnv", "replay"]

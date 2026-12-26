@@ -19,6 +19,7 @@
 // (1 s doubling to 15 s), showing a "Reconnecting…" pill.
 
 import { $, afterMoment, BOT, botOptionsHtml, BRIEF, countPickerHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, reviewLink, SAVED_NOTE, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
+import { canReview, played } from "./python.js";
 import { accountName } from "./account.js";
 let signedInAs = "";
 accountName().then((name) => { signedInAs = name; });
@@ -702,7 +703,7 @@ async function send(what, body, failed) {
   r.answered = r.view?.status.step ?? null;
   document.body.classList.add("play-busy");
   try {
-    await untilAnswered(() => { asked++; return api(path, { body: { ...body, step }, seat: token }); },
+    await untilAnswered(() => { asked++; return api(path, { body: { ...body, step, reviews: canReview() }, seat: token }); },
       { alive: () => g === gen && !r.gone, tell: (since, slow) => { r.stuck = since === null ? null : { since, slow }; renderChrome(); } });
   } catch (e) {
     if (g === gen) {
@@ -725,6 +726,7 @@ function setDrawer({ events = null, final = null, done = false, logPath = null, 
   $("events").innerHTML = events && events.length
     ? events.slice().reverse().map((e) => `<li>${esc(e)}</li>`).join("")
     : `<li class="muted">Nothing yet.</li>`;
+  if (done && logPath && R.creds.seat_token) played(logPath, { room: R.id, token: R.creds.seat_token });
   $("annotations").innerHTML = done && logPath ? reviewLink({ log_path: logPath, reviewed }, seat) : "";
   $("final").innerHTML = final ? finalTableHtml(final) : "";
   $("final-section").hidden = !final;

@@ -14,6 +14,7 @@ from .env import ENV_FACTORY, TicketToRideEnv
 from .plugin import PLUGIN, TicketToRidePlugin
 
 ANALYSIS_FACTORY = "tabletop_rl.games.ticket_to_ride.analysis:Analyst"
+ENGINE = "ttr_core"       # the module that a web page needs too (ui/browser.py)
 VEC_ENV_FACTORY = "tabletop_rl.games.ticket_to_ride.vec_env:TicketToRideVecEnv"
 LOOKAHEAD_FACTORY = "tabletop_rl.games.ticket_to_ride.lookahead:Lookahead"
 
