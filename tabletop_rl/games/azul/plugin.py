@@ -76,7 +76,7 @@ class AzulPlugin:
         "sample": "@samples/azul/azul-v2-agent-selfplay_seed8.json",     # scripts/make_play_sample.py
         "learned": ("It began knowing only the rules and played about 2 million games against itself, thinking ahead in "
                     "each and learning from what it found. Before each move it looks at up to 800 ways the rest of the "
-                    "round could go."),
+                    "round could go. Games for three and four have bots of their own, which learned the same way."),
         "bot": {     # with two players, thinking ahead as on the site, 400 games against each
             "name": "azul-v2",
             "trained_games": 1969152,
