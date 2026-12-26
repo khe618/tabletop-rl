@@ -148,6 +148,16 @@ def test_home_highlights_and_insights(client):
             assert "pic" not in r or client.get(r["pic"]).status_code == 200, r["name"]
 
 
+def test_home_joins_a_game_at_a_decision(client):
+    """``about["join"]`` belongs to ``about["sample"]``: a view where the front seat has a real choice."""
+    joins = [g["about"] for g in client.get("/api/games").json() if "join" in (g.get("about") or {})]
+    assert joins
+    for about in joins:
+        rows = client.get(f"/api/logs/{about['sample']}").json()["annotations"][str(about["join"])]
+        front = next(r for r in rows if r["seat"] == 0)
+        assert max(m["p"] for m in front["moves"]) < 0.8
+
+
 def test_home_example_review(client):
     g = next(g for g in client.get("/api/games").json() if g.get("about", {}).get("review"))
     log = client.get(f"/api/logs/{g['about']['review']}").json()

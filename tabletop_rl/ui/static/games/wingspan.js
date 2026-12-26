@@ -2,6 +2,8 @@
 // what a view holds: tabletop_rl/games/wingspan/replay_plugin.py).
 //
 //   render(container, view, ctx, {seat, final})          a replay step
+//   render(container, view, ctx, {demo: {odds, reveal}}) the same on the home page: only the mats
+//                                                        and the question, with the bot's odds
 //   renderPlay(container, view, ctx, {seat, onAct, onUndo, locked, history, steps})
 //   whenIdle()                                           what happened has been shown
 //
@@ -40,6 +42,7 @@ const ui = {
   sent: false,
   onAct: null, onUndo: null, locked: true, history: [],
   told: null,       // the step being shown, while others' moves are (see "the film")
+  demo: null,       // {odds, reveal}, on the home page
 };
 
 // ------------------------------------------------------------------ drawings
@@ -120,7 +123,14 @@ const powerHtml = (b) => (b.power ? `<span class="pw p-${b.power.color}"><b>${b.
 const ask = () => ui.view.ask;
 const mine = () => !ui.locked && !ui.sent && !!ask();
 const option = (name) => ask()?.options.find((o) => o[1] === name);
-const chosen = (name) => { const o = option(name); return !!o && ask().chosen === o[0]; };
+const kept = () => !!ui.demo && !ui.demo.reveal;      // the bot is still choosing
+const chosen = (name) => { const o = option(name); return !!o && !kept() && ask().chosen === o[0]; };
+// On the home page: how often the bot in front gives this answer, on the thing itself.
+function oddsHtml(name) {
+  const o = ui.demo && asksMe() && option(name);
+  const p = o && ui.demo.odds?.find((r) => r.seat === ui.seat)?.moves.find((m) => m.action === o[0])?.p;
+  return p >= 0.005 ? `<i class="od">${p > 0.995 ? ">99" : Math.round(100 * p)}%</i>` : "";
+}
 // Attributes of a thing on the table that may be an answer.
 function target(name) {
   if (!option(name)) return "";
@@ -165,7 +175,7 @@ function placeHtml(seat, h, col, x, owner) {
     <span class="nm"><b class="pts">${b.points}</b><span>${esc(b.name)}</span></span>
     <span class="pic">${picture(b)}</span>
     <span class="stat">${nestIcon(b.nest)}${eggs(x.eggs, b.eggs)}${extra}</span>
-    ${b.power ? `<span class="pw p-${b.power.color}">${esc(b.power.text)}</span>` : `<span class="pw p-none"></span>`}
+    ${b.power ? `<span class="pw p-${b.power.color}">${esc(b.power.text)}</span>` : `<span class="pw p-none"></span>`}${seat === ui.seat ? oddsHtml(`place:${key}`) : ""}
   </div>`;
 }
 // The bird as the last view had it: undefined without one, null if it wasn't there.
@@ -254,7 +264,7 @@ function matHtml(p) {
   return `<div class="mat">${costs}${HABITATS.map((h) => {
     const row = x.board[h], g = gives(h, row.length);
     const act = p === ui.seat && asksMe() && !ui.picked ? target(ROW_ACTION[h]) : "";
-    return `<div class="row h-${h}" data-row="${h}"><div class="ra"${act}><b>${g.what}</b><span><strong>${g.n}</strong> ${g.unit}</span>${g.more ? `<small>${g.more}</small>` : ""}</div>
+    return `<div class="row h-${h}" data-row="${h}"><div class="ra"${act}><b>${g.what}</b><span><strong>${g.n}</strong> ${g.unit}</span>${g.more ? `<small>${g.more}</small>` : ""}${p === ui.seat ? oddsHtml(ROW_ACTION[h]) : ""}</div>
       ${[0, 1, 2, 3, 4].map((c) => placeHtml(p, h, c, row[c], p)).join("")}</div>`;
   }).join("")}</div>`;
 }
@@ -265,7 +275,7 @@ function stripHtml(p) {
     : `<span class="hd-n${v.active === p ? " on" : ""}">${esc(who(p))}</span><b class="hd-s">${x.score.total}</b>`;
   return `<section class="opp" data-seat="${p}" aria-label="${esc(who(p))}"><div class="hd">${head}${foodHtml(x.food)}
       ${x.hand_n === null ? "" : `<span class="hn">${x.hand_n} card${x.hand_n === 1 ? "" : "s"}${few() ? " in hand" : ""}</span>`}
-      <button class="lk" data-big="${p}">${p === ui.seat ? "Swap back" : "Enlarge"}</button></div>
+      ${ui.demo ? "" : `<button class="lk" data-big="${p}">${p === ui.seat ? "Swap back" : "Enlarge"}</button>`}</div>
     <div class="minis">${HABITATS.map((h) => `<div class="mr h-${h}" data-row="${h}">${[0, 1, 2, 3, 4].map((c) => {
       const y = x.board[h][c];
       if (!y) return `<span class="mn none"></span>`;
@@ -378,14 +388,14 @@ function askHtml() {
   }
   if (!a || (ui.mode === "play" && ui.locked) || ui.sent) return `<div class="qbox idle"><p class="q">${ui.sent ? "…" : ui.mode === "play" ? `Waiting for ${ui.onAct && few() || v.active === null ? theOthers() : esc(who(v.active))}` : ""}</p>${undo}</div>`;
   const name = a.seat === ui.seat && ui.mode === "play" ? "" : `<span class="asked">${esc(who(a.seat))}</span> `;
-  const q = ui.picked ? `Play ${bird(ui.picked).name}?` : a.text;
+  const q = ui.picked ? `Play ${bird(ui.picked).name}?` : ui.demo ? a.text.replace(/^Your turn: (.)/, (_, c) => c.toUpperCase()) : a.text;
   const pick = !ui.picked && a.options.some(([, n]) => /^(place|tray|bird|bonus):/.test(n));
   const back = ui.big !== null && mine() && tabFor(a) === "mat" ? `<button class="go back" data-big="${ui.seat}">Show your mat</button>` : "";
-  const taken = ui.mode === "replay" && a.chosen !== undefined ? named(a.options.find((o) => o[0] === a.chosen)?.[2] || "") : "";
+  const taken = ui.mode === "replay" && !kept() && a.chosen !== undefined ? named(a.options.find((o) => o[0] === a.chosen)?.[2] || "") : "";
   return `<div class="qbox"><div class="qs"><p class="q">${name}${esc(q)}</p>
       ${a.source ? `<p class="src p-${bird(a.source.bird).power?.color}"><b>${esc(bird(a.source.bird).name)}</b> ${esc(a.source.text)}</p>` : ""}
       ${taken ? `<p class="taken">Chose: ${esc(taken)}</p>` : pick && mine() ? `<p class="how">${HOW[a.kind] || "Choose one of the marked ones"}</p>` : ""}</div>
-    <div class="bt">${taken ? "" : back + buttonsHtml(a)}${again}${undo}</div></div>`;
+    <div class="bt">${taken || ui.demo ? "" : back + buttonsHtml(a)}${again}${undo}</div></div>`;
 }
 // While others' moves are shown: this one in words, and the bird whose power it is.
 function toldHtml(v) {
@@ -463,11 +473,13 @@ function tableHtml() {
   // after looking around on another tab: the way back to the answer
   const there = mine() && asksMe() ? tabFor(ask()) : null;
   const tabs = `<nav class="tabs">${TABS.map(([id, label]) => `<button data-tab="${id}" aria-current="${ui.tab === id}"${id === there && id !== ui.tab ? ` class="there" aria-description="Your answer is here"` : ""}>${ui.mode === "play" && ui.onAct && (few() || id !== "opp") ? label : { mat: esc(who(me)), opp: few() ? esc(who(look)) : "Others" }[id] || label}${id === "hand" && v.players[me].hand ? ` ${v.players[me].hand.length}` : ""}</button>`).join("")}</nav>`;
-  const mat = `<section class="own" data-seat="${p}"><div class="hd">${headHtml(p)}${p === me ? "" : foodHtml(v.players[p].food)}</div>${matHtml(p)}</section>`;
+  const mat = `<section class="own" data-seat="${p}"><div class="hd">${headHtml(p)}${p === me && !ui.demo ? "" : foodHtml(v.players[p].food)}</div>${matHtml(p)}</section>`;
+  if (ui.demo && wide) return `<div class="wide"><div class="left">${stripHtml(small[0])}${mat}${askHtml()}</div></div>`;
   const side = `<aside class="side">${soundHtml()}${goalsHtml()}${feederHtml()}${trayHtml()}${bonusHtml(me)}${newsHtml()}</aside>`;
   const hand = `<section class="hand" data-seat="${me}"><div class="hand-l"><h3>${isYou(me) ? "Your food" : "Food"}</h3>${foodHtml(v.players[me].food, asksMe())}</div>${handHtml(me)}</section>`;
   if (wide) return `<div class="wide"><div class="left">${few() ? stripHtml(small[0]) : `<div class="opps">${small.map(stripHtml).join("")}</div>`}${mat}${askHtml()}${hand}</div>${side}</div>`;
-  const score = `<div class="slim${few() ? "" : " many"}">${[me, ...others(me)].map((q) => `<span class="${v.active === q ? "yes" : ""}">${esc(who(q))} <b>${v.players[q].score.total}</b></span>`).join("")}${!few() ? "" : `<small>${v.over ? "" : `Round ${v.round}, ${v.players[me].turns_left} turns left`}</small>`}${soundHtml()}</div>`;
+  const score = `<div class="slim${few() ? "" : " many"}">${[me, ...others(me)].map((q) => `<span class="${v.active === q ? "yes" : ""}">${esc(who(q))} <b>${v.players[q].score.total}</b></span>`).join("")}${!few() ? "" : `<small>${v.over ? "" : `Round ${v.round}, ${v.players[me].turns_left} turns left`}</small>`}${ui.demo ? "" : soundHtml()}</div>`;
+  if (ui.demo) return `<div class="narrow">${score}<div class="body">${mat}</div>${askHtml()}</div>`;
   const pick = few() ? "" : `<div class="looks">${others(me).map((q) => `<button data-look="${q}" aria-pressed="${q === look}">${esc(who(q))}</button>`).join("")}</div>`;
   const body = { mat, opp: pick + mat, table: side, hand }[ui.tab];
   return `<div class="narrow">${score}<div class="body">${body}</div>${askHtml()}${tabs}</div>`;
@@ -496,6 +508,7 @@ function draw() {
   const f = root.contains(document.activeElement) ? document.activeElement : null;
   const again = f && ["data-act", "data-pick", "data-keep", "data-food", "data-bonus", "data-tab", "data-look", "data-play"].filter((k) => f.hasAttribute(k)).map((k) => `[${k}="${CSS.escape(f.getAttribute(k))}"]`)[0];
   root.classList.toggle("sent", ui.sent);
+  root.classList.toggle("ws-demo", !!ui.demo);
   root.innerHTML = ui.view.setup ? setupHtml() : tableHtml();
   for (const [s, y, x] of keep) { const e = root.querySelector(s); if (e) { e.scrollTop = y; e.scrollLeft = x; } }
   if (again) root.querySelector(again)?.focus({ preventScroll: true });
@@ -687,11 +700,12 @@ function showAgain() {
   startFilm(base, frames, goal);
 }
 
-export function render(container, view, ctx, { seat = null } = {}) {
+export function render(container, view, ctx, { seat = null, demo = null } = {}) {
   stopFilm();
   if (ui.ctx !== ctx || ui.mode !== "replay") ui.seat = 0;
-  if (seat != null) ui.seat = seat;
-  Object.assign(ui, { mode: "replay", onAct: null, onUndo: null, locked: true, history: [] });
+  if (demo) ui.seat = 0;
+  else if (seat != null) ui.seat = seat;
+  Object.assign(ui, { mode: "replay", demo, onAct: null, onUndo: null, locked: true, history: [] });
   // all players choose at once in setup: show the one whose place this is
   const own = view.asks?.[ui.seat];
   show(container, own ? { ...view, ask: own } : view, ctx);
@@ -728,6 +742,6 @@ function settle(view, ctx, opts, container = ui.container) {
   const { seat = null, onAct = null, onUndo = null, locked = false, history = [] } = opts;
   const place = seat ?? (ui.ctx === ctx && ui.mode === "play" ? ui.seat : 0);
   if (place !== ui.seat) ui.setup = null;
-  Object.assign(ui, { mode: "play", opts, seat: place, onAct: seat == null ? null : onAct, onUndo, locked: seat == null || locked, history });
+  Object.assign(ui, { mode: "play", demo: null, opts, seat: place, onAct: seat == null ? null : onAct, onUndo, locked: seat == null || locked, history });
   show(container, view, ctx);
 }

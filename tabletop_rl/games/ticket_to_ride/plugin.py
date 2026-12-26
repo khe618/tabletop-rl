@@ -97,6 +97,7 @@ class TicketToRidePlugin:
         "image": "/static/games/ticket_to_ride.jpg",
         "tile": "/static/games/ticket_to_ride_tile.jpg",
         "sample": "@samples/ticket_to_ride/ttr3-selfplay_seed28.json",
+        "join": 110,     # turn 21: which of two routes to claim
         # rl.evaluate --greedy --games 1500 --seed 7000000: one seat against two of the same bot,
         # without thinking ahead; with it, 97.4% +/- 1.0 against the builders (docs/experiments/ttr-05)
         "bot": {
