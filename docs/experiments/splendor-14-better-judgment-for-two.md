@@ -58,4 +58,4 @@ positions known well. The gain is smaller with deeper thinking, which leans less
 The guess was still improving when training ended, so more of the same should give more.
 
 ## Next
-The same for Splendor with three and four. (Ticket to Ride with five gained nothing clear: ttr-08.)
+The same training gave no clear gain for Splendor with four (splendor-15) or Ticket to Ride with five (ttr-08).
