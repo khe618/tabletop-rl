@@ -49,16 +49,14 @@ Spending the later deals on the best moves only lost most of the gain (27.6% +/-
 ## Several workers for one move
 So the page shares each decision between two workers on phones and four on computers: each makes its own deals, and all
 of them draw the same conclusion from the averages (`in_page.Bot.play`, `static/python.js`). In Chromium on the 4-core
-cloud machine, milliseconds for the bots' moves at five tables from the middle of a game:
+cloud machine, milliseconds until the bots have all moved at five tables from the middle of a game:
 
 | Game | One worker | Two | Four |
 |---|---|---|---|
-| Carcassonne (8 futures from each worker) | 826, 1,835, 2,112, 2,521, 1,293 | 918, 1,914, 2,413, 2,701, 1,292 | 1,151, 2,442, 2,532, 2,663, 1,565 |
-| Catan (one: today's setting; else 8 deals each, 15 own moves) | 16, 762, 201, 1,374, 1,240 | 35, 2,031, 432, 2,670+, 2,802+ | 39, 2,262+, 444, 2,911+, 2,761+ |
+| Carcassonne (8 futures from each worker) | 814, 1,833, 2,103, 2,513, 1,290 | 865, 1,959, 2,344, 2,482, 1,240 | 937, 2,061, 2,385, 3,001, 1,311 |
+| Catan (one: today's setting; else 8 deals each, 15 own moves) | 17, 708, 214, 1,269, 1,246 | 26, 1,751, 422, 3,221, 3,141 | 47, 2,038, 427, 3,394, 4,530 |
 | Splendor (64 deals in all) | 540, 945, 1,489, 7, 299 | 275, 496, 781, 11, 157 | 211, 320, 437, 16, 141 |
 | 7 Wonders (32 deals in all) | 2,282, 7, 821, 437, 8 | 1,434, 11, 271, 220, 13 | 650, 20, 158, 188, 16 |
-
-"+": handed over the moves it had after 2.5 s, with more to come (some Carcassonne ones too).
 
 ## What doesn't, first look only
 
