@@ -48,7 +48,8 @@ def runs(cells: list[int]) -> str:
     return ", ".join(min(of(0, 1), of(1, 0), key=len))
 
 
-def event_text(e: dict) -> str:
+def event_text(e: dict, where: bool = False) -> str:
+    """``where``: with the squares, for the game log, which has no quilt."""
     k = e["kind"]
     if k == "advance":
         return f"advanced {many(e['spaces'], 'space')} for {many(e['spaces'], 'button')}"
@@ -56,7 +57,7 @@ def event_text(e: dict) -> str:
         g = PIECES[e["patch"]]
         return f"bought the {NAMES[e['patch']]} for {many(g['cost'], 'button')}"
     if k == "place":
-        return f"placed the {NAMES[e['piece']]} on {runs(e['cells'])}"
+        return f"placed the {NAMES[e['piece']]}" + (f" on {runs(e['cells'])}" if where else "")
     if k == "income":
         return f"got {many(e['buttons'], 'button')} of income"
     if k == "leather":
@@ -222,10 +223,10 @@ class PatchworkPlugin:
         }
 
     @staticmethod
-    def _events(env: PatchworkEnv) -> list[str]:
+    def _events(env: PatchworkEnv, where: bool = False) -> list[str]:
         if not env.events:
             return ["The patches are laid out in a circle"]
-        out = [f"{seat_label(e['p'])} {event_text(e)}" for e in env.events[-1]]
+        out = [f"{seat_label(e['p'])} {event_text(e, where)}" for e in env.events[-1]]
         return out + (["Game over"] if env.done else [])
 
     # ------------------------------------------------------------- the bot's odds
@@ -275,7 +276,7 @@ class PatchworkPlugin:
         return self._context(names)
 
     def play_events(self, prev: dict | None, env: PatchworkEnv, seat: int | None) -> list[str]:
-        return self._events(env)
+        return self._events(env, where=True)
 
     def play_view(self, env: PatchworkEnv, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
         v = self._view(env, step)

@@ -174,6 +174,7 @@
 :where(.game-catan) .ct-mv-card { display: grid; place-items: center; width: 38px; height: 50px; border: 2px solid #17274a; border-radius: 6px; background: #fffdf6; box-shadow: 0 5px 12px rgb(23 39 74 / .35); }
 :where(.game-catan) .ct-mv-card .ct-i { width: 30px; height: 30px; }
 :where(.game-catan) :is(.ct-mv-piece, .ct-mv-dev) .ct-i { display: block; width: 44px; height: 44px; filter: drop-shadow(0 6px 6px rgb(23 39 74 / .4)); }
+:where(.game-catan) .ct-mv-strip { display: block; filter: drop-shadow(0 6px 6px rgb(23 39 74 / .4)); }
 :where(.game-catan) .ct-mv-robber svg { display: block; width: 48px; height: 56px; filter: drop-shadow(0 8px 6px rgb(23 39 74 / .4)); }
 :where(.game-catan) .ct-mv-dice { display: flex; gap: 14px; }
 :where(.game-catan) .ct-mv-dice .ct-die { width: 78px; height: 78px; filter: drop-shadow(0 10px 12px rgb(23 39 74 / .45)); animation: ct-tumble .55s cubic-bezier(.2, .7, .3, 1); }
