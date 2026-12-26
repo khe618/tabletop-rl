@@ -45,7 +45,7 @@ function setBlind(on) {
   try { if (on) localStorage.setItem(BLIND, "1"); else localStorage.removeItem(BLIND); } catch { /* for this page only */ }
 }
 
-const ui = { box: null, ctx: null, view: null, me: 0, play: false, spectator: false, onAct: null, told: false, legal: [], picked: null, allPays: false, keep: new Set(), step: null, opts: {} };
+const ui = { box: null, ctx: null, view: null, me: 0, play: false, spectator: false, onAct: null, told: false, legal: [], picked: null, allPays: false, keep: new Set(), step: null, opts: {}, big: false };
 
 // ------------------------------------------------------------------ the map
 // Our own drawing of the country: the coasts, the Great Lakes, some mountains.
@@ -222,7 +222,7 @@ function draw() {
   const root = document.createElement("div");
   root.className = `game-ticket_to_ride ttr${ui.spectator ? " ttr-watching" : ""}${demo ? " ttr-demo" : ""}`;
   root.innerHTML = `<div class="ttr-grid">
-    <div class="ttr-map" data-at="map">${mapSvg(ctx, view, me, canBuild, nextRoutes)}</div>
+    <div class="ttr-map${ui.big && !demo ? " ttr-big" : ""}" data-at="map"><div class="ttr-pan">${mapSvg(ctx, view, me, canBuild, nextRoutes)}</div>${demo ? "" : `<button type="button" class="ttr-size" data-size>${ui.big ? "Whole map" : "Bigger map"}</button>`}</div>
     <div class="ttr-prompt${legal.length ? " ttr-yours" : ""}${ui.told ? " told ttr-told" : ""}" aria-live="polite">${promptHtml(ctx, view, legal, me)}</div>
     <div class="ttr-seats${view.players.length > 3 ? " ttr-many" : ""}">${view.players.map((_, p) => seatHtml(ctx, view, p, meSeat)).join("")}</div>
     <section class="ttr-table" aria-label="Cards on the table"><h3>On the table</h3><div class="ttr-row">${market}${pile("deck", "Deck", view.deck)}${pile("tickets", "Tickets", view.ticket_deck)}
@@ -231,9 +231,10 @@ function draw() {
     ${offer || `<section class="ttr-tickets"><h3>${ui.play ? "Your tickets" : "Tickets"}</h3>${tickets}</section>`}` : ""}
   </div>`;
   const old = box.querySelector(":scope > .game-ticket_to_ride");
-  const scroll = old?.scrollTop || 0;
+  const scroll = old?.scrollTop || 0, pan = old?.querySelector(".ttr-pan"), at = pan && [pan.scrollLeft, pan.scrollTop];
   if (old) old.replaceWith(root); else box.replaceChildren(root);
   root.scrollTop = scroll;
+  if (at) root.querySelector(".ttr-pan").scrollTo(...at);
   root.addEventListener("click", click);
   root.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && ui.picked != null) { ui.picked = null; draw(); }
@@ -282,7 +283,7 @@ function pick(route) {
 function click(e) {
   const near = nearest(e);
   if (near != null) { pick(near); return; }
-  const el = e.target.closest("[data-act], [data-keep], [data-more], [data-cancel], [data-blind], [data-seat], [data-route][role=button]");
+  const el = e.target.closest("[data-act], [data-keep], [data-more], [data-cancel], [data-blind], [data-size], [data-seat], [data-route][role=button]");
   if (!el) return;
   if (el.dataset.act != null) {
     const act = ui.onAct;
@@ -302,6 +303,12 @@ function click(e) {
     setBlind(!blind);
     draw();
     ui.box.querySelector("[data-blind]")?.focus();
+  } else if (el.dataset.size != null) {
+    ui.big = !ui.big;
+    draw();
+    const pan = ui.box.querySelector(".ttr-pan");
+    pan.scrollTo((pan.scrollWidth - pan.clientWidth) / 2, (pan.scrollHeight - pan.clientHeight) / 2);
+    ui.box.querySelector("[data-size]").focus();
   } else if (el.dataset.seat != null) { ui.me = +el.dataset.seat; draw(); }
   else pick(+el.dataset.route);
 }

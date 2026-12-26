@@ -22,7 +22,7 @@ const f1 = (v) => +v.toFixed(1);
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 const none = () => [0, 0, 0, 0, 0];
 const [HALF, SIDE] = [57, 33];     // half the width of a hex, and half its side
-const NARROW = 700;
+const NARROW = 700, LOW = 450;
 const SHOWN = .03;                 // odds below this aren't drawn
 const PIPS = (n) => 6 - Math.abs(7 - n);      // of the 36 ways two dice fall
 const dots = (n) => Array.from({ length: PIPS(n) }, (_, i) => `<circle cx="${f1((i - (PIPS(n) - 1) / 2) * 7.4)}" cy="12" r="2.8"/>`).join("");
@@ -238,13 +238,19 @@ function deskHtml() {
 }
 
 // ------------------------------------------------------------------ drawing
+// wide: the panel beside the island; low: a phone on its side, where cards and trading are in the panel too.
+function shape() {
+  const { box, opts } = ui, low = !opts.demo && box.clientHeight > 0 && box.clientHeight < LOW && box.clientWidth > box.clientHeight;
+  return { low, wide: opts.demo || low || (box.clientWidth || 1000) >= NARROW };
+}
+
 function draw() {
   const { box, opts, me, view } = ui, order = view.seats.map((_, k) => (me + k) % view.seats.length);
-  ui.wide = opts.demo ? true : (box.clientWidth || 1000) >= NARROW;
+  Object.assign(ui, shape());
   const root = document.createElement("div");
-  root.className = `game-catan ct${opts.demo ? " ct-demo" : ""}${ui.wide ? "" : " ct-tall"}`;
-  root.innerHTML = `<div class="ct-table" data-at="map">${barHtml()}${mapSvg()}</div>${opts.demo ? "" : deskHtml()}
-    <div class="ct-side">${promptHtml()}${order.map(seatHtml).join("")}</div>`;
+  root.className = `game-catan ct${opts.demo ? " ct-demo" : ""}${ui.low ? " ct-low" : ui.wide ? "" : " ct-tall"}`;
+  root.innerHTML = `<div class="ct-table" data-at="map">${barHtml()}${mapSvg()}</div>${opts.demo || ui.low ? "" : deskHtml()}
+    <div class="ct-side">${promptHtml()}${order.map((k, i) => seatHtml(k) + (ui.low && !i ? deskHtml() : "")).join("")}</div>`;
   const old = box.querySelector(":scope > .game-catan");
   const scroll = [old?.scrollTop || 0, old?.querySelector(".ct-side")?.scrollTop || 0], focus = old?.contains(document.activeElement) ? document.activeElement.dataset : null;
   if (old) old.replaceWith(root); else box.replaceChildren(root);
@@ -298,9 +304,9 @@ function sendNext() {
   if (m) send(m.index);
 }
 
-// The layout changes when the box becomes narrow or wide.
+// The layout changes with the shape of the box.
 const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
-  if (ui.box?.isConnected && !ui.opts.demo && ui.box.querySelector(":scope > .game-catan") && ui.wide !== (ui.box.clientWidth >= NARROW)) draw();
+  if (ui.box?.isConnected && !ui.opts.demo && ui.box.querySelector(":scope > .game-catan") && Object.entries(shape()).some(([k, on]) => ui[k] !== on)) draw();
 });
 
 function show(box, view, ctx, opts, more) {

@@ -235,6 +235,7 @@ class RevalidatedStatic(StaticFiles):
         resp = super().file_response(*args, **kwargs)
         resp.headers["Cache-Control"] = "no-cache"
         return resp
+PYTHON_TYPES = {".wasm": "application/wasm", ".mjs": "text/javascript", ".json": "application/json"}   # a page needs the right ones
 SAMPLES_PREFIX = "@samples/"   # URL prefix of the samples directory's logs
 UNKNOWN_FOR = 600.0            # seconds to remember that the database lacks a path
 MAX_UNKNOWN = 5000
@@ -813,7 +814,8 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
 
     @app.get("/api/play/ahead", include_in_schema=False)
     def play_ahead(game: str, bot: str, players: int | None = None) -> dict:
-        return _play(play.ahead, game, bot, players)
+        got = _play(play.ahead, game, bot, players)
+        return {**got, "table": _render_info(registry.by_name[game])}
 
     @app.post("/api/play/new")
     def play_new(request: Request, body: dict = Body(...)) -> dict:
@@ -878,9 +880,11 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     def brain(rel: str, v: str = "") -> Response:
         return _versioned(*_play(play.agents.network, rel), v)
 
+    def _keep(version: str, asked: str) -> str:
+        return "public, max-age=31536000, immutable" if asked == version else "no-cache"
+
     def _versioned(data: bytes, version: str, asked: str) -> Response:
-        keep = "public, max-age=31536000, immutable" if asked == version else "no-cache"
-        return Response(data, media_type="application/octet-stream", headers={"Cache-Control": keep})
+        return Response(data, media_type="application/octet-stream", headers={"Cache-Control": _keep(version, asked)})
 
     @app.post("/api/play/{sid}/undo")
     def play_undo(sid: str, body: dict = Body(...),
@@ -1169,6 +1173,20 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
     @app.get("/api/python/code.zip", include_in_schema=False)
     def python_code(v: str = "") -> Response:
         return _versioned(*browser.code(), v)
+
+    @app.get("/api/python/files/{v}/{name}", include_in_schema=False)
+    def python_file(request: Request, v: str, name: str) -> Response:
+        """Python itself for the page. The version is in the path because these files load each other
+        by name. Compressed here, so that it doesn't depend on what stands in front of the site."""
+        names, version = browser.files()
+        if name not in names:
+            raise HTTPException(404, "no such file")
+        headers = {"Cache-Control": _keep(version, v), "Vary": "Accept-Encoding"}
+        kind = PYTHON_TYPES.get(Path(name).suffix, "application/octet-stream")
+        gz = "gzip" in request.headers.get("accept-encoding", "") and browser.packed(name)
+        if gz:
+            return FileResponse(gz, media_type=kind, headers={**headers, "Content-Encoding": "gzip"})
+        return FileResponse(browser.FILES / name, media_type=kind, headers=headers)
 
     @app.get("/api/python/network/{rel:path}", include_in_schema=False)
     def python_network(rel: str, v: str = "") -> Response:

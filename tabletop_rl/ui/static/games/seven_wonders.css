@@ -930,7 +930,7 @@
 :where(.game-seven_wonders) .sw-ph .paychip .coin { --s: 22px; }
 :where(.game-seven_wonders) .sw-ph .paychip .coin b { font-size: 13px; }
 
-:where(.game-seven_wonders) .ph-handrow { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+:where(.game-seven_wonders) .ph-handrow { position: relative; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
 :where(.game-seven_wonders) .sw-ph .hand {
   --cw: 104px; width: max-content; min-width: 100%; box-sizing: border-box; overflow: visible;
   justify-content: flex-start; align-items: flex-end; padding: 10px 10px 8px;
@@ -946,3 +946,17 @@
 :where(.game-seven_wonders) .sw-ph .pop-cards { flex: 1 1 auto; max-height: none; --cw: 96px; justify-content: center; align-content: flex-start; }
 :where(.game-seven_wonders) .sw-ph .pop-cards .card { --cw: 96px; }
 :where(.game-seven_wonders) .sw-ph .pop-x { width: 44px; height: 44px; font-size: 22px; }
+
+/* a phone on its side: the hand and its choices beside the seats, not over them */
+:where(.game-seven_wonders).sw-viewport.phone.low .sw-ph:has(.ph-dock) {
+  display: grid; grid-template: "bar dock" auto "seats dock" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.2fr);
+}
+:where(.game-seven_wonders).low .ph-bar { grid-area: bar; padding: 3px 8px; }
+:where(.game-seven_wonders).low .ph-disc { min-height: 38px; }
+:where(.game-seven_wonders).low .ph-scroll { grid-area: seats; }
+:where(.game-seven_wonders).low .ph-dock { grid-area: dock; min-height: 0; overflow-y: auto; border-radius: 0; box-shadow: -4px 0 12px rgba(16, 35, 29, .3); }
+:where(.game-seven_wonders).low .ph-sheet::before { display: none; }
+:where(.game-seven_wonders).low .ph-handrow { flex: none; margin-top: auto; }
+:where(.game-seven_wonders).low .sw-ph .hand { --cw: 88px; padding-top: 6px; }
+:where(.game-seven_wonders).low .sw-ph .hand .hc:has(.selected) { --cw: 94px; }
+:where(.game-seven_wonders).low .sw-ph .act { min-height: 44px; font-size: 15px; }

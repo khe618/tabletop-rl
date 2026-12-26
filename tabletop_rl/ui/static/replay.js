@@ -187,7 +187,9 @@ function go(step, seat = ui.sitAt) {
   let active = -1;
   ui.data.views.forEach((v, i) => { if (v.marker && i <= ui.step) active = i; });
   for (const b of $("markers").querySelectorAll("button")) {
-    b.classList.toggle("active", Number(b.dataset.step) === active);
+    const on = Number(b.dataset.step) === active, row = b.parentElement;
+    if (on && !b.classList.contains("active")) row.scrollLeft = b.offsetLeft - (row.clientWidth - b.offsetWidth) / 2;     // a strip on phones
+    b.classList.toggle("active", on);
   }
   const ev = view.events || [];
   $("events").innerHTML = ev.length ? ev.map((e) => `<li>${esc(e)}</li>`).join("")
