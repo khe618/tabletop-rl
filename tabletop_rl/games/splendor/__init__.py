@@ -15,5 +15,6 @@ from .plugin import PLUGIN, SplendorPlugin
 VEC_ENV_FACTORY = "tabletop_rl.games.splendor.vec_env:SplendorVecEnv"
 LOOKAHEAD_FACTORY = "tabletop_rl.games.splendor.lookahead:Lookahead"
 ANALYSIS_FACTORY = "tabletop_rl.games.splendor.analysis:Analyst"
+ENGINE = "splendor_core"       # the module that a web page needs too (ui/browser.py)
 
 __all__ = ["ANALYSIS_FACTORY", "ENV_FACTORY", "LOOKAHEAD_FACTORY", "VEC_ENV_FACTORY", "SplendorEnv", "SplendorPlugin", "PLUGIN"]

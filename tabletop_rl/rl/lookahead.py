@@ -28,6 +28,8 @@ class Lookahead:
         self.seconds = float(seconds)
         self._search = searcher
         self._lock = threading.Lock()       # the search reuses its buffers
+        self.rest = REST        # a page sets less (ui/in_page.py); doubles up to REST while moves keep taking too long
+        self._again = 0
         self._rest = 0
         self.moves = self.late = self.failed = 0
         self.total = self.longest = 0.0
@@ -60,13 +62,14 @@ class Lookahead:
                 return None
             took = time.perf_counter() - t0
             self.moves += 1
+            self._again = 0
             self.total += took
             self.longest = max(self.longest, took)
             return better[0]
         except TimeoutError:
             self.late += 1
-            self._rest = REST
-            log.warning("thinking ahead took over %.1f s; the next %d moves go without", self.seconds, REST)
+            self._rest = self._again = min(REST, 2 * self._again or self.rest)
+            log.warning("thinking ahead took over %.1f s; the next %d moves go without", self.seconds, self._rest)
         except Exception:  # noqa: BLE001 - never cost anyone the game
             self.failed += 1
             log.exception("thinking ahead failed")

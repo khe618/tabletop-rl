@@ -11,7 +11,13 @@ It takes seconds on a PC and minutes on a small server, so it keeps up with
 games while people play them (``follow``, ``finish``) and the review is there, or
 nearly, when the game ends. What it knows of an unfinished game never leaves
 this module: it would tell a player how good their options are. Other games are
-gone over when somebody opens them. It does one thing at a time, and stands
+gone over when somebody opens them.
+
+A page that can does this itself instead (``browser.py``): it says so when it asks (``get``) and
+gets a ``job``, or with its moves while the game is played (``Session.reviews`` in ``play.py``), and then nothing is
+done here. ``offer`` takes the result from a player of the game.
+
+It does one thing at a time, and stands
 aside while a bot in a live game is thinking. The result is kept beside the logs and, if there is one,
 in the database. A log may also carry it (``raw["analysis"]``: the samples do).
 """
@@ -19,9 +25,9 @@ in the database. A log may also carry it (``raw["analysis"]``: the samples do).
 from __future__ import annotations
 
 import hashlib
-import importlib
 import json
 import logging
+import math
 import os
 import threading
 import time
@@ -29,9 +35,10 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
-from tabletop_rl.rl.env import GAMES_PACKAGE, make_env
+from tabletop_rl.rl.env import game_attr, make_env
 
-from .play import table_size
+from . import browser
+from .play import AGENT_PREFIX, table_size
 from .saved import SavedGames, Unavailable
 
 log = logging.getLogger(__name__)
@@ -60,6 +67,33 @@ def still_true(known: dict, raw: dict) -> dict:
             "moves": {i: m for i, m in (known.get("moves") or {}).items() if int(i) < same}}
 
 
+def checked(block: Any, raw: dict, by: str) -> dict:
+    """The block of a finished game as a player's page sent it, with nothing in it that an
+    analyst couldn't have written; ValueError if something is off."""
+    seats, last = table_size(raw, 0), len(raw["actions"])
+    steps = {(int(i), int(p)) for p, at in ((raw.get("review") or {}).get("steps") or {}).items() for i in at}
+    number = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)  # noqa: E731
+    wins, moves = {}, {}
+    if not isinstance(block, dict) or not isinstance(block.get("wins"), dict) or not isinstance(block.get("moves"), dict):
+        raise ValueError("a block has wins and moves")
+    for i, x in block["wins"].items():
+        if not 0 <= int(i) <= last or not isinstance(x, list) or not all(number(w) and 0 <= w <= 1 for w in x) \
+                or (seats and len(x) != seats) or abs(sum(x) - 1) > 0.01:
+            raise ValueError(f"no win chances: {i}")
+        wins[str(int(i))] = x
+    if str(last) not in wins:
+        raise ValueError("the end is missing")
+    for i, at in block["moves"].items():
+        for p, worth in at.items():
+            if (int(i), int(p)) not in steps or not 0 < len(worth) <= 64:
+                raise ValueError(f"not a reviewed decision: {i}, {p}")
+            for a, x in worth.items():
+                if int(a) < 0 or not isinstance(x, list) or len(x) != 3 or not all(number(w) and 0 <= w <= 1 for w in x):
+                    raise ValueError(f"not what a move is worth: {i}, {p}")
+            moves.setdefault(str(int(i)), {})[str(int(p))] = {str(int(a)): x for a, x in worth.items()}
+    return {"v": VERSION, "by": by, "wins": wins, "moves": moves}
+
+
 class Analyses:
     def __init__(self, root: Path, play, saved: SavedGames | None = None):
         self.root, self.play, self.saved = Path(root) / FOLDER, play, saved
@@ -74,9 +108,11 @@ class Analyses:
         self._closing = False
 
     # ------------------------------------------------------------- asking
-    def get(self, rel: str, game: str, raw: dict) -> dict:
+    def get(self, rel: str, game: str, raw: dict, here: bool = False) -> dict:
         """``{"state": "done" | "working" | "off", "progress", "block"}``.
-        Starts the work if nobody has yet; ``block`` may be partial or None."""
+        Starts the work if nobody has yet; ``block`` may be partial or None.
+        ``here``: the page would rather do it itself. Then, unless it is done, the state is
+        ``yours`` if it can, and ``job`` what it needs."""
         if isinstance(raw.get("analysis"), dict):
             return {"state": "done", "progress": 1.0, "block": raw["analysis"]}
         key = self._key(rel, raw)
@@ -88,6 +124,13 @@ class Analyses:
                 if block is not None:
                     self._keep(key, block)
                 hit = self._known(key)
+        if here and (hit is None or hit["state"] == "working"):
+            job = self._job(game, raw)
+            if job:
+                return {"state": "yours", "progress": 0.0, "block": None, "job": job}
+        if hit is None:
+            with self._cv:
+                hit = self._known(key)
                 if hit is None:
                     if self._factory(game, raw) is None or len(self._queue) >= MAX_QUEUE or self._closing:
                         return {"state": "off", "progress": 0.0, "block": None}
@@ -95,6 +138,29 @@ class Analyses:
                     self._wake()
                     hit = self._known(key)
         return hit
+
+    def _job(self, game: str, raw: dict) -> dict | None:
+        if self._factory(game, raw) is None:
+            return None
+        bot = self._bots(game, raw)[0]["id"]
+        rel = bot.removeprefix(AGENT_PREFIX)
+        needs = browser.needs(game, rel, self.play.agents.resolve(rel))
+        return needs and {**needs, "by": bot, "log": raw}
+
+    def offer(self, rel: str, game: str, raw: dict, block: Any) -> bool:
+        """Keep what a player's page worked out (ValueError if it can't be right), unless
+        the game has its analysis already."""
+        if self.peek(rel, raw) is not None:
+            return False
+        if self._factory(game, raw) is None:
+            raise ValueError("this game has no analysis")
+        block = checked(block, raw, self._bots(game, raw)[0]["id"])
+        key = self._key(rel, raw)
+        with self._cv:
+            self._queue.pop(key, None)
+            self._keep(key, block)
+        self._store(rel, {**block, "of": fingerprint(raw)})
+        return True
 
     def peek(self, rel: str, raw: dict) -> dict | None:
         """The finished block of a log if there is one; starts nothing."""
@@ -164,11 +230,7 @@ class Analyses:
         """The game's analyst class, or None if it, its native module or a
         trained bot for this many players is missing here."""
         try:
-            path = getattr(importlib.import_module(f"{GAMES_PACKAGE}.{game}"), "ANALYSIS_FACTORY", None)
-            if not path or not self._bots(game, raw):
-                return None
-            mod, _, attr = path.partition(":")
-            return getattr(importlib.import_module(mod), attr)
+            return game_attr(game, "ANALYSIS_FACTORY") if self._bots(game, raw) else None
         except ImportError as e:
             log.warning("no move analysis for %s here (%s)", game, e)
             return None

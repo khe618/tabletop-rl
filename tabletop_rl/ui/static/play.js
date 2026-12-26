@@ -8,7 +8,7 @@
 // share on one screen can't be started here any more, but those begun earlier, or over
 // the API, still open: a "pass the device" screen comes between their players, so
 // nobody sees another's hand. Bots move on the server as soon as they are pending, or
-// think in this browser if they can (thinker.js). A finished game is saved as a log, to
+// think in this browser if they can (thinker.js, python.js). A finished game is saved as a log, to
 // watch at /watch/game.
 //
 // The server gives each game a secret token when it is created; seat views
@@ -17,6 +17,7 @@
 
 import { $, afterMoment, BOT, botOptionsHtml, countPickerHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, playersText, reviewLink, SAVED_NOTE, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
 import { accountName } from "./account.js";
+import { botsReady, canReview, played, playOn, prepareBots, reviewSoon } from "./python.js";
 import { createRoom, roomName } from "./room.js";
 import { prepare, ready, think } from "./thinker.js";
 
@@ -127,6 +128,29 @@ function seatsFor(kept, n, bots) {
 
 const loadBots = (game, n) => api(`/api/play/bots?game=${encodeURIComponent(game.name)}&players=${n}`);
 
+// While someone is still choosing: load what this table's bots need to think in this browser
+// (python.js), so that they are ready sooner. Waits a moment, for people who look around.
+const warm = { key: null, timer: 0 };
+const warmKey = (game, seats) => {
+  const bots = new Set(seats.filter((s) => s.kind !== "you").map((s) => (s.kind === "bot" ? s.bot : null)));
+  return bots.size === 1 && !bots.has(null) ? `game=${encodeURIComponent(game.name)}&players=${seats.length}&bot=${encodeURIComponent([...bots][0])}` : null;
+};
+function warmUp(game, seats, current) {
+  clearTimeout(warm.timer);
+  const key = warmKey(game, seats);
+  if (!key || key === warm.key || navigator.connection?.saveData) return;
+  warm.timer = setTimeout(async () => {
+    try {
+      if (!current()) return;
+      const got = await api(`/api/play/ahead?${key}`);
+      if (!current()) return;
+      warm.key = key;
+      prepare(got.brains);
+      prepareBots(got.python);
+    } catch { /* the game asks again */ }
+  }, 800);
+}
+
 // Seats of kind "you", "bot" or "friend". Unnamed trained bots are called by their run, or just "Bot" when there is only one kind
 // (the server numbers those with the same name); the server's own default is a file name.
 async function deal(game, seats, bots, name, options = {}) {
@@ -136,7 +160,7 @@ async function deal(game, seats, bots, name, options = {}) {
     const b = bots.find((x) => x.id === s.bot);
     return { kind: "bot", bot: s.bot, name: b?.kind === "agent" ? only ? "Bot" : `Bot ${b.run}` : "" };
   });
-  const data = await api("/api/play/new", { game: game.name, seats: body, options, browser: ready() });
+  const data = await api("/api/play/new", { game: game.name, seats: body, options, browser: warm.key === warmKey(game, seats) && botsHere() });
   saveToken(data.id, data.token);
   await startWith(data);
 }
@@ -184,6 +208,9 @@ function leaveGameOnly() {
   stopWaiting();
   st.id = null;
   st.shown = null;
+  clearTimeout(warm.timer);
+  warm.key = null;
+  prepareBots(null);
   st.status = null;
 }
 
@@ -304,6 +331,7 @@ async function drawTable(L) {
     if (current()) await drawTable(L);
     return;
   }
+  warmUp(game, seats, () => current() && st.id === null);
   onSubmit(form, friends ? "Creating…" : "Dealing…", friends ? "Could not create the game" : "Could not start", async () => {
     const who = L.who.trim(), options = readChoices(game, form);
     if (friends && !who) {
@@ -369,10 +397,12 @@ async function startWith(data, resumed = false) {
   st.ctx = data.context;
   st.status = data;
   st.shown = null;
+  st.drawn = null;           // the step on screen
   st.seen = new Map();
   st.overDismissed = false;
   shell.setRulesGame?.(data.game);
   prepare(data.brains);
+  prepareBots(data.done ? null : data.python);
   st.renderer = await loadGame(data);
   document.body.classList.remove("mode-setup");
   history.replaceState(null, "", `#play=${encodeURIComponent(data.id)}`);
@@ -386,7 +416,12 @@ const humans = () => st.status.seats.map((s, i) => (s.kind === "human" ? i : -1)
 const seatName = (p) => st.status.seats[p].name;
 
 async function next(forcePass = false) {
-  if (st.status.thinking && !(await botsThink())) return;
+  const turn = st.turn = {}, shown = st.shown, step = st.drawn;
+  if (st.status.thinking) {
+    if (!(await botsThink()) || st.turn !== turn) return;       // a newer one has taken over
+    // they chose at the same time as this person, who may be in the middle of it
+    if (st.shown !== null && st.shown === shown && st.drawn === step && st.status.step === step && st.status.waiting.includes(shown)) return;
+  }
   const s = st.status;
   const hs = humans();
   let seat;
@@ -400,31 +435,53 @@ async function next(forcePass = false) {
   }
   st.shown = seat;
   await showSeat(seat);
+  // two answers crossed on their way: the table waits for the bots after all
+  if (st.turn === turn && st.status?.thinking && !st.thinkers) await next();
 }
 
+// Bots of this game can think in this browser: small ones (thinker.js) or in Python (python.js).
+const botsHere = () => ready() || botsReady();
+
 // The table waits for bots that think in this browser: show it, and send their
-// moves. False if another game or another move has taken over meanwhile.
+// moves. False if another game has taken over meanwhile.
 async function botsThink() {
   const id = st.id, hs = humans();
   const seat = st.shown ?? (hs.length === 1 ? hs[0] : null);
-  if (seat !== null) {
+  if (seat !== null && !(st.drawn === st.status.step && st.shown === seat && st.status.waiting.includes(seat))) {
     st.shown = seat;
     await showSeat(seat);
   }
+  if (st.id !== id) return false;
+  // people who choose at the same time may do so while the bots think: one loop for all
+  if (st.thinkers?.id !== id) {
+    const run = { id };
+    st.thinkers = run;
+    run.done = theyThink(id).finally(() => { if (st.thinkers === run) st.thinkers = null; });
+  }
+  await st.thinkers?.done;
+  return st.id === id;
+}
+
+async function theyThink(id) {
   while (st.id === id && st.status.thinking) {
     const t = st.status.thinking;
-    const move = await think(t);
-    if (st.id !== id || st.status.step !== t.step) return false;
+    let moves = null;
+    if (t.position) {
+      const move = await think(t);
+      moves = move && [{ seat: t.seat, ...move }];
+    } else if (t.table) moves = await playOn(t.table);
+    if (st.id !== id) return;
+    if (st.status.step !== t.step) continue;         // taken back meanwhile
     try {
-      st.status = await ask(id, "/bot", { step: t.step, move });
+      st.status = await ask(id, "/bot", { step: t.step, moves });
     } catch (e) {
-      if (st.id !== id || noGame(e)) return false;
+      if (st.id !== id || noGame(e)) return;
       // refused: let the server choose. Else it was sent twice, or taken back
       // meanwhile: go by the server's table
-      st.status = await (e.status === 400 ? ask(id, "/bot", { step: t.step, move: null }) : ask(id, ""));
+      st.status = await ask(id, "");
+      if (e.status === 400 && st.status.thinking) st.status = await ask(id, "/bot", { step: st.status.step, moves: null });
     }
   }
-  return st.id === id;
 }
 
 function showPass(seat) {
@@ -456,6 +513,7 @@ async function showSeat(seat) {
   if (st.id !== id || st.shown !== seat) return;   // a newer screen took over meanwhile
   st.status = data.status;
   st.seen.set(seat, data.status.step);
+  st.drawn = data.status.step;
   const s = data.status;
   const mine = !s.done && s.waiting.includes(seat);
   try {
@@ -472,6 +530,12 @@ async function showSeat(seat) {
         : `Waiting for ${others.join(", ") || "the others"}`;
   setDrawer({ events: data.history, thinking: s.done && s.log_path ? reviewLink(s, seat) : "", final: s.done ? s.final : null });
   if (s.done) {
+    prepareBots(null);       // makes room for the review
+    if (s.log_path && s.reviewed.length && st.reviewing !== id) {
+      st.reviewing = id;
+      played(s.log_path, { play: id, token: st.token });
+      reviewSoon(s.log_path, () => st.active && st.id === id);
+    }
     if (!st.overDismissed) showOver();
   }
 }
@@ -488,7 +552,7 @@ async function send(seat, what, body, failed) {
   try {
     const status = await untilAnswered(() => {
       asked++;
-      return api(`/api/play/${encodeURIComponent(id)}/${what}`, { ...body, step, ...(what === "act" ? { browser: ready() } : {}) }, st.token);
+      return api(`/api/play/${encodeURIComponent(id)}/${what}`, { ...body, step, ...(what === "act" ? { browser: botsHere(), reviews: canReview() } : {}) }, st.token);
     }, { alive: () => st.active && st.id === id, tell });
     if (st.id !== id) return;
     st.status = status;

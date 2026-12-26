@@ -592,16 +592,25 @@ class RoomManager:
             self._after_step(room)
 
     def act(self, room: Room, token: str | None, index: int, then: list[int] | None = None,
-            step: int | None = None) -> int:
-        """The move ``index`` by the seat whose token is ``token``; returns that seat."""
+            step: int | None = None, reviews: bool = False) -> int:
+        """The move ``index`` by the seat whose token is ``token``; returns that seat
+        (``reviews``: as in ``PlayManager.act``)."""
         with room.lock:
             seat = self.require_seat(room, token)
             if room.state != "playing":
                 raise PlayError("there is no game in progress", 409)
             self._seen(room, seat)
-            self.play.act(room.session, seat, index, then, step)
+            self.play.act(room.session, seat, index, then, step, reviews=reviews)
             self._after_step(room)
             return seat
+
+    def played(self, rid: str, token: str | None, log_path: str) -> bool:
+        """Is ``token`` a seat's in the room whose game was saved as ``log_path``?"""
+        room = self.rooms.get(rid)
+        if room is None:
+            return False
+        with room.lock:
+            return bool(room.session and room.session.log_path == log_path and self.seat_of(room, token) is not None)
 
     def undo(self, room: Room, token: str | None, step: int | None = None) -> int:
         """Take back the last move of the seat whose token is ``token``."""
