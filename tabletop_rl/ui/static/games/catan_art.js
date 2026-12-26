@@ -50,3 +50,4 @@ export const seatIcon = (p, what) => `<svg class="ct-i" viewBox="${{ house: "-15
 
 const DOTS = [[], [[0, 0]], [[-6, -6], [6, 6]], [[-6, -6], [0, 0], [6, 6]], [[-6, -6], [6, -6], [-6, 6], [6, 6]], [[-6, -6], [6, -6], [0, 0], [-6, 6], [6, 6]], [[-6, -7], [6, -7], [-6, 0], [6, 0], [-6, 7], [6, 7]]];
 export const die = (n) => `<svg class="ct-die" viewBox="-14 -14 28 28" role="img" aria-label="${n}"><rect x="-12.500" y="-12.500" width="25" height="25" rx="5" fill="#fff" ${k}/>${DOTS[n].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.600" fill="${INK}"/>`).join("")}</svg>`;
+export const cardIcon = () => `<svg class="ct-i" viewBox="-16 -16 32 32" role="img" aria-label="development cards"><rect x="-9" y="-13" width="18" height="26" rx="3" fill="#8a6fc4" stroke="${INK}" stroke-width="1.800"/><path d="M0-7l2 5 5 .500-4 3 1.500 5L0 3.500-4.500 6.500-3 1.500l-4-3 5-.500z" fill="#fff"/></svg>`;

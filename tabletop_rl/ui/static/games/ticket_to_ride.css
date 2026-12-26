@@ -4,11 +4,13 @@
    means "lit": cities on your tickets, and what you can do now. Every selector starts
    with :where(.game-ticket_to_ride), the class of the renderer's root element. */
 
-:where(.game-ticket_to_ride).ttr {
+:where(.game-ticket_to_ride):is(.ttr, .fly-layer) {
   --sea: #1d4450; --land: #e6e8d6; --shoal: #3b7480; --ink: #14272c; --soft: #4d6165;
   --panel: #f4f5ec; --line: #c6ccb8; --gold: #f3b63a; --gold-2: #8a5a00; --on-sea: #eef4ee;
   --c0: #c5322b; --c1: #e8781e; --c2: #ecc21c; --c3: #4f9a3a; --c4: #2c7bbd; --c5: #e08bbd; --c6: #fdfdfb; --c7: #2b2f33; --c8: #f3b63a; --grey: #a3a89c;
   --s0: #00766c; --s1: #a3156e; --s2: #43309c; --s3: #7a4a12; --s4: #54606a;
+}
+:where(.game-ticket_to_ride).ttr {
   position: absolute; inset: 0; overflow: auto; container-type: size; background: var(--sea); color: var(--ink);
   font: 400 14px/1.35 "Overpass", "Segoe UI", system-ui, sans-serif;
 }
@@ -23,7 +25,9 @@
 
 /* map */
 :where(.game-ticket_to_ride) .ttr-map { grid-area: map; min-height: 0; }
+:where(.game-ticket_to_ride) .ttr-pan { height: 100%; }
 :where(.game-ticket_to_ride) .ttr-map svg { display: block; width: 100%; height: 100%; }
+:where(.game-ticket_to_ride) .ttr-size { display: none; }
 :where(.game-ticket_to_ride) .ttr-shoal { fill: none; stroke: var(--shoal); stroke-width: 20; stroke-linejoin: round; opacity: .55; }
 :where(.game-ticket_to_ride) .ttr-land { fill: var(--land); stroke: #fbfbf2; stroke-width: 2.5; }
 :where(.game-ticket_to_ride) .ttr-hill { fill: none; stroke: #b9c0a2; stroke-width: 2; stroke-linecap: round; }
@@ -202,6 +206,7 @@
   :where(.game-ticket_to_ride) .ttr-map { order: -2; margin: 0 -6px; }
   :where(.game-ticket_to_ride) .ttr-prompt, :where(.game-ticket_to_ride) .ttr-map { flex: none; }
   :where(.game-ticket_to_ride) .ttr-map svg { height: auto; }
+  :where(.game-ticket_to_ride).ttr:not(.ttr-demo) .ttr-pan { height: auto; }
   :where(.game-ticket_to_ride) .ttr-table { order: 1; } :where(.game-ticket_to_ride) .ttr-hand { order: 2; } :where(.game-ticket_to_ride) .ttr-tickets, :where(.game-ticket_to_ride) .ttr-offer { order: 3; } :where(.game-ticket_to_ride) .ttr-seats { order: 4; overflow: visible; }
   :where(.game-ticket_to_ride) .ttr-offer { order: 0; }
   :where(.game-ticket_to_ride) .ttr-city text { font-size: 18px; stroke-width: 5px; }
@@ -210,6 +215,12 @@
   :where(.game-ticket_to_ride) .ttr-tickets ul, :where(.game-ticket_to_ride) .ttr-offer .ttr-held { max-height: none; }
   :where(.game-ticket_to_ride) .ttr-ticket { min-height: 42px; }
   :where(.game-ticket_to_ride) .ttr-blind { min-height: 44px; }
+}
+/* a phone held upright: the names of the cities are small, so the map can be twice as large */
+@container (max-width: 600px) {
+  :where(.game-ticket_to_ride) .ttr-size { display: block; min-height: 40px; margin: 4px 6px -6px auto; padding: 0 14px; border: 1px solid var(--shoal); border-radius: 8px; background: none; color: var(--on-sea); font-size: 14px; }
+  :where(.game-ticket_to_ride) .ttr-big .ttr-pan { max-height: 58cqh; overflow: auto; overscroll-behavior-x: contain; }
+  :where(.game-ticket_to_ride) .ttr-big svg { width: 200%; }
 }
 /* the home page's board: a wide, low box that shows the whole map and the front seat's cards */
 @container (min-width: 600px) and (max-height: 640px) {
@@ -229,3 +240,9 @@
 @media (prefers-reduced-motion: no-preference) {
   :where(.game-ticket_to_ride) .ttr-card, :where(.game-ticket_to_ride) .ttr-pile { transition: transform .12s ease-out; }
 }
+
+/* the others' turns, told step by step, and what ticket_to_ride_motion.js moves over the table */
+:where(.game-ticket_to_ride) .ttr-told { background: #1f5262; }
+:where(.game-ticket_to_ride) .ttr-mv-card { width: 80px; filter: drop-shadow(0 4px 8px rgba(20, 39, 44, .5)); }
+:where(.game-ticket_to_ride) .ttr-mv-card .ttr-shape { display: none; }
+:where(.game-ticket_to_ride) .ttr-mv-car i { display: block; border: 1.5px solid #fff; border-radius: 3px; background: var(--c); box-shadow: 0 2px 5px rgba(20, 39, 44, .6); }

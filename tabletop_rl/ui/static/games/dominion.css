@@ -152,3 +152,20 @@
   :where(.game-dominion).do-demo .do-choices { padding: 6px; }
   :where(.game-dominion).do-demo .do-choices .do-card { width: 92px; }
 }
+
+/* the others' turns, told step by step, and what dominion_motion.js moves over the table */
+:where(.game-dominion) .do-told { background: #35513f; color: #fff; }
+:where(.game-dominion) .do-told .do-go { background: var(--paper); }
+:where(.game-dominion) :is(.do-mv-card, .do-mv-back) { width: 88px; height: 62px; border: 3px solid #fbf9f3; border-radius: 7px; overflow: hidden; background: #6b3f86; box-shadow: 0 6px 16px rgb(29 42 53 / .45); }
+:where(.game-dominion) .do-mv-card .do-art { width: 100%; height: 100%; aspect-ratio: auto; border: 0; }
+:where(.game-dominion) .do-mv-back { width: 40px; height: 54px; background: repeating-linear-gradient(45deg, #2e5f8f 0 5px, #3b72a6 5px 10px); }
+:where(.game-dominion) .do-mv-got { border-color: #eab030; }
+:where(.game-dominion) .do-mv-gone { border-color: #b8322f; filter: grayscale(.8); }
+:where(.game-dominion) .do-mv-shown { width: 150px; height: 104px; }
+:where(.game-dominion) .do-mv-coin .do-i { display: block; width: 30px; height: 30px; filter: drop-shadow(0 3px 4px rgb(29 42 53 / .4)); }
+:where(.game-dominion) .do-mv-held { --paper: #fbf9f3; --edge: #b9c4b9; --ink: #1d2a35; --mark: #eab030; width: 220px; color: #1d2a35; font: 400 15px/1.35 "Source Sans 3", "Segoe UI", system-ui, sans-serif; filter: drop-shadow(0 14px 28px rgb(29 42 53 / .5)); }
+:where(.game-dominion) .do-mv-held .do-name { font-size: 18px; }
+:where(.game-dominion) .do-mv-held .do-text { font-size: 15px; }
+:where(.game-dominion) .do-mv-mix { animation: do-mix .6s ease-in-out; }
+@keyframes do-mix { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+@media (prefers-reduced-motion: reduce) { :where(.game-dominion) .do-mv-mix { animation: none; } }

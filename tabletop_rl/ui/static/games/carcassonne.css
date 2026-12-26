@@ -4,8 +4,10 @@
    what you can do now. Every selector starts with :where(.game-carcassonne), the class of
    the renderer's root element. */
 
-:where(.game-carcassonne).cc {
+:where(.game-carcassonne):is(.cc, .fly-layer) {
   --table: #1f3b40; --rail: #17303a; --ink: #22313a; --soft: #5b6b70; --paper: #f8f3e6; --on: #eef4ec; --on-soft: #a9c1bd; --mark: #ffd23f;
+}
+:where(.game-carcassonne).cc {
   position: absolute; inset: 0; display: grid; grid-template: "land side" minmax(0, 1fr) / minmax(0, 1fr) minmax(250px, 310px);
   background: var(--table); color: var(--on); font: 400 15px/1.35 "Nunito Sans", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
 }
@@ -73,7 +75,8 @@
 /* the home page's board: the map and the scores only */
 :where(.game-carcassonne).cc-demo .cc-recent, :where(.game-carcassonne).cc-demo .cc-left { display: none; }
 
-@media (max-width: 760px) {
+/* one below the other; not on a phone on its side, where the map needs the height */
+@media (max-width: 760px) and (min-height: 501px), (max-width: 760px) and (orientation: portrait) {
   :where(.game-carcassonne).cc { grid-template: "land" minmax(0, 1fr) "side" auto / minmax(0, 1fr); }
   :where(.game-carcassonne) .cc-side { display: grid; grid-template-columns: repeat(var(--seats, 3), minmax(0, 1fr)); gap: 6px; max-height: 46vh; padding: 8px; }
   :where(.game-carcassonne).cc-n2 { --seats: 2; }
@@ -99,3 +102,26 @@
   :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-hand::after { content: attr(data-n); }
   :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-icon:not(:first-child) { display: none; }
 }
+
+@media (max-height: 500px) and (orientation: landscape) {
+  :where(.game-carcassonne).cc:not(.cc-demo) { grid-template-columns: minmax(0, 1fr) minmax(230px, 36%); }
+  :where(.game-carcassonne) .cc-side { gap: 6px; padding: 8px; }
+  :where(.game-carcassonne) .cc-prompt { min-height: 78px; padding: 8px; }
+  :where(.game-carcassonne) .cc-prompt .cc-tile { width: 62px; height: 62px; }
+  :where(.game-carcassonne) .cc-prompt .cc-big { width: 96px; height: 96px; }
+  :where(.game-carcassonne) .cc-seat { padding: 4px 9px 5px; }
+  :where(.game-carcassonne) .cc-seat h3 { font-size: 15px; }
+  :where(.game-carcassonne) .cc-seat h3 b { font-size: 20px; }
+  :where(.game-carcassonne) .cc-icon { width: 13px; height: 18px; }
+}
+
+/* the others' turns, told step by step, and what carcassonne_motion.js moves over the table */
+:where(.game-carcassonne) .cc-told { display: grid; justify-items: start; gap: 8px; }
+:where(.game-carcassonne) .cc-told button { min-height: 38px; padding: 4px 11px; border: 2px solid #8d9a94; border-radius: 8px; background: none; }
+:where(.game-carcassonne) .cc-mv-tile { filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .5)); }
+:where(.game-carcassonne) .cc-mv-tile .cc-tile { display: block; width: 100%; height: auto; }
+:where(.game-carcassonne) .cc-mv-aside { width: 92px; }
+:where(.game-carcassonne) .cc-mv-man .cc-icon { display: block; width: 100%; height: auto; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .5)); }
+:where(.game-carcassonne) .cc-shine { animation: cc-shine .5s ease-in-out infinite alternate; }
+@keyframes cc-shine { from { filter: brightness(1.02); } to { filter: brightness(1.2); } }
+@media (prefers-reduced-motion: reduce) { :where(.game-carcassonne) .cc-shine { animation: none; filter: brightness(1.15); } }

@@ -6,6 +6,14 @@
 // mirror it with F, click to set it down, and place it. The game takes that as two moves,
 // buying and placing, so the second is sent when the table comes back from the first. Only
 // moves in view.legal are ever sent.
+//
+// What happened between two tables is shown by patchwork_motion.js, the others' turns one step at a
+// time (film.js). Its flights go between the things that have a data-at name.
+
+import { makeTable, tellHtml } from "./film.js";
+import { motion, SOUNDS } from "./patchwork_motion.js";
+
+export { SOUNDS };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
@@ -86,7 +94,7 @@ function loose(ctx, piece, size) {
 }
 
 // ------------------------------------------------------------------ state
-const ui = { box: null, ctx: null, view: null, me: 0, play: false, spectator: false, onAct: null, legal: [], step: null, opts: {},
+const ui = { box: null, ctx: null, view: null, me: 0, play: false, spectator: false, onAct: null, told: false, legal: [], step: null, opts: {},
   pick: null,       // {slot, piece, cells (from 0, 0), r, c, set}: the patch being tried out; slot null: it is at hand
   queued: null };   // cells to place once the patch is bought
 
@@ -107,11 +115,11 @@ function trackHtml(view, to) {
   }).join("");
   const last = Math.min(...view.players.map((q) => q.time));
   const signs = ctx.incomes.map((h) => { const [x, y] = at(h); return button(x, y - 23, 7.5, h <= last); }).join("")
-    + ctx.leathers.map((h) => { const [x, y] = at(h); return view.leathers.includes(h) ? leather(x, y - 23, 7) : ""; }).join("");
+    + ctx.leathers.map((h) => { const [x, y] = at(h); return view.leathers.includes(h) ? `<g data-at="leather-${h}">${leather(x, y - 23, 7)}</g>` : ""; }).join("");
   const same = view.players[0].time === view.players[1].time;
   const men = view.players.map((q, p) => {
     const [x, y] = at(q.time), dy = same ? (p === (view.to_act[0] ?? view.first) ? -7 : 8) : 0;
-    return { p, html: `<g><circle cx="${x}" cy="${y + dy}" r="${R}" fill="${seatColor(p)}" stroke="#fff" stroke-width="2"/><text class="pw-who" x="${x}" y="${y + dy + 5}">${p + 1}</text></g>` };
+    return { p, html: `<g data-at="man-${p}" data-pop><circle cx="${x}" cy="${y + dy}" r="${R}" fill="${seatColor(p)}" stroke="#fff" stroke-width="2"/><text class="pw-who" x="${x}" y="${y + dy + 5}">${p + 1}</text></g>` };
   }).sort((a, b) => (a.p === view.to_act[0]) - (b.p === view.to_act[0])).map((m) => m.html).join("");
   const goal = to == null ? "" : (([x, y]) => `<circle class="pw-to" cx="${x}" cy="${y}" r="${R}"/>`)(at(to));
   const label = `Time board: ${view.players.map((q, p) => `${ui.ctx.seats[p].name} on space ${q.time}`).join(", ")} of ${ctx.end}`;
@@ -128,8 +136,8 @@ function circleHtml(view, next, odds) {
     const cls = `pw-offer${sel ? " pw-sel" : ""}${next?.kind === "buy" && next.slot === i ? " pw-next" : ""}${ui.play && legal.length && !can ? " pw-cant" : ""}`;
     const label = `${cap(g.name)}: ${many(g.cost, "button")}, ${g.time} time, income ${g.income}, ${many(g.size, "square")}`;
     const inside = `${p >= .005 ? `<b class="pw-odds">${Math.round(100 * p)}%</b>` : ""}${loose(ctx, k, 17)}<span class="pw-price">${price(g)}</span>`;
-    return can ? `<button type="button" class="${cls}" data-slot="${i}" aria-pressed="${sel}" aria-label="${esc(label)}" title="${esc(label)}">${inside}</button>`
-      : `<div class="${cls}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${inside}</div>`;
+    return can ? `<button type="button" class="${cls}" data-slot="${i}" data-at="slot-${i}" aria-pressed="${sel}" aria-label="${esc(label)}" title="${esc(label)}">${inside}</button>`
+      : `<div class="${cls}" data-at="slot-${i}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${inside}</div>`;
   }).join("");
   const later = view.circle.slice(3).map((k) => { const g = ctx.pieces[k]; return `<span title="${esc(`${cap(g.name)}: ${many(g.cost, "button")}, ${g.time} time, income ${g.income}`)}">${loose(ctx, k, 9)}<b class="pw-price"><span>${ICON.button}${g.cost}</span><span>${ICON.time}${g.time}</span></b></span>`; }).join("");
   return `<section class="pw-circle" aria-label="Patches to buy"><div class="pw-reach">${reach || "No patches are left."}</div>${later ? `<div class="pw-later" tabindex="0" role="group" aria-label="Patches after these, in order">${later}</div>` : ""}</section>`;
@@ -190,7 +198,7 @@ function quiltHtml(view, p, { mine, next, odds }) {
   const pick = mine ? ui.pick : null, S = N * C;
   const lines = range(N - 1).map((i) => `M${(i + 1) * C} 0V${S}M0 ${(i + 1) * C}H${S}`).join("");
   const rc = (cells) => cells.map((c) => [Math.floor(c / N), c % N]);
-  const patches = q.sewn.map(([k, cells]) => cloth(ctx, k, rc(cells))).join("");
+  const patches = q.sewn.map(([k, cells], i) => `<g data-at="patch-${p}-${i}" data-pop>${cloth(ctx, k, rc(cells))}</g>`).join("");
   const fresh = pick || next?.kind === "place" ? "" : q.sewn.slice(q.sewn.length - q.fresh).map((g) => `<path class="pw-new" d="${edges(rc(g[1]))}"/>`).join("");
   // where the bot might put the piece: the more likely, the lighter
   let heat = "";
@@ -203,12 +211,12 @@ function quiltHtml(view, p, { mine, next, odds }) {
   if (pick) ghost = cloth(ctx, pick.piece, pickCells(), `pw-ghost${fits(pickCells()) ? "" : " pw-bad"}`);
   else if (mine && ui.queued) ghost = cloth(ctx, ui.queued.piece, rc(ui.queued.cells), "pw-ghost");
   else if (next?.kind === "place") ghost = cloth(ctx, next.piece, rc(next.cells), "pw-ghost");
-  const has = (icon, n, what) => `<span class="pw-has" title="${what}">${icon}<span aria-label="${n} ${what}">${n}</span></span>`;
+  const has = (icon, n, what, at = "") => `<span class="pw-has"${at && ` data-at="${at}"`} title="${what}">${icon}<span aria-label="${n} ${what}">${n}</span></span>`;
   const label = `${mine && ui.play ? "Your quilt" : `Quilt of ${seat.name}`}: ${N * N - q.open} of ${N * N} squares filled`;
   const about = q.recent.length ? cap(q.recent.join(", ")) : "";
   return `<section class="pw-quilt${acting ? " pw-acting" : ""}" style="--c:${seatColor(p)}" aria-label="${esc(label)}">
-    <header><h3><i class="pw-dot"></i><span>${esc(seat.name)}</span></h3>${has(ICON.button, q.buttons, "buttons")}${has(ICON.income, q.income, "income: buttons at every income space")}${has(ICON.open, q.open, `empty squares, each costs ${ctx.open_cost}`)}</header>
-    <svg class="pw-cloth${pick ? " pw-placing" : ""}" viewBox="0 0 ${S} ${S}" ${pick ? `tabindex="0" role="application" aria-label="Your quilt. Arrow keys move the ${esc(ctx.pieces[pick.piece].name)}, R turns it, F mirrors it, Enter places it."` : `role="img" aria-label="${esc(label)}"`}>
+    <header><h3><i class="pw-dot"></i><span>${esc(seat.name)}</span></h3>${has(ICON.button, q.buttons, "buttons", `buttons-${p}`)}${has(ICON.income, q.income, "income: buttons at every income space")}${has(ICON.open, q.open, `empty squares, each costs ${ctx.open_cost}`)}</header>
+    <svg class="pw-cloth${pick ? " pw-placing" : ""}" data-at="quilt-${p}" viewBox="0 0 ${S} ${S}" ${pick ? `tabindex="0" role="application" aria-label="Your quilt. Arrow keys move the ${esc(ctx.pieces[pick.piece].name)}, R turns it, F mirrors it, Enter places it."` : `role="img" aria-label="${esc(label)}"`}>
       <rect width="${S}" height="${S}" fill="${LINEN}"/><path class="pw-grid" d="${lines}"/>${patches}${heat}${fresh}${ghost}</svg>
     <p class="pw-note"><span title="${esc(about)}">${esc(about)}</span><b>${view.square === p ? `${ctx.square[0]} by ${ctx.square[0]}: +${ctx.square[1]} · ` : ""}${q.score < 0 ? `−${-q.score}` : q.score} points ${view.over ? "" : "now"}</b></p>
   </section>`;
@@ -217,6 +225,7 @@ function quiltHtml(view, p, { mine, next, odds }) {
 // ------------------------------------------------------------------ the prompt
 function promptHtml(view, next, odds) {
   const { ctx, legal, pick, me } = ui;
+  if (ui.told) return tellHtml(view, ctx);
   if (view.over) return `${esc(ctx.seats[view.players[0].score === view.players[1].score ? view.first : +(view.players[1].score > view.players[0].score)].name)} wins.`;
   const advances = (p) => Math.min(ctx.end, view.players[1 - p].time + 1) - view.players[p].time;
   if (ui.queued) return `Placing the ${esc(ctx.pieces[ui.queued.piece].name)}.`;
@@ -249,7 +258,7 @@ function draw() {
   const root = document.createElement("div");
   root.className = `game-patchwork pw${demo ? " pw-demo" : ""}`;
   root.innerHTML = `${DEFS}<div class="pw-table">${trackHtml(view, to)}${circleHtml(view, next, odds)}
-    <div class="pw-prompt" aria-live="polite">${promptHtml(view, next, odds)}</div>
+    <div class="pw-prompt${ui.told ? " told pw-told" : ""}" data-at="prompt" aria-live="polite">${promptHtml(view, next, odds)}</div>
     <div class="pw-quilts">${[ui.me, 1 - ui.me].map((p, i) => quiltHtml(view, p, { mine: i === 0 && !spectator, next: p === +actor ? next : null, odds: p === view.to_act[0] ? odds : null })).join("")}</div></div>`;
   const old = box.querySelector(":scope > .game-patchwork");
   const scroll = old?.scrollTop || 0, along = old?.querySelector(".pw-later")?.scrollLeft || 0;
@@ -379,13 +388,21 @@ function show(box, view, ctx, state) {
   draw();
 }
 
-// opts: {seat, odds, final} from the replay viewer, {demo: {odds, reveal}} from the home page.
-export function render(box, view, ctx, opts = {}) {
-  show(box, view, ctx, { play: false, spectator: true, me: opts.demo ? 0 : opts.seat ?? 0, legal: [], onAct: null, opts });
+// A sewn patch by itself, as large as on the quilt.
+function piece(ctx, k, cells, px) {
+  const at = cells.map((c) => [Math.floor(c / N), c % N]), r = Math.min(...at.map((x) => x[0])), c = Math.min(...at.map((x) => x[1])), [h, w] = spread(at);
+  return `<svg viewBox="${c * C} ${r * C} ${(w - c) * C} ${(h - r) * C}" width="${(w - c) * px}" height="${(h - r) * px}">${cloth(ctx, k, at)}</svg>`;
 }
 
-// seat null: a spectator.
-export function renderPlay(box, view, ctx, opts = {}) {
-  const spectator = opts.seat == null;
-  show(box, view, ctx, { play: true, spectator, me: spectator ? 0 : opts.seat, legal: opts.locked || spectator ? [] : view.legal || [], onAct: opts.onAct, opts });
-}
+const { render, renderPlay, whenIdle } = makeTable({
+  cls: "game-patchwork", show,
+  motion: (a, b, was, root, o) => motion(a, b, was, root, { ...o, art: {
+    button: ICON.button, leather: `<svg viewBox="-9 -9 18 18" width="30" height="30">${leather(0, 0)}</svg>`, man: (p) => `<i class="pw-man${p}">${p + 1}</i>`,
+    patch: (k) => loose(o.ctx, k, 30), sewn: (k, cells, px) => piece(o.ctx, k, cells, px) } }),
+  // the most points, then the first on the last space
+  winners(view) {
+    const [x, y] = view.players.map((q) => q.score);
+    return view.over ? [x === y ? view.first : +(y > x)] : null;
+  },
+});
+export { render, renderPlay, whenIdle };

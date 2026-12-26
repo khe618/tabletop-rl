@@ -260,20 +260,22 @@ class WingspanPlugin:
         "image": "/static/games/wingspan.jpg",
         "tile": "/static/games/wingspan_tile.jpg",
         "sample": "@samples/wingspan/wingspan-v1-agent-selfplay_seed8.json",     # scripts/make_play_sample.py
-        "learned": ("It began knowing only the rules and played about a million games against itself. For the last "
-                    "140,000 it also tried out moves by playing on from them, and learned from what worked. At the "
-                    "table it tries its likeliest answers out up to four turns ahead, each time with other "
-                    "guesses at the cards it can't see. That wins it 74% of its games against itself without. "
+        "join": 146,     # round 3: lay eggs, or one of two birds
+        "learned": ("It began knowing only the rules and played about 1.8 million games against itself. In "
+                    "260,000 of them it also tried out moves by playing on from them, and learned from what worked. "
+                    "The last 600,000 taught it to tell better who is ahead. At the table it tries its likeliest "
+                    "answers out up to four turns ahead, each time with other guesses at the cards it can't see. "
+                    "That won an earlier version 74% of its games against itself without. "
                     "Each number of players has a bot of its own; larger tables look less far ahead."),
         "bot": {     # rl/evaluate.py, 10,000 games against each, without thinking ahead
             "name": "wingspan-v1",
-            "trained_games": 1031936,
+            "trained_games": 1759536,
             "wins": [
-                {"vs": "greedy bots", "rate": 0.863},
-                {"vs": "egg-laying bots", "rate": 0.903},
+                {"vs": "greedy bots", "rate": 0.893},
+                {"vs": "egg-laying bots", "rate": 0.913},
             ],
-            "avg_score": 87.5,          # against greedy bots
-            "opp_avg_score": 73.7,
+            "avg_score": 88.7,          # against greedy bots
+            "opp_avg_score": 73.3,
         },
         "credit": ("Wingspan is a game by Elizabeth Hargrave, published by Stonemaier Games. This is an unofficial fan "
                    "project with its own bird paintings; the name and the game belong to their owners."),
