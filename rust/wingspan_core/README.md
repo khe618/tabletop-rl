@@ -1,6 +1,6 @@
 # wingspan_core
 
-Two-player Wingspan (base game, current edition) as a rules engine in Rust, with
+Wingspan for two to five players (base game, current edition) as a rules engine in Rust, with
 a small Python module (PyO3, abi3 for Python >= 3.12). It is the only engine:
 there is no Python version of the rules.
 
@@ -17,12 +17,12 @@ asks one small question at a time and never one with a single legal answer.
 
 | File | |
 |---|---|
-| `answer.rs` | The fixed list of 249 answers, the same for every question, with its layout at the top. `Mask` is a set of them. |
+| `answer.rs` | The fixed list of answers, the same for every question, with its layout at the top: 249 for two players and one more for each further player. `Mask` is a set of them. |
 | `state.rs` | `State`, about 1 kB of plain numbers, so a copy is cheap; who may see which cards. |
 | `turn.rs` | Setup, turns, rounds, the four actions, paying; `current`, `pending`, `legal`, `apply`. |
 | `power.rs` | The 26 effects, and when they are asked about. |
 | `score.rs` | Goals, bonus cards, final score, training rewards. |
-| `obs.rs` | What a seat sees, as 2,476 numbers for a network. |
+| `obs.rs` | What a seat sees, as numbers for a network: 2,476 that mean the same at every table, and with more than two players the further opponents after them. |
 | `redeal.rs` | Copies in which everything a seat can't see is dealt again, for thinking ahead. |
 | `bots.rs` | The scripted bots: random, greedy, eggs. `facts.rs` has rough values of the powers for them and the observation. |
 | `vecenv.rs` | `VecEnv`: many games at once, with the methods of `wonders_core`'s. |
@@ -32,10 +32,10 @@ asks one small question at a time and never one with a single legal answer.
 Work waits on a small stack in the state: a turn puts its parts there, a power
 puts its questions on top, and `advance` runs down to the next real question.
 
-In setup both seats have a question at the same time. `pending(seat)`,
+In setup every seat has a question at the same time. `pending(seat)`,
 `legal_for(seat)` and `apply_for(seat, answer)` take them in any order, and
 `current()` takes seat 0 first. Nothing one seat is asked depends on the other's
-choices, but `State` holds both: see the table in `state.rs` before showing any of
+choices, but `State` holds them all: see the table in `state.rs` before showing any of
 it to a player.
 
 ## Python

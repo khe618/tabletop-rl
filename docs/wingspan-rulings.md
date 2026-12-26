@@ -1,8 +1,8 @@
 # Wingspan rulings
 
-How the engine (`rust/wingspan_core`) plays cases the cards leave open. Two players,
-base game. The test that holds ruling 12 has `r12` in its name, in
-`tests/test_wingspan_engine.py`; 37, 45 and 59 leave the engine nothing to do.
+How the engine (`rust/wingspan_core`) plays cases the cards leave open. Two to five
+players, base game. "The opponent" is each of the others, unless a ruling says more. The test that holds ruling 12 has `r12` in its name, in
+`tests/test_wingspan_engine.py`; 45 and 59 leave the engine nothing to do.
 
 Sources: **R** rulebook r24 and **A** appendix r17 (Stonemaier Games); **F** the
 [rules and FAQ page](https://stonemaiergames.com/games/wingspan/rules/); **C** plus a number, a comment by the publisher's team on
@@ -46,7 +46,7 @@ reference; **W** a ruling known only through Wingsearch's summary of a BoardGame
 | 20 | Paying food to tuck two with fewer left | Allowed if at least one card is left; tuck what there is. | Our choice |
 | 21 | Discarding at the end of the turn | From the whole hand, including cards just drawn. With an empty hand nothing is discarded. Several such powers add up. | C56989, C38466; adding up: our choice |
 | 22 | Discard or refill first | Discard, then refill the tray. | Our choice |
-| 23 | American Oystercatcher | Its cards may come from tray or deck, and are seen before choosing. In a two-player game: draw 3, you take 1, the opponent takes 1, you get the last. | A, C56989, C125665 |
+| 23 | American Oystercatcher | Its cards may come from tray or deck, and are seen before choosing. You draw one more than there are players. You take 1, then each other player clockwise, and you get the last. With two players: draw 3, you take 1, the opponent takes 1, you get the last. | A, C56989, C125665 |
 
 ## Eggs
 
@@ -54,7 +54,7 @@ reference; **W** a ruling known only through Wingsearch's summary of a BoardGame
 |---|---|---|---|
 | 24 | No room | No bird goes over its limit. Eggs that don't fit are lost. | R, A |
 | 25 | Star nests | Count as every nest, for powers, goals and bonus cards. | A |
-| 26 | "All players lay" (Lazuli Bunting and two others) | The opponent lays 1. Your second egg must go on a different bird. | A, C42354 |
+| 26 | "All players lay" (Lazuli Bunting and two others) | Every opponent lays 1. Your second egg must go on a different bird. | A, C42354 |
 | 27 | "On each of your birds" | Includes the bird just played. | A |
 | 28 | Which egg can be discarded | "Other birds" excludes the bird itself (crows, ravens, night-heron). Franklin's Gull and Killdeer may use their own. | Card facts; A has no exception |
 
@@ -62,9 +62,9 @@ reference; **W** a ruling known only through Wingsearch's summary of a BoardGame
 
 | # | Case | Ruling | Source |
 |---|---|---|---|
-| 29 | Hummingbirds | You pick who takes the first die, yourself included. | A, C37735 |
-| 30 | Fewest birds | Having none counts. If tied, both gain. For dice you choose who starts; for cards you draw first. | A, C60160 |
-| 31 | Everyone draws | You first, then the opponent. | A |
+| 29 | Hummingbirds | You pick who takes the first die, yourself included; the rest follow clockwise. | A, C37735 |
+| 30 | Fewest birds | Having none counts. All who tie for fewest gain, but only if you are one of them. For dice you choose which of them starts, for cards you draw first; then clockwise. | A, C60160 |
+| 31 | Everyone draws | You first, then clockwise. | A |
 | 32 | Everyone gains from the supply, or lays | You first. The order changes nothing. | Our choice |
 
 ## Pink powers
@@ -75,7 +75,7 @@ reference; **W** a ruling known only through Wingsearch's summary of a BoardGame
 | 34 | Set off by an action | After the action's own gain from the mat, before any brown power. | W |
 | 35 | Set off by a power | Right after that power, before the next bird in the row. | C36551 |
 | 36 | Two of one player's pink powers at once | The owner picks the order. In the base game the order never changes the result, so the engine uses a fixed one. | C64902; fixed order: our choice |
-| 37 | Two players' at once | Can't happen with two players. | - |
+| 37 | Several players' at once | In turn order from the active player's left. Each finishes theirs before the next. | A (vultures, magpie); the others: our choice |
 | 38 | "Lay eggs" and "gain food" | Only the action on the mat, not a power that lays or gains. The extra food bought with a card counts as part of the action. | C37907, C35953; the extra: our choice |
 | 39 | "Plays a bird in a habitat" | Also a bird played through a power; not one that moves in. | A, C40047; through a power: W |
 | 40 | A predator "succeeds" | When it tucks or caches. The three scavengers all react to one success. | C43416, C51133 |
@@ -101,12 +101,12 @@ reference; **W** a ruling known only through Wingsearch's summary of a BoardGame
 | 50 | Two foods for one | Only when paying for a bird, through a power included. Not for the cost of a power. | R; not for powers: W |
 | 51 | Cached food | Can't be spent. | A |
 | 52 | Green Heron | Must take a different type from the one given. | Card fact |
-| 53 | Goal ties | Tied for first: add both places' points, halve, round down (2, 3, 4, 5 by round). No second place. | R |
-| 54 | A goal count of 0 | Scores nothing, so nobody scores if both have 0. | P |
+| 53 | Goal ties | Players who tie add up the points of the places they take, share them and round down, and those places are gone. Two tied for first: 2, 3, 4, 5 by round, and no second place. Fourth and fifth are worth 0. | R |
+| 54 | A goal count of 0 | Scores nothing whatever the place, so nobody scores if all have 0. | P |
 | 55 | Goals and star nests | A star bird can count for nest goals in several rounds. | W |
 | 56 | Ecologist | Counts one habitat, also if several tie. An empty one gives 0. | Card, W |
 | 57 | Final tie | Most unused food wins; then the win is shared. | R |
-| 58 | First player | Picked at random after both players have chosen their cards. | R |
+| 58 | First player | Picked at random after all players have chosen their cards. The token moves one to the left each round. | R |
 
 ## What players can see
 
@@ -123,7 +123,7 @@ whose answer can't matter.
 
 | # | Case | Ruling | Source |
 |---|---|---|---|
-| 62 | Powers used without asking | A power is used unasked if skipping it can't be better: a gain from the supply or in cards for its owner alone, eggs, caching, bonus cards. You are asked if it costs something, takes from the birdfeeder or helps the opponent, which for a predator means they have an unused scavenger. A power that would only help the opponent (fewest birds) is skipped, and so is one that can do nothing. | Our choice |
+| 62 | Powers used without asking | A power is used unasked if skipping it can't be better: a gain from the supply or in cards for its owner alone, eggs, caching, bonus cards. You are asked if it costs something, takes from the birdfeeder or helps the opponent, which for a predator means one of them has an unused scavenger. A power that would only help the opponent (fewest birds) is skipped, and so is one that can do nothing. | Our choice |
 | 63 | "Plays a bird" and the new bird's own white power | The pink reaction comes first, as in 34. | Our choice, from 34 |
 | 64 | A pink power declined | It isn't used up, so a second success in the same turn can set it off. Rerolling the birdfeeder for it does use it. | Our choice, from 33 |
 | 65 | Wasteful payments | Not offered: a payment that spends everything another possible payment does, and more. So two foods never include the one they replace. | Our choice |

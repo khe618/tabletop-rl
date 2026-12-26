@@ -172,6 +172,26 @@
 :where(.game-wingspan) .mi .e { background: var(--egg); }
 :where(.game-wingspan) .mi .ca { background: #f0cf85; }
 :where(.game-wingspan) .mi .t { background: #d5dcd8; border-radius: 2px; }
+/* three to five players: two mats side by side above one's own, in less detail */
+:where(.game-wingspan) .opps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; flex: none; }
+:where(.game-wingspan) .opps .hd { gap: 6px; align-items: center; padding-bottom: 3px; }
+:where(.game-wingspan) .opps .hd-n { font-size: 13px; }
+:where(.game-wingspan) .opps .on { background: var(--ink); color: #fff; border-radius: 9px; padding: 0 8px; }
+:where(.game-wingspan) .opps .hd-s { font-size: 16px; }
+:where(.game-wingspan) .opps .foods { gap: 4px; font-size: 12px; }
+:where(.game-wingspan) .opps .foods .fd { width: 15px; height: 15px; }
+:where(.game-wingspan) .opps .fc { gap: 2px; padding: 0; }
+:where(.game-wingspan) .opps .fc.zero { display: none; }
+:where(.game-wingspan) .opps .lk { padding: 0 2px; }
+:where(.game-wingspan) .opps .minis { gap: 4px; }
+:where(.game-wingspan) .opps .mr { gap: 2px; padding: 3px; }
+:where(.game-wingspan) .opps .mn { height: 42px; padding: 2px 1px 1px; }
+:where(.game-wingspan) .opps .mi { gap: 1px; }
+:where(.game-wingspan) .opps .mi :is(b, .ca, .t) { display: none; }
+:where(.game-wingspan) .gall { grid-column: 1 / -1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin-top: 2px; }
+:where(.game-wingspan) .gall span { display: grid; min-width: 0; }
+:where(.game-wingspan) .gall b { font-weight: 600; font-size: 14px; line-height: 1.15; }
+:where(.game-wingspan) .gall i { font-style: normal; font-size: 11px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :where(.game-wingspan) .qbox { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 8px 12px; background: var(--card); border-radius: 10px; border: 1px solid var(--line); flex: none; }
 :where(.game-wingspan) .qbox.idle { color: var(--soft); }
 :where(.game-wingspan) .qs { min-width: 0; flex: 1; }
@@ -186,6 +206,7 @@
 :where(.game-wingspan) .bt { display: flex; gap: 7px; flex-wrap: wrap; justify-content: flex-end; }
 :where(.game-wingspan) .bt .undo { margin-left: 6px; }
 :where(.game-wingspan) .wide .bt .dup { display: none; }
+:where(.game-wingspan) .narrow .bt .back { display: none; }
 :where(.game-wingspan) .hand { display: flex; gap: 12px; flex: none; min-width: 0; }
 :where(.game-wingspan) .hand-l { flex: none; width: 74px; padding-top: 8px; }
 :where(.game-wingspan) .hand-l .foods { flex-direction: column; gap: 6px; }
@@ -259,6 +280,11 @@
 :where(.game-wingspan) .slim b { font-weight: 600; font-size: 16px; }
 :where(.game-wingspan) .slim .yes { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 :where(.game-wingspan) .slim small { margin-left: auto; }
+:where(.game-wingspan) .slim.many { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; font-size: 12px; }
+:where(.game-wingspan) .slim.many b { display: block; }
+:where(.game-wingspan) .looks { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; margin-bottom: 7px; flex: none; }
+:where(.game-wingspan) .looks button { padding: 9px 5px; font-size: 12px; min-height: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.game-wingspan) .looks [aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 :where(.game-wingspan) .body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; }
 :where(.game-wingspan) .narrow .hd { flex-wrap: wrap; row-gap: 4px; }
 :where(.game-wingspan) .narrow .hd > :is(.hd-n, .hd-s, small) { display: none; }

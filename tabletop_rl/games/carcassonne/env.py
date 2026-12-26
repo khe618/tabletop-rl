@@ -1,4 +1,4 @@
-"""``GameEnv`` for three-player Carcassonne, over one ``carcassonne_core.Game``.
+"""``GameEnv`` for Carcassonne with 2 to 5 players (3 unless told otherwise), over one ``carcassonne_core.Game``.
 
 **Actions.** A turn is one or two decisions. First where the drawn tile goes: action ``i``
 is the ``i``-th place in ``view()["places"]`` (reading order, then quarter turns
@@ -26,7 +26,8 @@ import carcassonne_core as tc
 
 from tabletop_rl.rl.env import EnvSpec, margin_rewards
 
-N_PLAYERS = 3
+N_PLAYERS = 3                    # unless told otherwise
+PLAYER_COUNTS = tuple(range(2, tc.MAX_PLAYERS + 1))
 ROWS = 64
 KINDS: list[dict] = json.loads(tc.kinds())
 OBS_LAYOUT = {"decision": slice(0, 2), "tile": slice(2, 26), "game": slice(26, 26 + tc.GLOBAL_DIM),
@@ -39,22 +40,23 @@ LOG_VERSION = 1
 
 class CarcassonneEnv:
     name = "carcassonne"
+    player_counts = PLAYER_COUNTS
     scripted_names = tuple(tc.BOT_NAMES)
     eval_opponents = ("planner", "greedy")
     obs_layout = OBS_LAYOUT
 
     def __init__(self, margin_coef: float = MARGIN_COEF, margin_clip: float = MARGIN_CLIP,
                  n_players: int = N_PLAYERS):
-        if n_players != N_PLAYERS:
-            raise ValueError("this environment is for 3 players (the engine plays 2 to 5)")
-        self.spec = EnvSpec(self.name, OBS_DIM, tc.N_ACTIONS, N_PLAYERS)
+        if n_players not in PLAYER_COUNTS:
+            raise ValueError(f"Carcassonne is for 2 to {tc.MAX_PLAYERS} players")
+        self.spec = EnvSpec(self.name, OBS_DIM, tc.N_ACTIONS, n_players)
         self.margin_coef, self.margin_clip = float(margin_coef), float(margin_clip)
         self.game: tc.Game | None = None
         self.seed: int | None = None
 
     def reset(self, seed: int) -> None:
         self.seed = int(seed)
-        self.game = tc.Game(self.seed)
+        self.game = tc.Game(self.seed, self.spec.n_players)
         self.history: list[tuple[int, int]] = []
         self.events: list[list[dict]] = []       # what each step did
         self._view: dict[str, Any] | None = None
@@ -127,8 +129,8 @@ class CarcassonneEnv:
 
     def export_log(self, annotations: Mapping | None = None, players: Sequence[str] | None = None) -> dict:
         d: dict[str, Any] = {
-            "game": self.name, "version": LOG_VERSION, "seed": self.seed,
-            "players": list(players) if players else ["?"] * N_PLAYERS,
+            "game": self.name, "version": LOG_VERSION, "seed": self.seed, "n_players": self.spec.n_players,
+            "players": list(players) if players else ["?"] * self.spec.n_players,
             "actions": [[p, a] for p, a in self.history],
         }
         if annotations:

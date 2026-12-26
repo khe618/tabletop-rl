@@ -411,11 +411,11 @@ The powers are in our own words. Compare each line with the real card, and see
 | [ ] | platform-nest (or star) birds with an egg on them | eggs on platform-nest (or star) birds |
 | [ ] | all birds on the mat | sets of eggs, one egg from each habitat to a set |
 
-## Goal points, two players
+## Goal points
 
-| Round | First | Second | Each, if tied for first |
+| Round | First | Second | Third |
 |---|---|---|---|
-| 1 | 4 | 1 | 2 |
-| 2 | 5 | 2 | 3 |
-| 3 | 6 | 3 | 4 |
-| 4 | 7 | 4 | 5 |
+| 1 | 4 | 1 | 0 |
+| 2 | 5 | 2 | 1 |
+| 3 | 6 | 3 | 2 |
+| 4 | 7 | 4 | 3 |

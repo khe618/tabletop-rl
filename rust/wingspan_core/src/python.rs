@@ -6,14 +6,14 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use numpy::{PyArray1, PyArrayMethods};
 
-use crate::answer::{self, Mask, N_ANSWERS};
+use crate::answer::{self, answers_for, Mask, N_ANSWERS};
 use crate::data::{data, FOODS};
 use crate::json;
 use crate::obs;
 use crate::rng::Rng;
 use crate::score::CATEGORIES;
 use crate::sim;
-use crate::state::{strong_by_seed, State, NONE};
+use crate::state::{strong_by_seed, State, MAX_PLAYERS, MIN_PLAYERS, NONE};
 use crate::turn::{Decision, KINDS};
 use crate::vecenv::{joint_step, parse_bot, VecEnv, PRIV_DIM};
 use crate::{bots, facts};
@@ -76,11 +76,15 @@ pub fn score_dicts<'py>(py: Python<'py>, s: &State) -> PyResult<Vec<Bound<'py, P
         d.set_item("total", s.total(p))?;
         Ok(d)
     };
-    (0..2).map(one).collect()
+    s.seats().map(one).collect()
 }
 
-fn seat_ok(seat: u8) -> PyResult<u8> {
-    if seat > 1 { Err(verr("seat out of range")) } else { Ok(seat) }
+/// A number of players the game can be played with.
+pub fn players(n: usize) -> PyResult<u8> {
+    if (MIN_PLAYERS..=MAX_PLAYERS).contains(&n) {
+        return Ok(n as u8);
+    }
+    Err(verr(format!("Wingspan is for {MIN_PLAYERS} to {MAX_PLAYERS} players here, not {n}")))
 }
 
 #[pyclass(module = "wingspan_core")]
@@ -89,12 +93,23 @@ pub struct Game {
     pub s: State,
 }
 
+impl Game {
+    fn seat(&self, seat: u8) -> PyResult<u8> {
+        if seat >= self.s.n { Err(verr("seat out of range")) } else { Ok(seat) }
+    }
+}
+
 #[pymethods]
 impl Game {
     #[new]
-    #[pyo3(signature = (seed, strong_birds = Deck::Fixed(false)))]
-    fn new(seed: u64, strong_birds: Deck) -> Self {
-        Game { s: State::deal(seed, strong_birds.strong(seed)) }
+    #[pyo3(signature = (seed, strong_birds = Deck::Fixed(false), n_players = 2))]
+    fn new(seed: u64, strong_birds: Deck, n_players: usize) -> PyResult<Self> {
+        Ok(Game { s: State::deal(players(n_players)?, seed, strong_birds.strong(seed)) })
+    }
+
+    #[getter]
+    fn n_players(&self) -> usize {
+        self.s.n as usize
     }
 
     /// A position at the start of a turn, from JSON (see `json.rs`).
@@ -114,12 +129,11 @@ impl Game {
     }
 
     /// The question to answer next (None when the game is over), or with `seat`
-    /// the one waiting for that seat: both have one during setup.
+    /// the one waiting for that seat: all have one during setup.
     #[pyo3(signature = (seat = None))]
     fn current<'py>(&self, py: Python<'py>, seat: Option<u8>) -> PyResult<Option<Bound<'py, PyDict>>> {
         let d = match seat {
-            Some(p) if p > 1 => return Err(verr("seat out of range")),
-            Some(p) => self.s.pending(p),
+            Some(p) => self.s.pending(self.seat(p)?),
             None => self.s.current(),
         };
         d.map(|d| decision(py, d)).transpose()
@@ -129,8 +143,7 @@ impl Game {
     #[pyo3(signature = (seat = None))]
     fn legal(&self, seat: Option<u8>) -> PyResult<Vec<String>> {
         match seat {
-            Some(p) if p > 1 => Err(verr("seat out of range")),
-            Some(p) => Ok(answer_names(self.s.legal_for(p))),
+            Some(p) => Ok(answer_names(self.s.legal_for(self.seat(p)?))),
             None => Ok(answer_names(self.s.legal())),
         }
     }
@@ -156,38 +169,35 @@ impl Game {
         score_dicts(py, &self.s)
     }
 
-    /// The seats that win; both if the tie-break ties too.
+    /// The seats that win; several if the tie-break ties too.
     fn winners(&self) -> Vec<usize> {
         let w = self.s.winners();
-        (0..2).filter(|&p| w[p]).collect()
+        (0..w.len()).filter(|&p| w[p]).collect()
     }
 
     /// Cards whose place `seat` can't know.
     fn unseen_by(&self, seat: u8) -> PyResult<Vec<&'static str>> {
-        if seat > 1 {
-            return Err(verr("seat out of range"));
-        }
-        Ok(self.s.unseen_by(seat).iter().map(|b| data().birds[b as usize].id.as_str()).collect())
+        Ok(self.s.unseen_by(self.seat(seat)?).iter().map(|b| data().birds[b as usize].id.as_str()).collect())
     }
 
     // ---- by number, for the environment ----
 
-    /// The seats with a question: both during setup, none when the game is over.
+    /// The seats with a question: all during setup, none when the game is over.
     fn to_act(&self) -> Vec<usize> {
         self.s.asked().map(usize::from).collect()
     }
 
-    /// What `seat` sees, as `OBS_DIM` numbers (float32).
+    /// What `seat` sees, as `obs_dim(n_players)` numbers (float32).
     pub fn observe<'py>(&self, py: Python<'py>, seat: u8) -> PyResult<Bound<'py, PyArray1<f32>>> {
-        let out = PyArray1::zeros(py, obs::obs_dim(), false);
-        obs::observe(&self.s, seat_ok(seat)?, out.readwrite().as_slice_mut()?);
+        let out = PyArray1::zeros(py, obs::obs_dim(self.s.n), false);
+        obs::observe(&self.s, self.seat(seat)?, out.readwrite().as_slice_mut()?);
         Ok(out)
     }
 
-    /// Which of the `N_ANSWERS` answers `seat` may give (bool).
+    /// Which of the `action_dim(n_players)` answers `seat` may give (bool).
     pub fn legal_mask<'py>(&self, py: Python<'py>, seat: u8) -> PyResult<Bound<'py, PyArray1<bool>>> {
-        let m = self.s.legal_for(seat_ok(seat)?);
-        Ok(PyArray1::from_vec(py, (0..N_ANSWERS as u8).map(|a| m.has(a)).collect()))
+        let m = self.s.legal_for(self.seat(seat)?);
+        Ok(PyArray1::from_vec(py, (0..answers_for(self.s.n) as u8).map(|a| m.has(a)).collect()))
     }
 
     /// One answer by number for every seat in `to_act()`. ValueError and no change if one isn't legal.
@@ -209,7 +219,7 @@ impl Game {
     /// The answer (a number) of a scripted bot (`BOT_NAMES`) for `seat`.
     fn bot_act(&self, py: Python<'_>, bot: &str, seat: u8, seed: u64) -> PyResult<u8> {
         let bot = parse_bot(bot)?;
-        seat_ok(seat)?;
+        self.seat(seat)?;
         let a = py.detach(|| bots::act(bot, &self.s, seat, &mut Rng::new(seed)));
         a.ok_or_else(|| verr(format!("seat {seat} is not to act")))
     }
@@ -217,7 +227,7 @@ impl Game {
     /// A copy with everything `seat` can't see dealt again from `seed`.
     fn redeal(&self, seat: u8, seed: u64) -> PyResult<Self> {
         let mut g = self.clone();
-        g.s.redeal(seat_ok(seat)?, &mut Rng::new(seed));
+        g.s.redeal(self.seat(seat)?, &mut Rng::new(seed));
         Ok(g)
     }
 
@@ -229,51 +239,67 @@ impl Game {
 
 /// `n` random games in Rust: (questions asked, the most in one game).
 #[pyfunction]
-#[pyo3(signature = (n, seed = 0, strong_birds = false))]
-fn simulate_random(py: Python<'_>, n: usize, seed: u64, strong_birds: bool) -> (u64, u32) {
-    py.detach(|| {
+#[pyo3(signature = (n, seed = 0, strong_birds = false, n_players = 2))]
+fn simulate_random(py: Python<'_>, n: usize, seed: u64, strong_birds: bool, n_players: usize) -> PyResult<(u64, u32)> {
+    let seats = players(n_players)?;
+    Ok(py.detach(|| {
         let mut rng = Rng::new(seed);
         let (mut all, mut most) = (0, 0);
         for _ in 0..n {
-            let k = sim::play_random(&mut State::deal(rng.next_u64(), strong_birds), &mut rng);
+            let k = sim::play_random(&mut State::deal(seats, rng.next_u64(), strong_birds), &mut rng);
             all += k as u64;
             most = most.max(k);
         }
         (all, most)
-    })
+    }))
 }
 
-/// One game per seed between two scripted bots (seat 0, seat 1), in Rust: points
-/// (int32, (games, 2, 7): the categories, then the total), wins (float32,
-/// (games, 2), a shared win is a half) and questions asked (int64, (games,)).
+/// One game per seed between scripted bots, one for each seat, in Rust: points
+/// (int32, (games, seats, 7): the categories, then the total), wins (float32,
+/// (games, seats), a shared win is shared out) and questions asked (int64, (games,)).
 #[pyfunction]
 #[pyo3(signature = (bots, seeds, strong_birds = Deck::Mix))]
 #[allow(clippy::type_complexity)]
-fn play_bot_games<'py>(py: Python<'py>, bots: [String; 2], seeds: Vec<u64>, strong_birds: Deck)
+fn play_bot_games<'py>(py: Python<'py>, bots: Vec<String>, seeds: Vec<u64>, strong_birds: Deck)
                        -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>, Bound<'py, PyArray1<i64>>)> {
-    let pair = [parse_bot(&bots[0])?, parse_bot(&bots[1])?];
+    let n = players(bots.len())?;
+    let bots = bots.iter().map(|b| parse_bot(b)).collect::<PyResult<Vec<_>>>()?;
     let (mut points, mut wins, mut asked) = (Vec::new(), Vec::new(), Vec::new());
     py.detach(|| {
         for &seed in &seeds {
-            let mut s = State::deal(seed, strong_birds.strong(seed));
-            asked.push(sim::play_bots(&mut s, pair, &mut Rng::new(!seed)) as i64);
-            for p in 0..2 {
+            let mut s = State::deal(n, seed, strong_birds.strong(seed));
+            asked.push(sim::play_bots(&mut s, &bots, &mut Rng::new(!seed)) as i64);
+            for p in s.seats() {
                 points.extend(s.score(p).map(i32::from));
                 points.push(s.total(p) as i32);
             }
             let w = s.winners();
-            wins.extend((0..2).map(|p| if w[0] && w[1] { 0.5f32 } else { f32::from(w[p]) }));
+            let shared = w.iter().filter(|&&x| x).count() as f32;
+            wins.extend(w.iter().map(|&x| f32::from(x) / shared));
         }
     });
-    let n = seeds.len();
-    Ok((PyArray1::from_vec(py, points).reshape([n, 2, 7])?.into_any(),
-        PyArray1::from_vec(py, wins).reshape([n, 2])?.into_any(), PyArray1::from_vec(py, asked)))
+    let (games, n) = (seeds.len(), n as usize);
+    Ok((PyArray1::from_vec(py, points).reshape([games, n, 7])?.into_any(),
+        PyArray1::from_vec(py, wins).reshape([games, n])?.into_any(), PyArray1::from_vec(py, asked)))
+}
+
+/// How many numbers a seat sees at a table of `n_players`.
+#[pyfunction]
+fn obs_dim(n_players: usize) -> PyResult<usize> {
+    Ok(obs::obs_dim(players(n_players)?))
+}
+
+/// How many answers there are at a table of `n_players`: the first of `ANSWERS`.
+#[pyfunction]
+fn action_dim(n_players: usize) -> PyResult<usize> {
+    Ok(answers_for(players(n_players)?))
 }
 
 /// The observation's parts: {name: (from, to)}.
-fn layout(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
+#[pyfunction]
+fn obs_layout(py: Python<'_>, n_players: usize) -> PyResult<Bound<'_, PyDict>> {
     let d = PyDict::new(py);
-    obs::layout().iter().try_for_each(|(k, a, b)| d.set_item(k, (*a, *b)))?;
+    obs::layout(players(n_players)?).iter().try_for_each(|(k, a, b)| d.set_item(k, (*a, *b)))?;
     Ok(d)
 }
 
@@ -281,8 +307,10 @@ fn layout(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
 fn wingspan_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<VecEnv>()?;
     m.add_function(wrap_pyfunction!(play_bot_games, m)?)?;
-    m.add("OBS_DIM", obs::obs_dim())?;
-    m.add("OBS_LAYOUT", layout(m.py())?)?;
+    m.add_function(wrap_pyfunction!(obs_dim, m)?)?;
+    m.add_function(wrap_pyfunction!(action_dim, m)?)?;
+    m.add_function(wrap_pyfunction!(obs_layout, m)?)?;
+    m.add("PLAYER_COUNTS", (MIN_PLAYERS..=MAX_PLAYERS).collect::<Vec<_>>())?;
     // what the numbers in the parts that repeat are, in order
     let d = PyDict::new(m.py());
     d.set_item("place", obs::PLACE_FACTS)?;
@@ -290,6 +318,7 @@ fn wingspan_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     d.set_item("row", obs::ROW_FACTS)?;
     d.set_item("goal", obs::GOAL_FACTS)?;
     d.set_item("stats", obs::STATS)?;
+    d.set_item("pinks", obs::PINKS)?;
     d.set_item("yields", facts::YIELDS)?;
     m.add("OBS_FACTS", d)?;
     m.add("PRIV_DIM", PRIV_DIM)?;

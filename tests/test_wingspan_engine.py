@@ -29,10 +29,11 @@ EITHER = "invertebrate_or_seed"
 
 class Table:
     """A position at the start of seat 0's turn. The tray is empty unless given, so
-    a draw takes the top of the deck unasked; seat 1 has nothing unless given."""
+    a draw takes the top of the deck unasked; seat 1 has nothing unless given.
+    ``more``: the seats after it, at a table for more than two."""
 
-    def __init__(self, me=None, opp=None, **top):
-        self.g = wc.Game.from_state(json.dumps({"players": [me or {}, opp or {}], **top}))
+    def __init__(self, me=None, opp=None, more=(), **top):
+        self.g = wc.Game.from_state(json.dumps({"players": [me or {}, opp or {}, *more], **top}))
 
     def do(self, *answers):
         for a in answers:
@@ -418,6 +419,48 @@ def test_r55_a_star_nest_counts_for_several_goals():
     assert t.s["round"] == 3 and t.s["players"][0]["goal_points"][:2] == [4, 5]
 
 
+@pytest.mark.parametrize("rnd, places", [(1, [4, 1, 0]), (2, [5, 2, 1]), (3, [6, 3, 2]), (4, [7, 4, 3])])
+def test_r53_goal_places_and_ties_with_more_players(rnd, places):
+    wet = ["trumpeter_swan", "mallard", "willet", "brant", "anhinga", "sandhill_crane", "canvasback", "king_rail"]
+
+    def points(*counts):
+        left = list(wet)
+        seats = [{"board": on(wetland=[left.pop() for _ in range(n)]), "turns_left": int(p == 0)}
+                 for p, n in enumerate(counts)]
+        t = Table(*seats[:2], more=seats[2:], round=rnd, goals=["birds_in_wetland"] * 4, dice={"fish": 5})
+        t.do("gain_food", "die:fish")
+        return [p["goal_points"][rnd - 1] for p in t.s["players"]]
+
+    first, second, third = places
+    assert points(1, 3, 2) == [third, first, second]
+    assert points(0, 3, 2, 1) == [0, first, second, third]
+    assert points(1, 3, 0, 0) == [second, first, 0, 0]              # nobody third
+    assert points(2, 2, 1) == [(first + second) // 2] * 2 + [third]  # two first: no second
+    assert points(1, 3, 1) == [(second + third) // 2, first, (second + third) // 2]
+    assert points(1, 1, 1) == [sum(places) // 3] * 3
+    assert points(1, 1, 1, 1) == [sum(places) // 4] * 4
+    assert points(1, 1, 1, 1, 1) == [sum(places) // 5] * 5
+    assert points(1, 3, 2, 1) == [third // 2, first, second, third // 2]
+    assert points(1, 2, 1, 1) == [(second + third) // 3, first] + [(second + third) // 3] * 2
+
+
+@pytest.mark.parametrize("n", [3, 4, 5])
+def test_r58_turns_go_clockwise_and_the_start_moves_left(n):
+    g = wc.Game(17, n_players=n)
+    assert g.to_act() == list(range(n))
+    while g.current()["kind"].startswith("setup"):
+        g.apply(g.legal()[-1])
+    order = []
+    while not g.done:
+        d = g.current()
+        if d["kind"] == "turn":
+            order.append(d["seat"])
+        g.apply("draw_cards" if d["kind"] == "turn" else g.legal()[-1])
+    first = order[0]
+    want = [(first + r + k) % n for r, turns in enumerate((8, 7, 6, 5)) for k in range(turns * n)]
+    assert order == want
+
+
 def test_final_score():
     me = {"board": on(forest=[("juniper_titmouse", {"eggs": 2, "cached": 3})], wetland=[("mallard", {"eggs": 1, "tucked": 4})]),
           "bonus": ["visionary_leader"], "goal_points": [4, 2, 0, 0], "hand": ["osprey", "brant", "willet", "bushtit"]}
@@ -616,6 +659,40 @@ def test_r03_r29_each_player_gains_die():
     assert t.asked == (1, "take_die")
     t.do("done")
     assert t.turn_over and t.food(1) == {}
+
+
+def test_r29_who_takes_a_die_first_among_more():
+    t = Table({"board": on(forest=["annas_hummingbird"])}, more=[{}, {}, {}]).do("gain_food", "die:fish")
+    assert set(t.legal) == {"done", "me_first", "opponent_first", "opponent2_first", "opponent3_first", "opponent4_first"}
+    # from there clockwise; the last die left may be rolled again, or left
+    t.do("opponent3_first")
+    order = []
+    while t.asked[1] == "take_die":
+        order.append(t.asked[0])
+        t.do(t.legal[0])
+    assert order == [3, 4, 0, 1, 2] and t.turn_over
+    assert sum(sum(t.food(p).values()) for p in range(5)) == 6
+
+
+def test_r30_fewest_birds_among_more():
+    thrush, two = {"board": on(forest=["hermit_thrush"])}, {"board": on(forest=["blue_jay", "barred_owl"])}
+    one = {"board": on(forest=["bushtit"])}
+    # seat 2 ties with you, the others have more or fewer
+    t = Table(thrush, two, more=[one, {}]).do("gain_food", "die:fish")
+    assert t.turn_over          # seat 3 has none: nothing for you, so not used
+    t = Table(thrush, two, more=[one]).do("gain_food", "die:fish")
+    assert t.asked == (0, "who_first") and set(t.legal) == {"done", "me_first", "opponent2_first"}
+    t.do("opponent2_first")
+    assert t.asked == (2, "take_die")
+    t.do("die:seed")
+    assert t.asked == (0, "take_die")
+    t.do("done")
+    assert t.turn_over and t.food(2) == {"seed": 1} and t.food(1) == {}
+    # cards: you first, then clockwise
+    t = Table({"board": on(wetland=["common_loon"])}, {"board": on(wetland=["willet"])},
+              more=[{"board": on(wetland=["brant"])}], deck=["mallard", "osprey", "bobolink", "killdeer"])
+    t.do("draw_cards", "yes")
+    assert (t.hand(0), t.hand(1), t.hand(2)) == ({"mallard", "osprey"}, {"bobolink"}, {"killdeer"})
 
 
 def test_r30_fewest_birds_gain():
@@ -824,6 +901,31 @@ def test_r23_draft_cards():
     assert t.turn_over and t.hand() == {"osprey", "brant"} and t.hand(1) == {"willet"}
     # each knows what the other can't have hidden
     assert "osprey" in t.g.unseen_by(1) and "brant" not in t.g.unseen_by(1) and "willet" not in t.g.unseen_by(0)
+
+
+def test_r23_draft_among_more():
+    t = Table({"hand": ["american_oystercatcher"], "food": {"invertebrate": 2}}, more=[{}, {}],
+              deck=["osprey", "willet", "mallard", "bobolink"], tray=["brant"])
+    t.do(bird("american_oystercatcher"), "yes", "tray:0")       # then only the deck is left
+    assert t.asked == (0, "draft_pick") and len(t.legal) == 5         # one more than players
+    hidden = {"osprey", "willet", "mallard", "bobolink"}
+    t.do(bird("bobolink"))
+    # whose turn it is sees what is left; those after still only know the tray's card
+    left = hidden - {"bobolink"}
+    assert t.asked == (1, "draft_pick") and set(t.legal) == {bird(b) for b in left | {"brant"}}
+    assert not left & set(t.g.unseen_by(1)) and "bobolink" in t.g.unseen_by(1)
+    for p in (2, 3):
+        assert hidden <= set(t.g.unseen_by(p)) and "brant" not in t.g.unseen_by(p)
+    t.do(bird("osprey"), bird("brant"))
+    assert t.asked == (3, "draft_pick") and set(t.legal) == {bird("willet"), bird("mallard")}
+    t.do(bird("mallard"))
+    assert t.turn_over
+    assert [t.hand(p) for p in range(4)] == [{"bobolink", "willet"}, {"osprey"}, {"brant"}, {"mallard"}]
+    # everyone saw the last two cards go; seat 0 saw the osprey but seat 3 didn't, so it counts as unseen
+    for p in range(4):
+        unseen = set(t.g.unseen_by(p))
+        assert not unseen & {"willet", "mallard", "brant"}
+        assert ("osprey" in unseen) == (p != 1) and ("bobolink" in unseen) == (p != 0)
 
 
 def test_r16_draw_tray():
@@ -1162,6 +1264,40 @@ def test_r36_r40_scavengers():
     assert seen == {True, False}
 
 
+def test_r37_pink_powers_of_several_players():
+    """One player after another from the active player's left, each once between their turns."""
+    black, turkey = ({"board": on(forest=[b])} for b in ("black_vulture", "turkey_vulture"))
+    t = Table({"board": on(forest=["barred_owl"])}, black, more=[{}, turkey], deck=["blue_jay"])
+    t.do("gain_food", "die:fish", "yes")
+    assert t.asked == (1, "take_die") and t.g.current()["owner"] == 1
+    t.do("die:seed")
+    assert t.asked == (3, "take_die") and t.g.current()["bird"] == "turkey_vulture"
+    t.do("die:rodent")
+    assert t.turn_over and (t.food(1), t.food(2), t.food(3)) == ({"seed": 1}, {}, {"rodent": 1})
+    # used up until its owner's next turn, whoever sets it off
+    bowls = {"board": on(forest=["hooded_warbler", "house_finch"], grassland=["brown_headed_cowbird"])}
+    t = Table({"board": on(forest=["mallard"])}, {"board": on(forest=["willet"])}, more=[bowls])
+    t.do("lay_eggs")
+    assert t.asked == (2, "lay_egg")
+    t.do(F + "1")
+    assert t.asked == (1, "turn") and t.row("forest", "eggs", 2) == [0, 1]
+    t.do("lay_eggs")
+    assert t.asked == (2, "turn") and t.row("forest", "eggs", 2) == [0, 1]
+
+
+def test_r26_r31_r32_everyone_gains_among_more():
+    t = Table({"board": on(wetland=["osprey"])}, more=[{}, {}, {}]).do("draw_cards", "yes")
+    assert t.turn_over and all(t.food(p) == {"fish": 1} for p in range(5))
+    t = Table({"board": on(wetland=["purple_gallinule"])}, more=[{}],
+              deck=["mallard", "osprey", "willet", "brant", "bobolink"]).do("draw_cards", "yes")
+    assert t.turn_over and [t.hand(p) for p in range(3)] == [{"mallard", "osprey"}, {"willet"}, {"brant"}]
+    bowls = {"board": on(forest=["hooded_warbler", "house_finch"])}
+    t = Table({"board": on(grassland=["lazuli_bunting"])}, {}, more=[bowls, {"board": on(forest=["black_tern"])}]).do("lay_eggs", "yes")
+    assert t.asked == (2, "lay_egg") and t.legal == [F + "0", F + "1"]
+    t.do(F + "1")
+    assert t.turn_over and t.row("forest", "eggs", 2) == [0, 1] and t.row("forest", "eggs", 3) == [1]
+
+
 def test_r33_r64_once_between_turns():
     opp = {"board": on(forest=["black_vulture"])}
     me = {"board": on(forest=["barred_owl", "coopers_hawk", "red_shouldered_hawk"])}
@@ -1228,13 +1364,14 @@ def test_same_seed_and_answers_same_game():
 
 
 def test_vocabulary():
-    assert len(wc.ANSWERS) == wc.N_ANSWERS == len(set(wc.ANSWERS)) == 249
-    assert wc.ANSWERS[-180:] == [bird(b) for b in BIRDS]
+    assert len(wc.ANSWERS) == wc.N_ANSWERS == len(set(wc.ANSWERS)) == 252
+    assert [wc.action_dim(n) for n in wc.PLAYER_COUNTS] == [249, 250, 251, 252]
+    assert wc.ANSWERS[249:] == ["opponent2_first", "opponent3_first", "opponent4_first"]
+    assert wc.ANSWERS[69:249] == [bird(b) for b in BIRDS]
 
 
 # Rulings with nothing for the engine to do.
 NO_TEST = {
-    37: "can't happen with two players",
     45: "every bird that can move has all three habitats on its card",
     59: "food is public: for the view and the table",
 }
