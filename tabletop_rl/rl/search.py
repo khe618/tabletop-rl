@@ -63,6 +63,7 @@ class Searcher:
         self.net = params if callable(params) else self.numpy_net()
         self.v = None
         self.cap = 0
+        self.lots = 0           # of ``sims``, that the last ``improve`` made
 
     def numpy_net(self):
         return numpy_net(self.params, self.rng)
@@ -146,26 +147,30 @@ class Searcher:
         those that should be done by ``more_until`` (the deadline, if left out)."""
         logp, jobs = log_softmax(logits), self.candidates(obs, logits)
         new, info = logp.copy(), [None] * len(envs)
-        lots, took = [], 0.0
+        lots, took = [], 0.0            # of each: the average results, by row and action
         end = deadline if more_until is None else more_until
         for _ in range(times if jobs else 0):
             start = time.perf_counter()
             if lots and end is not None and start + took > end:
                 break
             try:
-                lots.append(self.measure(src, envs, seats, jobs, deadline))
+                lots.append([x.mean(1) for x in self.measure(src, envs, seats, jobs, deadline)])
             except TimeoutError:
                 if not lots:
                     raise
                 break
             took = time.perf_counter() - start
+        self.lots = len(lots)
         for (i, c), *x in zip(jobs, *lots):
-            q = np.mean([y.mean(1) for y in x], axis=0)
-            z = logp[i, c] + self.eta * (q - q.mean())
-            mass = np.log(np.exp(logp[i, c]).sum())
-            new[i, c] = z - np.log(np.exp(z - z.max()).sum()) - z.max() + mass
+            q = np.mean(x, axis=0)
+            new[i, c] = self.reweigh(logp[i, c], q)
             info[i] = dict(zip(c.tolist(), q.tolist()))
         return new, info
+
+    def reweigh(self, logp: np.ndarray, q: np.ndarray) -> np.ndarray:
+        """The log-probabilities of one row's candidates, shifted towards better average results."""
+        z = logp + self.eta * (q - q.mean())
+        return z - np.log(np.exp(z - z.max()).sum()) - z.max() + np.log(np.exp(logp).sum())
 
 
 def _match(job) -> tuple[np.ndarray, int, float]:
