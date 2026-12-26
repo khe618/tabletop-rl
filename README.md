@@ -6,7 +6,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `tabletop_rl/ui`: game-agnostic replay viewer, play mode against bots and online rooms, served by FastAPI. Game-specific rendering comes from plugins.
 - `tabletop_rl/games/seven_wonders`: the 7 Wonders rules engine, scripted bots and UI plugin.
 - `rust/wonders_core`: the Rust version of the 7 Wonders engine (built with PyO3 and maturin), used for training and for the bots' thinking ahead.
-- `tabletop_rl/games/ticket_to_ride`: Ticket to Ride (base game, USA map), with its rules for 2 to 5 players, the three-player environment, scripted bots and UI plugin in Python.
+- `tabletop_rl/games/ticket_to_ride`: Ticket to Ride (base game, USA map), with its rules, environment, scripted bots and UI plugin in Python.
 - `rust/ttr_core`: the Ticket to Ride rules in Rust, for the same two uses.
 - `tabletop_rl/games/splendor`: Splendor (base game), for 2 to 4 players: its rules, environment, scripted bots and UI plugin in Python.
 - `rust/splendor_core`: the same Splendor rules in Rust, for training and for the bots' thinking ahead.
@@ -26,6 +26,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 | Tests | `.venv/Scripts/python -m pytest -q` (every pull request runs them all: `.github/workflows/tests.yml`) |
 | Train / resume | `python -m tabletop_rl.rl.train --game seven_wonders --run-dir runs/v1 --resume --minutes 60 --workers 8 --envs-per-worker 64 --games-per-iter 1024` |
 | Train Ticket to Ride | `python -m tabletop_rl.games.ticket_to_ride.clone --out runs/ttr_clone.pt`, then `python -m tabletop_rl.rl.train --game ticket_to_ride --run-dir runs/ttr3 --minutes 112 --workers 4 --envs-per-worker 64 --games-per-iter 1024 --set init_from='"runs/ttr_clone.pt"' --set epochs=3 --set minibatch=8192 --set ent_coef=0.006 --set ent_coef_final=0.002 --set ent_anneal_iters=300 --set eval_every=10` (add `--resume` to go on; ttr3 ran six such stretches, with `--set lr=0.0002` from the third and `0.0001` from the fifth) |
+| Train Ticket to Ride for 2, 4 or 5 players from the 3-player bot | `python -m tabletop_rl.games.ticket_to_ride.convert models/ttr3/latest.npz 4 runs/ttr4.pt`, then `python -m tabletop_rl.rl.train --game ticket_to_ride --run-dir runs/ttr3-4p --minutes 25 --workers 4 --envs-per-worker 64 --games-per-iter 2048 --set env_kwargs='{"n_players": 4}' --set init_from='"runs/ttr4.pt"' --set epochs=1 --set lr=0.0002 --set ent_coef=0.003 --set max_opp_seats=3` |
 | Head start from a scripted bot | `python -m tabletop_rl.rl.clone --game splendor --bot planner --out runs/splendor_clone.pt`, then train with `--set init_from='"runs/splendor_clone.pt"'` |
 | Train Carcassonne's bot, which has its own trainer | `python -m tabletop_rl.games.carcassonne.train --run-dir runs/carcassonne --minutes 60 [--resume]`; for 4 players, add `--set players=4 --start models/carcassonne-v1/latest.npz` |
 | Train Patchwork's bot, which has its own trainer | `python -m tabletop_rl.games.patchwork.train --run-dir runs/patchwork --minutes 60` (run it again to go on) |

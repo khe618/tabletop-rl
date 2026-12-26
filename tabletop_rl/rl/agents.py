@@ -94,6 +94,27 @@ def load_npz(path: str | Path) -> tuple[dict, dict]:
         return arrays_to_params(z), meta
 
 
+def params_to_state_dict(params: dict) -> dict:
+    """The numpy parameters as ``PolicyNet.load_state_dict`` takes them (not for networks with item layers)."""
+    import torch
+    out = {}
+
+    def put(name, pair):
+        out[f"{name}.weight"] = torch.from_numpy(np.array(pair[0].T, order="C"))
+        out[f"{name}.bias"] = torch.from_numpy(np.array(pair[1]))
+
+    for i, pair in enumerate(params["trunk"]):
+        put(f"trunk.{i}", pair)
+    put("pi", params["pi"])
+    put("v", params["v"])
+    for i, block in enumerate(params.get("blocks") or ()):
+        for name, pair in zip(("norm", "a", "b"), block):
+            put(f"blocks.{i}.{name}", pair)
+    if params.get("blocks"):
+        put("norm", params["norm"])
+    return out
+
+
 def state_dict_to_params(sd: dict) -> dict:
     """``PolicyNet.state_dict()`` (torch tensors or arrays) -> numpy params."""
     def arr(k):

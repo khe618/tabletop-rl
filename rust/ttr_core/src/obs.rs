@@ -1,11 +1,21 @@
 //! What a seat sees, number for number as `TicketToRideEnv.observe` (`env.py` explains it).
 
 use crate::data::{map, GREY, LOCO, N_CARDS, N_COLORS, N_ROUTES, N_TICKETS};
-use crate::state::{is_open, Phase, State, ALL_CARDS, COPIES, N, NOBODY, OFFER, TRAINS};
+use crate::state::{is_open, Phase, State, ALL_CARDS, COPIES, NOBODY, OFFER, TRAINS};
 
 const SEAT: usize = 5;
-pub const OBS_DIM: usize = 4 + 4 + N_CARDS + 6 * N_COLORS + N_CARDS + 1 + N_CARDS + 1 + 7 * N_ROUTES + N_CARDS
-    + 3 * N_TICKETS + N_TICKETS + 2 * OFFER + 1 + N * SEAT + 2 * N_CARDS;
+/// Numbers about one more seat: its routes, public facts and the cards it was seen to take.
+const FAR_SEAT: usize = N_ROUTES + SEAT + N_CARDS;
+/// With three players (`env.py`, `obs_layout`).
+const OBS_DIM: usize = 4 + 4 + N_CARDS + 6 * N_COLORS + N_CARDS + 1 + N_CARDS + 1 + 7 * N_ROUTES + N_CARDS
+    + 3 * N_TICKETS + N_TICKETS + 2 * OFFER + 1 + 3 * SEAT + 2 * N_CARDS;
+
+pub const fn obs_dim(n: usize) -> usize {
+    match n {
+        2 => OBS_DIM - FAR_SEAT,
+        _ => OBS_DIM + (n - 3) * (FAR_SEAT + 1),
+    }
+}
 
 /// Hands out the observation part by part.
 struct Parts<'a>(&'a mut [f32]);
@@ -28,7 +38,7 @@ impl<'a> Parts<'a> {
 
 /// Per route, how many of `tickets` have a shortest way for seat `p` through it.
 fn useful_routes(s: &State, p: usize, tickets: &[u8]) -> [u8; N_ROUTES] {
-    let (mut out, me) = ([0; N_ROUTES], &s.seats[p]);
+    let (mut out, me) = ([0; N_ROUTES], &s.seats()[p]);
     for &c in tickets {
         let t = &map().tickets[c as usize];
         let (from, to) = (&me.dist[t.a], &me.dist[t.b]);
@@ -38,7 +48,7 @@ fn useful_routes(s: &State, p: usize, tickets: &[u8]) -> [u8; N_ROUTES] {
         }
         for (i, r) in map().routes.iter().enumerate() {
             let via = (from[r.a] + to[r.b]).min(from[r.b] + to[r.a]) + r.len;
-            out[i] += (via == best && is_open(&s.owner, i)) as u8;
+            out[i] += (via == best && is_open(&s.owner, i, p, s.n)) as u8;
         }
     }
     out
@@ -46,7 +56,7 @@ fn useful_routes(s: &State, p: usize, tickets: &[u8]) -> [u8; N_ROUTES] {
 
 pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     row.fill(0.0);
-    let (mut o, me, m) = (Parts(row), &s.seats[p], map());
+    let (mut o, me, m) = (Parts(row), &s.seats()[p], map());
     let phase = o.next(4);
     match s.phase {
         Phase::Setup => phase[0] = 1.0,
@@ -56,8 +66,8 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
         Phase::Over => {}
     }
     let last_call = o.next(4);
-    if let Some(n) = s.final_turns {
-        last_call[n as usize] = 1.0;
+    if let Some(x) = s.final_turns.and_then(|n| last_call.get_mut(n as usize)) {
+        *x = 1.0;
     }
     o.cards(&me.hand, 8.0);
     for (c, x) in o.next(6 * N_COLORS).chunks_exact_mut(6).enumerate() {
@@ -72,11 +82,13 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
     }
     o.one(s.ticket_deck.len() as f32 / N_TICKETS as f32);
 
-    let seats: [usize; N] = std::array::from_fn(|i| (p + i) % N);
-    for q in seats {
+    // the seat, the one after it and the one before it; those between come at the end
+    let seats: Vec<usize> = [0, 1, s.n - 1][..s.n.min(3)].iter().map(|i| (p + i) % s.n).collect();
+    let routes = |o: &mut Parts, q: usize| {
         o.next(N_ROUTES).iter_mut().zip(&s.owner).for_each(|(x, &w)| *x = (w == q as u8) as u8 as f32);
-    }
-    let free: [bool; N_ROUTES] = std::array::from_fn(|t| is_open(&s.owner, t));
+    };
+    seats.iter().for_each(|&q| routes(&mut o, q));
+    let free: [bool; N_ROUTES] = std::array::from_fn(|t| is_open(&s.owner, t, p, s.n));
     o.next(N_ROUTES).iter_mut().zip(free).for_each(|(x, f)| *x = f as u8 as f32);
     let most = *me.hand[..N_COLORS].iter().max().unwrap();
     for ((x, r), f) in o.next(N_ROUTES).iter_mut().zip(&m.routes).zip(free) {
@@ -113,16 +125,27 @@ pub fn observe(s: &State, p: usize, row: &mut [f32]) {
         offer_points[i] = m.tickets[c as usize].points as f32 / 20.0;
     }
     o.one((me.trains as f32 - trains as f32) / TRAINS as f32);
-    for q in seats {
-        let w = &s.seats[q];
+    let facts = |o: &mut Parts, q: usize| {
+        let w = &s.seats()[q];
         o.one(w.trains as f32 / TRAINS as f32);
         o.one(w.route_points as f32 / 100.0);
         o.one(w.hand.iter().sum::<u8>() as f32 / 25.0);
         o.one(w.tickets.len() as f32 / 6.0);
         o.one(w.path as f32 / TRAINS as f32);
-    }
+    };
+    seats.iter().for_each(|&q| facts(&mut o, q));
     for q in &seats[1..] {
-        o.cards(&s.seats[*q].seen, 6.0);
+        o.cards(&s.seats()[*q].seen, 6.0);
     }
-    debug_assert!(o.0.is_empty() && s.owner.iter().all(|&w| w == NOBODY || (w as usize) < N));
+    for i in 2..s.n.max(3) - 1 {
+        let q = (p + i) % s.n;
+        routes(&mut o, q);
+        facts(&mut o, q);
+        o.cards(&s.seats()[q].seen, 6.0);
+    }
+    if let Some(n @ 4..) = s.final_turns {
+        o.0[n as usize - 4] = 1.0;
+    }
+    o.next(s.n.max(3) - 3);
+    debug_assert!(o.0.is_empty() && s.owner.iter().all(|&w| w == NOBODY || (w as usize) < s.n));
 }
