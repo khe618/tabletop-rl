@@ -18,7 +18,7 @@
 // socket is down the page polls every 3 s and reconnects with backoff
 // (1 s doubling to 15 s), showing a "Reconnecting…" pill.
 
-import { $, afterMoment, BOT, botOptionsHtml, BRIEF, countPickerHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, reviewLink, SAVED_NOTE, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
+import { $, afterMoment, BOT, botOptionsHtml, BRIEF, countPickerHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, reviewLink, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
 import { canReview, played } from "./python.js";
 import { accountName } from "./account.js";
 let signedInAs = "";
@@ -399,7 +399,6 @@ async function renderLobby(g) {
         <div id="lobby-join" hidden>
           <label class="lob-field">Your name
             <input id="join-name" type="text" maxlength="24" autocomplete="off" value="${esc(mine)}"></label>
-          <p class="lob-hint">${SAVED_NOTE}</p>
         </div>
         <div id="lobby-count"></div>
         <ul id="lobby-seats" class="lobby-seats"></ul>

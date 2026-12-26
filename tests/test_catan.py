@@ -291,6 +291,23 @@ def test_a_player_sees_only_their_own_cards():
     assert stolen and bought
 
 
+def test_the_table_shows_corners_and_only_the_log_names_them():
+    env = CatanEnv()
+    env.reset(5)
+    act, seen = env.scripted("trader"), set()
+    rng = random.Random(5)
+    while not env.done:
+        v, log = PLUGIN.play_view(env, None, None, 0), PLUGIN.play_events(None, env, None)
+        assert not any("settlement at" in e or "city at" in e for e in v["events"])
+        seen |= {w for w in ("settlement at", "city at") for e in log if w in e}
+        for q in v["seats"]:
+            assert not q["news"] or q["news"][0].startswith("Rolled")
+            assert v["turns"] or not q["news"]                 # the setup is on the board
+            seen |= {"built" for x in q["news"] if x.startswith("Built ")}
+        env.step({p: act(env, p, rng) for p in env.to_act()})
+    assert seen == {"settlement at", "city at", "built"}
+
+
 def test_a_past_view_is_the_view_it_was():
     env = CatanEnv()
     env.reset(5)
