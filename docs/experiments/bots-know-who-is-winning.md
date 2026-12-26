@@ -59,6 +59,7 @@ A better guess is not yet a stronger bot. It should help most where thinking ahe
 
 ## Next
 
-Teach the two-player Splendor network its guess again from the averages of play-outs, which have far less luck in them than single results, and see if the bot on the site wins more. If so, do the same for Ticket to Ride with 5 players.
+Two-player Splendor's network got a better guess and wins more with it: [splendor-14](splendor-14-better-judgment-for-two.md).
+Ticket to Ride with 5 players is next.
 
-Run it again: `python scripts/prediction_check.py models/splendor-2p-v1/latest.npz --games 1600`.
+Run it again: `python scripts/prediction_check.py models/splendor-2p-v2/latest.npz --games 1600`.
