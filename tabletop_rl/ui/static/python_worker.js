@@ -1,0 +1,56 @@
+// Runs the bots' own Python in a web page, off the page's thread: Pyodide, numpy and a
+// game's engine (tabletop_rl/ui/browser.py says what is what), then tabletop_rl/ui/in_page.py.
+// python.js talks to it.
+
+import { loadPyodide } from "./python/pyodide.mjs";
+
+const FILES = new URL("./python/", import.meta.url).href;
+let bot = null, page = null;       // in_page.Bot and in_page
+
+async function get(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+async function start({ game, engines, code, network, samples, seconds }) {
+  const [py, numpy, source, weights, ...modules] = await Promise.all([
+    loadPyodide({ indexURL: FILES }), get(`${FILES}numpy.zip`), get(code), get(network), ...engines.map((e) => get(`${FILES}${e}.wasm`))]);
+  const home = py.runPython("import site; site.getsitepackages()[0]");
+  for (const zip of [numpy, source]) py.unpackArchive(zip, "zip", { extractDir: home });
+  engines.forEach((e, i) => py.FS.writeFile(`${home}/${e}.abi3.so`, modules[i]));
+  page = py.pyimport("tabletop_rl.ui.in_page");
+  bot = page.Bot(game, weights);
+  if (samples) bot.ahead(samples, seconds);
+}
+
+// Lets other questions in between two steps of a long answer.
+const channel = new MessageChannel(), waiting = [];
+channel.port1.onmessage = () => waiting.shift()();
+const breath = () => new Promise((done) => { waiting.push(done); channel.port2.postMessage(0); });
+
+const does = {
+  start,
+  async review({ log, worker, workers, known }, tell) {
+    const steps = bot.review(log, worker, workers, known, worker);
+    for (let x = steps.next(); !x.done; x = steps.next()) {
+      tell(x.value);
+      await breath();
+    }
+    steps.destroy();
+  },
+  playOn: ({ table }) => bot.play_on(table),
+  shown: ({ log, rows, names, block }) => page.shown(log, rows, names, block),
+};
+
+// Pyodide never answers if its own files don't arrive: end the worker, which python.js hears of.
+self.onunhandledrejection = (e) => { self.postMessage({ failed: String(e.reason?.message || e.reason) }); };
+self.onerror = (e) => { self.postMessage({ failed: String(e?.message || e) }); };
+
+self.onmessage = async ({ data: { id, ask, body } }) => {
+  try {
+    self.postMessage({ id, reply: await does[ask](body, (part) => self.postMessage({ id, part })) });
+  } catch (e) {
+    self.postMessage({ id, error: String(e?.message || e) });
+  }
+};

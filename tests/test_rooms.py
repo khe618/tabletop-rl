@@ -110,6 +110,33 @@ def three_humans(client, **body):
     return rid, d["host_token"], toks
 
 
+def test_a_new_room_seats_its_bots(client):
+    d = create(client, seats=[{"kind": "bot", "bot": "greedy"}, {"kind": "open"}, {"kind": "you"}])
+    rid = d["room"]["id"]
+    assert d["seat"] == d["room"]["you"] == 2
+    assert [s["kind"] for s in d["room"]["seats"]] == ["bot", "open", "human"]
+    bob = join(client, rid, 1, "Bob")
+    assert client.post(f"/api/rooms/{rid}/start", headers=host_h(d["host_token"])).status_code == 200
+    for seat, token in ((1, bob), (2, d["seat_token"])):
+        v = client.get(f"/api/rooms/{rid}/view", headers={"X-Seat-Token": token}).json()
+        assert v["you"] == seat and v["view"]["players"][seat]["hand"]
+
+
+@pytest.mark.parametrize("seats", [
+    "you", [], ["you", "open", "open"],
+    [{"kind": "you"}, {"kind": "open"}],                                                # too few
+    [{"kind": "open"}] * 3, [{"kind": "you"}, {"kind": "you"}, {"kind": "open"}],       # no host, two hosts
+    [{"kind": "you"}, {"kind": "human"}, {"kind": "open"}],
+    [{"kind": "you"}, {"kind": "bot"}, {"kind": "open"}],
+    [{"kind": "you"}, {"kind": "bot", "bot": ["greedy"]}, {"kind": "open"}],
+    [{"kind": "you"}, {"kind": "bot", "bot": "nobody"}, {"kind": "open"}],
+])
+def test_a_new_room_refuses_bad_seats(client, seats):
+    r = client.post("/api/rooms", json={"game": GAME, "name": "Ann", "seats": seats}, headers={"X-Forwarded-For": "198.51.100.77"})
+    assert r.status_code == 400, r.text
+    assert not client.app.state.rooms.rooms
+
+
 # --------------------------------------------------------------------------- #
 # Hidden information: the spectator
 # --------------------------------------------------------------------------- #

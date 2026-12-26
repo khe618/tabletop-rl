@@ -24,5 +24,6 @@ else:
     VEC_ENV_FACTORY = "tabletop_rl.games.chalkwater.vec_env:ChalkwaterVecEnv"
     LOOKAHEAD_FACTORY = "tabletop_rl.games.chalkwater.lookahead:Lookahead"
     ANALYSIS_FACTORY = "tabletop_rl.games.chalkwater.analysis:Analyst"
-    __all__ = ["ANALYSIS_FACTORY", "ENV_FACTORY", "LOOKAHEAD_FACTORY", "PLUGIN", "ChalkwaterEnv", "ChalkwaterPlugin",
+    ENGINE = "chalkwater_core"       # the module that a web page needs too (ui/browser.py)
+    __all__ = ["ANALYSIS_FACTORY", "ENGINE", "ENV_FACTORY", "LOOKAHEAD_FACTORY", "PLUGIN", "ChalkwaterEnv", "ChalkwaterPlugin",
                "VEC_ENV_FACTORY"]

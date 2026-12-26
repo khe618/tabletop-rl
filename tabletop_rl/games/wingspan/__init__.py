@@ -1,4 +1,4 @@
-"""Wingspan, two players, base game. The rules, observations and scripted bots are
+"""Wingspan for two to five players, base game. The rules, observations and scripted bots are
 in Rust (``rust/wingspan_core``); the card data is in ``data/``.
 
 ``ENV_FACTORY`` builds the training environment (``env.WingspanEnv``) and
@@ -19,5 +19,6 @@ except ImportError as e:
     __all__ = []
 else:
     ANALYSIS_FACTORY = "tabletop_rl.games.wingspan.analysis:Analyst"
+    ENGINE = "wingspan_core"       # the module that a web page needs too (ui/browser.py)
     VEC_ENV_FACTORY = "tabletop_rl.games.wingspan.vec_env:WingspanVecEnv"
     __all__ = ["ANALYSIS_FACTORY", "ENV_FACTORY", "PLUGIN", "VEC_ENV_FACTORY", "WingspanEnv", "replay"]

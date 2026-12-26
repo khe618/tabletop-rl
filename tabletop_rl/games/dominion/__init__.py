@@ -23,5 +23,6 @@ else:
     VEC_ENV_FACTORY = "tabletop_rl.games.dominion.vec_env:DominionVecEnv"
     LOOKAHEAD_FACTORY = "tabletop_rl.games.dominion.lookahead:Lookahead"
     ANALYSIS_FACTORY = "tabletop_rl.games.dominion.analysis:Analyst"
+    ENGINE = "dominion_core"       # the module that a web page needs too (ui/browser.py)
     __all__ = ["ANALYSIS_FACTORY", "ENV_FACTORY", "LOOKAHEAD_FACTORY", "PLUGIN", "DominionEnv", "DominionPlugin",
                "VEC_ENV_FACTORY"]

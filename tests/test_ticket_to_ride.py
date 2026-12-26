@@ -13,17 +13,22 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tabletop_rl.games.ticket_to_ride import PLUGIN, engine as g
-from tabletop_rl.games.ticket_to_ride.env import OBS_DIM, OBS_LAYOUT, useful_routes
+from tabletop_rl.games.ticket_to_ride.convert import convert, players_of
+from tabletop_rl.games.ticket_to_ride.env import OBS_DIM, OBS_LAYOUT, obs_dim, obs_layout, seat_names, useful_routes
+from tabletop_rl.rl.agents import load_params, save_npz
 from tabletop_rl.rl.env import GameEnv, available_envs, make_env, random_rollout
 from tabletop_rl.ui.app import create_app
+from tabletop_rl.ui.play import PlayManager
+from tabletop_rl.ui.plugins import Registry, discover
 
 GAME = "ticket_to_ride"
+TTR3 = Path(__file__).resolve().parent.parent / "models" / "ttr3" / "latest.npz"
 
 
-def positions(games, seed=0):
+def positions(games, seed=0, n=3):
     """An env before every step of some random games."""
     rng = np.random.default_rng(seed)
-    env = make_env(GAME)
+    env = make_env(GAME, n_players=n)
     for i in range(games):
         env.reset(1000 * seed + i)
         while not env.done:
@@ -341,8 +346,9 @@ def test_env_ticket():
     env = make_env(GAME)
     assert isinstance(env, GameEnv)
     assert (env.spec.obs_dim, env.spec.action_dim, env.spec.n_players) == (OBS_DIM, g.N_ACTIONS, 3)
-    with pytest.raises(ValueError):
-        make_env(GAME, n_players=4)
+    for n in (1, 6):
+        with pytest.raises(ValueError):
+            make_env(GAME, n_players=n)
     env.reset(3)
     with pytest.raises(ValueError):
         env.step({0: g.DRAW_DECK, 1: g.DRAW_DECK, 2: g.DRAW_DECK})
@@ -352,34 +358,35 @@ def test_env_ticket():
         assert r[int(np.argmax([k[0] for k in env.state.rank_keys()]))] == r.max() > .5
 
 
-def test_observations_hide_what_a_seat_cannot_know():
+@pytest.mark.parametrize("n", [2, 3, 5])
+def test_observations_hide_what_a_seat_cannot_know(n):
     """Shuffling everything hidden from a seat leaves its observation as it was."""
     rng = random.Random(2)
-    for env in itertools.islice(positions(12, seed=3), 0, None, 7):
+    for env in itertools.islice(positions(12, seed=3, n=n), 0, None, 7):
         s = env.state
-        for p in range(3):
+        for p in range(n):
             before = env.observe(p).copy()
-            assert before.shape == (OBS_DIM,) and np.isfinite(before).all() and abs(before).max() <= 8
-            other = make_env(GAME)
+            assert before.shape == (obs_dim(n),) and np.isfinite(before).all() and abs(before).max() <= 8
+            other = make_env(GAME, n_players=n)
             other.reset(env.seed)
             t = other.state = s.copy()
-            q, r = [x for x in range(3) if x != p]
+            rest = [x for x in range(n) if x != p]
             pool = list(t.deck)
             sizes = {}
-            for x in (q, r):                                     # keep the cards seen being taken
+            for x in rest:                                     # keep the cards seen being taken
                 extra = [c for c in range(g.N_CARDS) for _ in range(t.hands[x][c] - t.seen[x][c])]
                 sizes[x] = len(extra)
                 pool += extra
             rng.shuffle(pool)
-            for x in (q, r):
+            for x in rest:
                 t.hands[x] = list(t.seen[x])
                 for _ in range(sizes[x]):
                     t.hands[x][pool.pop()] += 1
             t.deck = pool
-            secret = t.ticket_deck + t.tickets[q] + t.tickets[r] + t.offers[q] + t.offers[r]
+            secret = t.ticket_deck + [c for x in rest for c in t.tickets[x] + t.offers[x]]
             rng.shuffle(secret)
             for pile in (t.tickets, t.offers):
-                for x in (q, r):
+                for x in rest:
                     pile[x] = [secret.pop() for _ in pile[x]]
             t.ticket_deck = secret
             assert np.array_equal(before, other.observe(p))
@@ -398,6 +405,36 @@ def test_observation_says_what_the_state_says():
             assert set(np.flatnonzero(part("ticket.done"))) == done
             assert set(np.flatnonzero(part("ticket.open"))) == set(s.tickets[p]) - done
             assert np.array_equal(part("route.useful") > 0, useful_routes(s, p, s.tickets[p]) > 0)
+
+
+@pytest.mark.parametrize("n", [2, 4, 5])
+def test_every_seat_is_seen_once_at_each_table_size(n):
+    for env in itertools.islice(positions(4, seed=8, n=n), 0, None, 11):
+        s, names = env.state, seat_names(n)
+        for p in range(n):
+            o = env.observe(p)
+            part = lambda k: o[env.obs_layout[k]]                # noqa: E731, B023
+            for i, who in enumerate(names):
+                q = (p + i) % n
+                assert np.array_equal(part("route.mine" if i == 0 else f"route.{who}") > 0, s.owner == q)
+                assert part(f"{who}.trains")[0] * g.TRAINS == pytest.approx(s.trains[q])
+            turns = [*part("last_call"), *(part("last_call.more") if n > 3 else ())]
+            assert np.flatnonzero(turns).tolist() == ([] if s.final_turns is None else [s.final_turns])
+            assert np.array_equal(part("route.open") > 0, g.open_routes(s.owner, p, n))
+
+
+@pytest.mark.parametrize("n", [2, 4, 5])
+def test_a_converted_network_keeps_what_both_sizes_have(n):
+    rng = np.random.default_rng(0)
+    layer = lambda a, b: (rng.normal(0, .05, (a, b)).astype(np.float32), np.zeros(b, np.float32))   # noqa: E731
+    params = {"trunk": [layer(OBS_DIM, 8)], "pi": layer(8, g.N_ACTIONS), "v": layer(8, 1)}
+    new = convert(params, n)
+    assert players_of(params) == 3 and players_of(new) == n
+    W, old = new["trunk"][0][0], params["trunk"][0][0]
+    for name, at in obs_layout(n).items():
+        assert np.array_equal(W[at], old[OBS_LAYOUT[name]]) if name in OBS_LAYOUT else not W[at].any()
+    kept = [k for k in OBS_LAYOUT if k in obs_layout(n)]
+    assert len(kept) == len(OBS_LAYOUT) if n > 3 else all("right" in k for k in OBS_LAYOUT if k not in kept)
 
 
 def test_a_log_replays_the_same_game():
@@ -504,7 +541,26 @@ def test_site_page_assets():
 def test_clone_data():
     """The builder's moves recorded for a head start are legal, one row each."""
     from tabletop_rl.games.ticket_to_ride.clone import play
-    obs, masks, acts, results = play([3, 4])
+    obs, masks, acts, results = play(([3, 4], 3))
     legal = np.unpackbits(masks, axis=1, count=g.N_ACTIONS).astype(bool)
     assert len(obs) == len(acts) == len(results) > 100 and obs.shape[1] == OBS_DIM
     assert legal[np.arange(len(acts)), acts].all()
+
+
+@pytest.mark.parametrize("n", (2, 4, 5))
+def test_a_person_plays_bots_made_for_the_table(tmp_path, monkeypatch, n):
+    monkeypatch.setenv("LOOKAHEAD_SAMPLES", "2")
+    params, meta = load_params(TTR3)
+    save_npz(tmp_path / "runs/many/latest.npz", convert(params, n),
+             {**meta, "net": {**meta["net"], "obs_dim": obs_dim(n)}, "env_kwargs": {"n_players": n}})
+    pm = PlayManager(Registry(discover()), tmp_path / "logs", tmp_path / "runs")
+    bot = "agent:many/latest.npz"
+    assert bot in [b["id"] for b in pm.bots("ticket_to_ride", n)]
+    assert bot not in [b["id"] for b in pm.bots("ticket_to_ride", 3)]
+    s = pm.new("ticket_to_ride", [{"kind": "human", "name": "Kim"}] + [{"kind": "bot", "bot": bot}] * (n - 1), 5)
+    while not s.env.done:
+        view = pm.view(s, 0)["view"]
+        assert len(view["players"]) == n
+        pm.act(s, 0, int(np.flatnonzero(s.env.legal_mask(0))[-1]))
+    final = pm.status(s)["final"]
+    assert s.log_path and sorted(final["placing"]) == list(range(n)) and len(final["players"]) == n

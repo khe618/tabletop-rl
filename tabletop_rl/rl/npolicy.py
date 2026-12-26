@@ -24,6 +24,11 @@ from __future__ import annotations
 
 import numpy as np
 
+try:
+    from dense_core import product      # in a web page, where numpy is slow at this (rust/dense_core)
+except ImportError:
+    product = np.matmul
+
 MASK_VALUE = -1e9   # logit of an illegal action (finite, so no NaNs anywhere)
 
 
@@ -42,7 +47,7 @@ def _items_in(it: dict, obs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     ``it``: ``rest`` (columns outside the groups), ``ctx`` and ``mix`` and ``out`` (W, b),
     ``z`` (W), maybe ``own`` (each thing's own numbers), and ``groups``: ``(start, things, width, action starts), (W, b), (W, b)`` each."""
     n, rest = len(obs), obs[:, it["rest"]]
-    about = rest @ it["ctx"][0]
+    about = product(rest, it["ctx"][0])
     about += it["ctx"][1]
     d, k_all = about.shape[1], sum(g[0][1] for g in it["groups"])
     if "own" in it:
@@ -50,12 +55,12 @@ def _items_in(it: dict, obs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     x, at = np.empty((k_all, n, d), np.float32), 0
     for (start, k, width, _), (W, b), _ in it["groups"]:
         own = obs[:, start:start + k * width].reshape(n, k, width).transpose(1, 0, 2).reshape(k * n, width)
-        np.matmul(own, W, out=x[at:at + k].reshape(k * n, d))
+        x[at:at + k] = product(own, W).reshape(k, n, d)
         x[at:at + k] += b
         at += k
     x += about
     np.maximum(x, 0.0, out=x)
-    x = x.reshape(k_all * n, d) @ it["mix"][0]
+    x = product(x.reshape(k_all * n, d), it["mix"][0])
     x += it["mix"][1]
     x = np.maximum(x, 0.0, out=x).reshape(k_all, n, d)
     parts, at = [rest], 0
@@ -86,13 +91,13 @@ def _named_items_in(it: dict, obs: np.ndarray, rest: np.ndarray, about: np.ndarr
 def _items_out(it: dict, h: np.ndarray, x: np.ndarray, logits: np.ndarray) -> None:
     """Each thing's own actions, from the thing and the trunk's view of everything."""
     n, d, at = len(h), x.shape[2], 0
-    view = h @ it["z"]
+    view = product(h, it["z"])
     view += it["out"][1]
     for (_, k, _, acts), _, (W, b) in it["groups"]:
         if acts:
-            y = (x[at:at + k].reshape(k * n, d) @ it["out"][0]).reshape(k, n, d)
+            y = product(x[at:at + k].reshape(k * n, d), it["out"][0]).reshape(k, n, d)
             y += view
-            y = (np.maximum(y, 0.0, out=y).reshape(k * n, d) @ W + b).reshape(k, n, -1)
+            y = (product(np.maximum(y, 0.0, out=y).reshape(k * n, d), W) + b).reshape(k, n, -1)
             for j, a in enumerate(acts):
                 logits[:, a:a + k] = y[:, :, j].T
         at += k
@@ -115,26 +120,26 @@ def forward(params: dict, obs: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray
     blocks = params.get("blocks")
     last = len(params["trunk"]) - 1
     for i, (W, b) in enumerate(params["trunk"]):
-        h = h @ W
+        h = product(h, W)
         h += b
         if not blocks or i < last:
             np.maximum(h, 0.0, out=h)
     if blocks:
         for gb, (Wa, ba), (Wb, bb) in blocks:
-            x = _norm(h, gb) @ Wa
+            x = product(_norm(h, gb), Wa)
             x += ba
             np.maximum(x, 0.0, out=x)
-            h += x @ Wb
+            h += product(x, Wb)
             h += bb
         h = np.maximum(_norm(h, params["norm"]), 0.0)
     Wp, bp = params["pi"]
-    logits = h @ Wp
+    logits = product(h, Wp)
     logits += bp
     if items:
         _items_out(items, h, things, logits)
     logits = np.where(mask, logits, np.float32(MASK_VALUE))
     Wv, bv = params["v"]
-    value = (h @ Wv + bv)[:, 0]
+    value = (product(h, Wv) + bv)[:, 0]
     return logits, value
 
 

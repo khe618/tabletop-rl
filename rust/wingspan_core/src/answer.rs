@@ -11,11 +11,18 @@
 //! | 19  | 15  | place on your mat, habitat * 5 + column |
 //! | 34  | 4   | tray places, then the deck |
 //! | 38  | 3   | yes, no, done (stop or decline) |
-//! | 41  | 2   | you first, the opponent first |
+//! | 41  | 2   | you first, the opponent to the left first |
 //! | 43  | 26  | bonus card |
 //! | 69  | 180 | bird card |
+//! | 249 | 3   | the second, third and fourth opponent to the left first (with more players) |
+//!
+//! So games of `n` players use the first `answers_for(n)`, and two players' answers
+//! mean the same at every table.
 
-use crate::data::{data, BirdSet, FOODS, HABITATS, N_BIRDS};
+use crate::data::{data, BirdSet, FOODS, HABITATS};
+#[cfg(test)]
+use crate::data::N_BIRDS;
+use crate::state::MAX_PLAYERS;
 
 pub const GAIN: u8 = 0;
 pub const LAY: u8 = 1;
@@ -34,7 +41,24 @@ pub const ME_FIRST: u8 = 41;
 pub const OPPONENT_FIRST: u8 = 42;
 pub const BONUS: u8 = 43;
 pub const BIRD: u8 = 69;
-pub const N_ANSWERS: usize = BIRD as usize + N_BIRDS;
+pub const FURTHER_FIRST: u8 = 249;
+pub const N_ANSWERS: usize = FURTHER_FIRST as usize + MAX_PLAYERS - 2;
+
+pub fn answers_for(n: u8) -> usize {
+    FURTHER_FIRST as usize + n as usize - 2
+}
+
+/// "The player `k` places to the left goes first."
+#[inline]
+pub fn goes_first(k: u8) -> u8 {
+    if k < 2 { ME_FIRST + k } else { FURTHER_FIRST + k - 2 }
+}
+
+/// The `k` of `goes_first`.
+#[inline]
+pub fn first_of(a: u8) -> u8 {
+    if a >= FURTHER_FIRST { a - FURTHER_FIRST + 2 } else { a - ME_FIRST }
+}
 
 /// A set of answers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -115,7 +139,8 @@ pub fn name(a: u8) -> String {
         ME_FIRST => "me_first".into(),
         OPPONENT_FIRST => "opponent_first".into(),
         43..=68 => format!("bonus:{}", data().bonus[at(BONUS)].id),
-        _ if i < N_ANSWERS => format!("bird:{}", data().birds[at(BIRD)].id),
+        69..=248 => format!("bird:{}", data().birds[at(BIRD)].id),
+        _ if i < N_ANSWERS => format!("opponent{}_first", at(FURTHER_FIRST) + 2),
         _ => format!("unknown:{a}"),
     }
 }
@@ -132,7 +157,9 @@ mod tests {
     #[test]
     fn layout_has_no_gaps_or_overlaps() {
         assert_eq!(BONUS as usize + N_BONUS, BIRD as usize);
-        assert_eq!(N_ANSWERS, 249);
+        assert_eq!(BIRD as usize + N_BIRDS, FURTHER_FIRST as usize);
+        assert_eq!([2, 3, 4, 5].map(answers_for), [249, 250, 251, N_ANSWERS]);
+        assert!((0..5).all(|k| first_of(goes_first(k)) == k));
         for a in 0..N_ANSWERS as u8 {
             assert_eq!(parse(&name(a)), Some(a));
         }

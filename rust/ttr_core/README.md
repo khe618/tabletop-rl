@@ -1,6 +1,6 @@
 # ttr_core
 
-Ticket to Ride for three players in Rust, as the Python module `ttr_core` (PyO3,
+Ticket to Ride for 2 to 5 players in Rust, as the Python module `ttr_core` (PyO3,
 abi3 for Python >= 3.12). It is for training and for the bots' thinking ahead;
 the rest of the site runs the Python engine.
 

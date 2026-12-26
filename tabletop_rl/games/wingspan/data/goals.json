@@ -17,10 +17,10 @@
   {"id": "total_birds", "count": {"type": "birds"}, "tile_with": "egg_sets"},
   {"id": "egg_sets", "count": {"type": "egg_sets"}, "tile_with": "total_birds"}
  ],
- "two_player_scores": [
-  {"round": 1, "first": 4, "second": 1, "tied_first": 2},
-  {"round": 2, "first": 5, "second": 2, "tied_first": 3},
-  {"round": 3, "first": 6, "second": 3, "tied_first": 4},
-  {"round": 4, "first": 7, "second": 4, "tied_first": 5}
+ "scores": [
+  {"round": 1, "first": 4, "second": 1, "third": 0},
+  {"round": 2, "first": 5, "second": 2, "third": 1},
+  {"round": 3, "first": 6, "second": 3, "third": 2},
+  {"round": 4, "first": 7, "second": 4, "third": 3}
  ]
 }
