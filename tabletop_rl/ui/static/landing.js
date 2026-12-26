@@ -15,28 +15,39 @@ const THINK_MS = 2800;         // the odds are up, the choice isn't
 const CHOSEN_MS = 1500;        // the choice is marked
 const PASS_MS = 2000;          // a decision the seat in front has no part in
 const END_MS = 9000;
-const JOIN = 3;                // the first view joins the game a few turns in
+const JOIN = 0.3;              // how much of the game is over when we join: past the setup and opening
+const OPEN = 0.8;              // a move played less often than this had real rivals
 
 class Showcase {
-  constructor(log, renderer) {
-    Object.assign(this, { log, renderer, box: $("board"), at: 0, reveal: false, paused: false, onScreen: true, closed: false });
+  constructor(log, renderer, join) {
+    Object.assign(this, { log, renderer, join, box: $("board"), at: 0, reveal: false, paused: false, onScreen: true, closed: false });
     this.last = log.views.length - 1;
+    this.start = this.midGame();
     if (reduced) { this.go(this.closeCall(), true); return; }
     this.seen = new IntersectionObserver(([e]) => { this.onScreen = e.isIntersecting; this.queue(); }, { threshold: 0.15 });
     this.seen.observe(this.box);
     this.wake = () => this.queue();
     document.addEventListener("visibilitychange", this.wake);
-    this.go(Math.min(JOIN, this.last), false);
+    this.go(this.start, false);
   }
   rows(v) { return this.log.annotations?.[v] || []; }
   chosen(v) { return this.rows(v).find((r) => r.seat === 0)?.moves.find((m) => m.chosen); }
-  // Reduced motion shows one still: the front seat's closest decision.
+  // Where the show joins the game, and starts over: the front seat's first open decision in
+  // the middle of it, so the board has something on it and the odds something to say. A game
+  // can name the view itself (about.join).
+  midGame() {
+    if (this.join < this.last) return this.join;
+    const from = Math.floor(this.last * JOIN), mine = [];
+    for (let v = from; v < this.last; v++) if (this.chosen(v)) mine.push(v);
+    return mine.find((v) => Math.max(...this.rows(v).find((r) => r.seat === 0).moves.map((m) => m.p)) < OPEN) ?? mine[0] ?? from;
+  }
+  // Reduced motion shows one still: the front seat's closest decision from there on.
   closeCall() {
-    let best = 0, low = 2;
-    this.log.views.forEach((_, v) => {
+    let best = this.start, low = 2;
+    for (let v = this.start; v <= this.last; v++) {
       const p = this.chosen(v)?.p ?? 2;
       if (p < low) { low = p; best = v; }
-    });
+    }
     return best;
   }
 
@@ -69,7 +80,7 @@ class Showcase {
       const at = this.at, reveal = this.reveal;
       try { await this.renderer.whenIdle?.(); } catch { /* the board's own moment failed: carry on */ }
       if (this.idle() || at !== this.at || reveal !== this.reveal) return;
-      if (over) this.go(0, false);
+      if (over) this.go(this.start, false);
       else if (!reveal && this.rows(at).length) this.go(at, true);
       else this.go(at + 1, false);
     }, ms);
@@ -199,7 +210,7 @@ async function showGame(g) {
     $("board").replaceChildren();
     $("moves").replaceChildren();     // the last game's moves
     $("board").setAttribute("aria-label", `Bots playing ${shortTitle(g)}`);
-    show = new Showcase(log, renderer);
+    show = new Showcase(log, renderer, g.about.join);
     show.setPaused(false);
   } catch (e) {
     console.error(e);          // the page reads fine without the board

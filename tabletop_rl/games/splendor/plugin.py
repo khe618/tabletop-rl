@@ -117,6 +117,7 @@ class SplendorPlugin:
         "length": "about 25 to 30 turns each",
         "image": "/static/games/splendor.jpg",
         "sample": "@samples/splendor/splendor-v2-agent-selfplay_seed19.json",     # scripts/make_play_sample.py
+        "join": 54,     # round 17: which gems to take
         "learned": ("It first copied a simple scripted player, then played about 4.4 million games, mostly against "
                     "itself. Before each move it tries its best few ideas out a few turns ahead. Tables for two and for "
                     "four have bots of their own, which started from this one and practiced at their size of table."),
