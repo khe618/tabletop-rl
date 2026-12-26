@@ -166,8 +166,8 @@ def test_bots_play_in_the_page(tmp_path, monkeypatch):
     app = create_app(tmp_path, runs_dir=ROOT / "models")
     c, play = TestClient(app), app.state.play
     monkeypatch.setattr(play, "samples", 1)
-    for game in ("azul", "carcassonne", "seven_wonders", "splendor"):
-        s = table_for(play, game)
+    for game in ("azul", "carcassonne", "seven_wonders", "splendor", "wingspan"):
+        s = table_for(play, game, browser=True)
         url, head = f"/api/play/{s.id}", {"X-Play-Token": s.token}
         needs = c.get(url).json()["python"]
         assert needs["game"] == game and needs["samples"] == 1
@@ -227,7 +227,6 @@ def test_which_games_think_in_the_page(tmp_path):
     play.act(two, 0, int(np.flatnonzero(two.env.legal_mask(0))[0]), browser=True)
     assert "thinking" not in play.status(two)
     assert play.python(table_for(play, "seven_wonders", [make_env("seven_wonders").scripted_names[0], bot]))
-    assert play.python(table_for(play, "wingspan")) is None          # doesn't think ahead
     assert play.python(table_for(play, "patchwork")) is None         # has its own engine for pages
 
 
@@ -239,7 +238,7 @@ def test_what_a_page_loads_before_the_game(tmp_path):
         s = table_for(play, game)
         got = c.get("/api/play/ahead", params={"game": game, "bot": play.bots(game)[0]["id"], "players": len(s.seats)}).json()
         assert got["python"] == play.python(s) and got["brains"] == play.brains(s)[:1]
-        assert bool(got["python"]) == (game == "splendor") and bool(got["brains"]) == (game == "patchwork")
+        assert bool(got["python"]) == (game != "patchwork") and bool(got["brains"]) == (game == "patchwork")
     assert c.get("/api/play/ahead", params={"game": "splendor", "bot": "agent:nobody/latest.npz"}).status_code == 400
 
 
@@ -258,7 +257,7 @@ def test_a_slow_start_costs_a_page_one_move():
     assert look.think(env, p, np.zeros(env.spec.action_dim, np.float32), random.Random(1)) is not None and look._again == 0
 
 
-@pytest.mark.parametrize("game, n", [("seven_wonders", 4), ("splendor", 2), ("carcassonne", 5)])
+@pytest.mark.parametrize("game, n", [("seven_wonders", 4), ("splendor", 2), ("carcassonne", 5), ("wingspan", 5)])
 def test_a_table_of_another_size(tmp_path, monkeypatch, game, n):
     play = create_app(tmp_path, runs_dir=ROOT / "models").state.play
     s = play.new(game, [{"kind": "human"}] + [{"kind": "bot", "bot": play.bots(game, n)[0]["id"]}] * (n - 1), seed=5)

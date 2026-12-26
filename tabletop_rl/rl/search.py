@@ -47,12 +47,14 @@ class Searcher:
 
     ``make(k)`` builds the game's Rust ``VecEnv`` (one with ``fork``) with ``k``
     slots; ``main(obs)`` says for each row whether it is a decision worth searching
-    (the others, such as how to pay, keep the network's choice)."""
+    (the others, such as how to pay, keep the network's choice). ``clock(obs)`` says which of
+    the player's decisions ``horizon`` counts, if not all of those."""
 
     def __init__(self, params, make: Callable, obs_dim: int, n_actions: int, main: Callable, sims: int = 64,
                  top: int = 5, min_prob: float = 0.02, horizon: int | None = None, eta: float = 10.0, seed: int = 0,
-                 n_players: int = 3):
+                 n_players: int = 3, clock: Callable | None = None):
         self.n_players = n_players
+        self.clock = clock or main
         self.make, self.obs_dim, self.n_actions, self.main = make, obs_dim, n_actions, main
         self.sims, self.top, self.min_prob = sims, top, min_prob
         self.horizon, self.eta = horizon, eta
@@ -122,7 +124,7 @@ class Searcher:
             if stop.any():
                 out[e[stop]] = val[stop]
                 on[e[stop]] = False
-            left[e[mine & ~fresh & self.main(o)]] -= 1
+            left[e[mine & ~fresh & self.clock(o)]] -= 1
             first[e[fresh]] = -1
             go = on[e]
             for d in v.step(e[go], s[go], a[go]).tolist():
