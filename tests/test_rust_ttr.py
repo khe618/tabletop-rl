@@ -17,13 +17,12 @@ pytest.importorskip("ttr_core", reason="ttr_core is not built (see rust/ttr_core
 
 from tabletop_rl.games.ticket_to_ride import engine as g  # noqa: E402
 from tabletop_rl.games.ticket_to_ride.bots import BOTS  # noqa: E402
-from tabletop_rl.games.ticket_to_ride.env import OBS_DIM, TicketToRideEnv  # noqa: E402
+from tabletop_rl.games.ticket_to_ride.env import TicketToRideEnv, obs_dim  # noqa: E402
 from tabletop_rl.rl.env import make_env  # noqa: E402
 from tabletop_rl.rl.vecenv import VecGameEnv, make_vec_env, resolve_vec  # noqa: E402
 
 GAME = "ticket_to_ride"
 SCALE = 20 if os.environ.get("TTR_RUST_FULL") == "1" else 1
-SEATS = np.arange(3)
 
 
 class Coin:
@@ -45,10 +44,11 @@ def ids(*xs):
 
 
 def views(v, e):
-    """Observation and mask of all three seats."""
-    obs, mask = np.full((3, v.spec.obs_dim), np.nan, np.float32), np.ones((3, v.spec.action_dim), bool)
-    v.observe_into(obs, np.full(3, e), SEATS)
-    v.masks_into(mask, np.full(3, e), SEATS)
+    """Observation and mask of every seat."""
+    n = v.spec.n_players
+    obs, mask = np.full((n, v.spec.obs_dim), np.nan, np.float32), np.ones((n, v.spec.action_dim), bool)
+    v.observe_into(obs, np.full(n, e), np.arange(n))
+    v.masks_into(mask, np.full(n, e), np.arange(n))
     return obs, mask
 
 
@@ -60,7 +60,7 @@ def compare(env, v, seed, choose):
         who = env.to_act()
         assert [x.tolist() for x in v.to_act()] == [[0] * len(who), who]
         obs, mask = views(v, 0)
-        for q in range(3):
+        for q in range(env.n_players):
             np.testing.assert_array_equal(obs[q], env.observe(q))
             np.testing.assert_array_equal(mask[q], env.legal_mask(q))
         forced = env.state.phase == g.SECOND and not mask[who[0]][:g.DRAW_TICKETS].any()
@@ -75,18 +75,21 @@ def compare(env, v, seed, choose):
         for p in who:       # one at a time: the last one moves the game
             over = v.step(ids(0), ids(p), ids(acts[p])).tolist()
         assert over == [0] * env.done
-    np.testing.assert_array_equal(views(v, 0)[0], [env.observe(q) for q in range(3)])
+    np.testing.assert_array_equal(views(v, 0)[0], [env.observe(q) for q in range(env.n_players)])
     assert v.done().tolist() == [True] and v.to_act()[0].size == 0
     np.testing.assert_array_equal(v.rewards(0), env.rewards())
     assert v.score_breakdown(0) == env.score_breakdown()
-    assert v.export_log(0, players=["a", "b", "c"]) == env.export_log(players=["a", "b", "c"])
+    names = list("abcde"[:env.n_players])
+    assert v.export_log(0, players=names) == env.export_log(players=names)
 
 
 @pytest.mark.parametrize("bots, noise, games", [
     (("random",) * 3, 0, 6), (("builder", "sprinter", "builder"), 0, 10),
-    (("builder",) * 3, .3, 10), (("sprinter", "builder", "sprinter"), .1, 6)])
+    (("builder",) * 3, .3, 10), (("sprinter", "builder", "sprinter"), .1, 6),
+    (("builder", "sprinter"), .2, 8), (("builder",) * 4, .2, 6), (("builder", "sprinter") * 2, 0, 4),
+    (("builder",) * 5, .2, 6), (("sprinter", "random", "builder", "builder", "builder"), 0, 4)])
 def test_same_games(bots, noise, games):
-    kw = {"margin_coef": .05, "margin_clip": 4.0} if noise else {}
+    kw = {"n_players": len(bots), **({"margin_coef": .05, "margin_clip": 4.0} if noise else {})}
     env, v, rng = make_env(GAME, **kw), make_vec_env(GAME, 1, **kw), random.Random(str(bots))
     for i in range(games * SCALE):
         seed = i if i % 2 else rng.getrandbits(rng.choice((31, 32, 33, 63)))
@@ -134,10 +137,11 @@ def test_bad_calls_change_nothing():
     assert v.export_log(0)["actions"] == []
 
 
-def test_copies_hide_nothing_the_seat_knows_and_nothing_it_does_not():
+@pytest.mark.parametrize("n", [2, 3, 5])
+def test_copies_hide_nothing_the_seat_knows_and_nothing_it_does_not(n):
     """``fork``: every copy looks the same to the seat, and what it can't see is dealt again."""
-    v, copies, rng = make_vec_env(GAME, 1, seed=11), make_vec_env(GAME, 40), random.Random(5)
-    env, tried = make_env(GAME), 0
+    v, copies, rng = make_vec_env(GAME, 1, seed=11, n_players=n), make_vec_env(GAME, 40, n_players=n), random.Random(5)
+    env, tried = make_env(GAME, n_players=n), 0
     env.reset(11)
     while not env.done:
         for p in env.to_act() if rng.random() < .1 else ():
@@ -148,9 +152,9 @@ def test_copies_hide_nothing_the_seat_knows_and_nothing_it_does_not():
                 o, m = views(copies, e)
                 np.testing.assert_array_equal(o[p], obs[p])
                 np.testing.assert_array_equal(m[p], mask[p])
-                others.append(o[(p + 1) % 3])
-            hidden = sum(env.state.hands[(p + 1) % 3]) - sum(env.state.seen[(p + 1) % 3])
-            assert len({x.tobytes() for x in others}) > (20 if hidden > 3 or env.state.tickets[(p + 1) % 3] else 0)
+                others.append(o[(p + 1) % n])
+            hidden = sum(env.state.hands[(p + 1) % n]) - sum(env.state.seen[(p + 1) % n])
+            assert len({x.tobytes() for x in others}) > (20 if hidden > 3 or env.state.tickets[(p + 1) % n] else 0)
             tried += 1
         acts = {p: BOTS["builder"](env.state, p, rng) for p in env.to_act()}
         env.step(acts)
@@ -158,15 +162,16 @@ def test_copies_hide_nothing_the_seat_knows_and_nothing_it_does_not():
     assert tried > 5
 
 
-def test_a_live_game_is_copied_exactly_and_thought_about():
+@pytest.mark.parametrize("n", [2, 3, 5])
+def test_a_live_game_is_copied_exactly_and_thought_about(n):
     from tabletop_rl.games.ticket_to_ride.lookahead import Lookahead
     from tabletop_rl.rl.agents import PolicyAgent
     pytest.importorskip("torch")
     from tabletop_rl.rl.policy import PolicyNet
-    net = PolicyNet(OBS_DIM, g.N_ACTIONS, (16,)).numpy_params()
+    net = PolicyNet(obs_dim(n), g.N_ACTIONS, (16,)).numpy_params()
     ahead = Lookahead(net, samples=2, seconds=60)
     ahead._search.min_prob = 0.0                  # an untrained network finds every move likely enough
-    agent, env, rng = PolicyAgent(net, think=ahead.think), TicketToRideEnv(), random.Random(2)
+    agent, env, rng = PolicyAgent(net, think=ahead.think), TicketToRideEnv(n_players=n), random.Random(2)
     for seed in (4, 2 ** 40 + 1):
         env.reset(seed)
         for _ in range(60):
@@ -174,9 +179,9 @@ def test_a_live_game_is_copied_exactly_and_thought_about():
                 break
             p = env.to_act()[0]
             v = ahead.mirror(env)
-            o, m = np.empty((3, OBS_DIM), np.float32), np.empty((3, g.N_ACTIONS), bool)
-            v.observe_into(o, np.zeros(3, int), np.arange(3))
-            v.masks_into(m, np.zeros(3, int), np.arange(3))
-            assert all((o[q] == env.observe(q)).all() for q in range(3)) and (m[p] == env.legal_mask(p)).all()
+            o, m = np.empty((n, obs_dim(n)), np.float32), np.empty((n, g.N_ACTIONS), bool)
+            v.observe_into(o, np.zeros(n, int), np.arange(n))
+            v.masks_into(m, np.zeros(n, int), np.arange(n))
+            assert all((o[q] == env.observe(q)).all() for q in range(n)) and (m[p] == env.legal_mask(p)).all()
             env.step({q: agent.act(env, q, rng) for q in env.to_act()})
     assert ahead.stats()["moves"] > 40 and ahead.stats()["failed"] == ahead.stats()["too_slow"] == 0
