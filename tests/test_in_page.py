@@ -291,6 +291,50 @@ def test_a_table_of_another_size(tmp_path, monkeypatch, game, n):
         assert "thinking" not in play.status(table) and table.moves == bot.moves
 
 
+TRAINED = {"catan": "catan-v1", "carcassonne": "carcassonne-v1", "splendor": "splendor-v2", "seven_wonders": "v2"}
+
+
+@pytest.mark.parametrize("game", TRAINED)
+def test_workers_share_the_thinking(game):
+    """Each finds something else, and with what all found they play the same moves."""
+    net, n = browser.network(ROOT / f"models/{TRAINED[game]}/latest.npz")[0], make_env(game).spec.n_players
+    team = [Bot(game, net) for _ in range(2)]
+    table = json.dumps({"options": {}, "seed": 5, "moves": [], "chosen": {}, "bots": list(range(n))})
+    for b in team:
+        b.ahead(1, 60.0)
+        assert b.shares()
+    steps = [b.play(table, i, 2) for i, b in enumerate(team)]
+    said, thought = [json.loads(next(s)) for s in steps], 0
+    for k in range(40):
+        assert said[0]["moves"] == said[1]["moves"] and len(said[0]["moves"]) == k
+        a, b = (x["found"] for x in said)
+        assert (a is None) == (b is None)
+        thought += a is not None and a != b
+        if thought == 3:
+            break
+        said = [json.loads(s.send(json.dumps([a, b]))) for s in steps]
+    assert thought == 3
+    # one of them can go on alone from here, as far as the moves have gone
+    alone = json.loads(team[0].play_on(json.dumps({**json.loads(table), "moves": team[1].moves, "bots": [team[1].env.to_act()[0]]})))
+    assert alone and team[0].look.given is None
+
+
+def test_what_several_found_is_their_average():
+    look = Bot("catan", browser.network(ROOT / "models/catan-v1/latest.npz")[0])
+    look.ahead(1, 60.0)
+    look = look.look
+    logits = np.log(np.array([0.5, 0.3, 0.2], np.float32))
+    look.in_page(0, 2)
+    assert (look._search.horizon, look._search.eta) == (15, 30.0)
+    look.given = [{"actions": [0, 2], "results": [0.0, 0.3], "lots": 1}, {"actions": [0, 2], "results": [0.0, 0.0], "lots": 2}]
+    p = np.exp(look._conclude(logits))
+    assert np.isclose(p[1], 0.3) and np.isclose(p[2] / p[0], 0.4 * np.exp(30 * 0.1)) and np.isclose(p.sum(), 1)
+    look.given = []
+    assert look._conclude(logits) is None
+    look.in_page()
+    assert (look._search.horizon, look._search.eta) == (6, 15.0)
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_the_worker_runs_networks_fast(tmp_path):
     """static/python_worker.js (only Node wants a path where pages have a URL), for one game and then another."""
@@ -303,6 +347,7 @@ def test_the_worker_runs_networks_fast(tmp_path):
         asks += [("start", {"game": game, "engines": [browser.engine(game)], "files": f"{browser.FILES}/", "code": str(tmp_path / "code.zip"),
                             "network": str(tmp_path / model), "samples": 1, "seconds": 9}),
                  ("fast", None), ("playOn", {"table": json.dumps(table)})]
+    asks += [("play", {"table": json.dumps(table), "worker": 0, "workers": 2}), ("found", {"found": "[null, null]"})]
     (tmp_path / "asks.json").write_text(json.dumps(asks))
     code = (browser.FILES.parent / "python_worker.js").read_text(encoding="utf-8")
     whole = "new URL(files, self.location?.href).href"
@@ -315,3 +360,5 @@ def test_the_worker_runs_networks_fast(tmp_path):
     assert not [r["error"] for r in replies if "error" in r]
     assert replies[1]["reply"] is replies[4]["reply"] is True
     assert json.loads(replies[2]["reply"]) and json.loads(replies[5]["reply"])
+    assert replies[0]["reply"] == {"shares": True} and replies[3]["reply"] == {"shares": False}
+    assert [len(json.loads(r["reply"])["moves"]) for r in replies[6:]] == [0, 1]

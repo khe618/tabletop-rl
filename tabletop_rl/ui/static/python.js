@@ -36,7 +36,7 @@ class Helper {
   }
   // Another bot in its place, without loading again what every game needs.
   load(needs) {
-    const ready = this.ask("start", needs).then(() => { if (this.ready === ready) this.loaded = true; });
+    const ready = this.ask("start", needs).then(({ shares }) => { if (this.ready === ready) Object.assign(this, { loaded: true, shares }); });
     this.loaded = false;
     this.ready = ready;
     ready.catch(() => {});
@@ -59,13 +59,15 @@ class Helper {
 
 // ------------------------------------------------------------- playing
 const PATIENCE = 20000;     // ms for a few moves, which take a second or so
-let player = null;          // {key, helper} for the game being played
+const LONG = 2500;          // ms after which several helpers hand over the moves they have (in_page.py)
+let player = null;          // {key, helper, others} for the game being played; the others share the thinking
 
 // A game begins, or somebody is choosing one (`needs`: from the server, null if its bots
 // can't think here), or it is over (null).
 export function prepareBots(needs) {
   const key = needs && JSON.stringify(needs);
   if (player?.key === key) return;
+  dismiss();
   if (!needs || !able) {
     player?.helper.stop();
     player = null;
@@ -76,9 +78,24 @@ export function prepareBots(needs) {
     player?.helper.stop();
     player = { helper: new Helper(needs) };
   }
-  Object.assign(player, { key, code: needs.code });
-  const { helper } = player, { ready } = helper;
-  ready.catch((e) => { if (player?.helper === helper && helper.ready === ready) giveUp(e.message); });
+  Object.assign(player, { key, code: needs.code, others: [] });
+  const { helper } = player, { ready } = helper, still = () => player?.helper === helper && helper.ready === ready;
+  // the others come after it, and then find the files in the browser's cache
+  ready.then(() => {
+    if (still() && helper.shares) while (player.others.length < sharers() - 1) player.others.push(new Helper(needs));
+  }, (e) => { if (still()) giveUp(e.message); });
+}
+
+// The first helper goes on alone.
+function dismiss() {
+  player?.others.forEach((h) => h.stop());
+  if (player) player.others = [];
+}
+
+// How many helpers share a bot's thinking: 1, 2 or 4, as they make four lots of samples in some games.
+function sharers() {
+  const cores = navigator.hardwareConcurrency || 2;
+  return cores < 2 ? 1 : cores < 4 || small() ? 2 : 4;
 }
 
 // Can the bots of this game think here from now on?
@@ -87,9 +104,19 @@ export const botsReady = () => able && !!player?.helper.loaded;
 // The bots' next moves in `table`, for the server, or null: it should think.
 export async function playOn(table) {
   if (!botsReady()) return null;
-  const { helper } = player;
+  const { helper, others } = player, raw = JSON.stringify(table);
   try {
-    const moves = JSON.parse(await Promise.race([helper.ask("playOn", { table: JSON.stringify(table) }), slow(PATIENCE)]));
+    let moves = null;
+    if (others.length && others.every((h) => h.loaded)) {
+      try {
+        moves = await Promise.race([playTogether([helper, ...others], raw), slow(PATIENCE)]);
+      } catch (e) {
+        if (helper.over || player?.helper !== helper) throw e;
+        console.warn("One helper has to do:", e.message);
+        dismiss();
+      }
+    }
+    moves ??= JSON.parse(await Promise.race([helper.ask("playOn", { table: raw }), slow(PATIENCE)]));
     return moves.length ? moves : null;
   } catch (e) {
     if (player?.helper === helper) { prepareBots(null); giveUp(e.message); }
@@ -97,13 +124,22 @@ export async function playOn(table) {
   }
 }
 
+// All of them play the same moves, and before each they tell one another what they found.
+async function playTogether(team, table) {
+  const until = performance.now() + LONG;
+  let said = await Promise.all(team.map((h, worker) => h.ask("play", { table, worker, workers: team.length })));
+  for (;;) {
+    const all = said.map((x) => JSON.parse(x)), { moves, over } = all[0];
+    if (over || (moves.length && performance.now() > until)) return moves;
+    const found = JSON.stringify(all.map((x) => x.found));
+    said = await Promise.all(team.map((h) => h.ask("found", { found })));
+  }
+}
+
 // ------------------------------------------------------------- reviews
 // How many helpers this device has room for: each takes some 150 MB.
-function room() {
-  const cores = navigator.hardwareConcurrency || 2;
-  const small = matchMedia("(pointer: coarse)").matches || (navigator.deviceMemory || 8) < 4;
-  return Math.max(1, Math.min(cores - 1, small ? 2 : 6));
-}
+const small = () => matchMedia("(pointer: coarse)").matches || (navigator.deviceMemory || 8) < 4;
+const room = () => Math.max(1, Math.min((navigator.hardwareConcurrency || 2) - 1, small() ? 2 : 6));
 
 const slow = (ms) => new Promise((_, fail) => { setTimeout(() => fail(new Error("too slow")), ms); });
 const url = (path) => `/api/analysis/${path.split("/").map(encodeURIComponent).join("/")}`;

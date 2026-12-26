@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import random
 import time
-from typing import Any, Iterator
+from typing import Any, Generator, Iterator
 
 from tabletop_rl.rl import npolicy
 from tabletop_rl.rl.agents import load_agent, thinking_ahead
@@ -19,7 +19,7 @@ from .review import add_worth, review_of
 
 RUN = 8         # steps in a row for the same worker: some games copy the step before
 SHARES = 64     # of a decision's likeliest actions, for the replay (the server takes no more)
-LONG = 2.5      # seconds after which ``play_on`` hands over what it has
+LONG = 2.5      # seconds after which ``play_on`` hands over what it has (python.js has it too)
 
 
 class Bot:
@@ -39,6 +39,10 @@ class Bot:
         if hasattr(self.look, "in_page"):
             self.look.in_page()
 
+    def shares(self) -> bool:
+        """Would several workers play better or faster than one?"""
+        return getattr(self.look, "shares", False)
+
     def _go_to(self, table: dict) -> None:
         """``env`` as the server has it. Mostly that is a few moves on from the last time."""
         at, moves = (table["seed"], json.dumps(table["options"])), table["moves"]
@@ -56,24 +60,52 @@ class Bot:
     def play_on(self, raw: str) -> str:
         """The bots' moves up to the next decision that isn't theirs, or the first few if they
         take ``LONG``, as ``PlayManager.bot_move`` takes them."""
-        until = time.perf_counter() + LONG
+        until, moves = time.perf_counter() + LONG, "[]"
+        for step in self.play(raw):
+            moves = json.dumps(json.loads(step)["moves"])
+            if time.perf_counter() > until:
+                break
+        return moves
+
+    def play(self, raw: str, worker: int = 0, workers: int = 1) -> Generator[str, str, None]:
+        """The same step by step: ``{"moves": those so far}`` after each. As one of several
+        ``workers`` who are told the same table, it says ``{"moves", "found"}`` before each move instead,
+        and is sent the list of what all of them found, in the same order for each: so they all
+        play the same moves."""
         table = json.loads(raw)
         self._go_to(table)
+        if hasattr(self.look, "in_page"):
+            self.look.in_page(worker, workers)
+            self.look.given = None
         bots, chosen, out = set(table["bots"]), {int(p): a for p, a in table["chosen"].items()}, []
+
+        def move(p: int) -> tuple[int, dict]:
+            return self.player.act_annotated(self.env, p, random.Random(f"{table['seed']} {p} {len(self.moves)}"))
+
         while not self.env.done:
             pending = self.env.to_act()
             for p in pending:
-                if p in bots and p not in chosen and not (out and time.perf_counter() > until):
-                    rng = random.Random(f"{table['seed']} {p} {len(self.moves)}")
-                    a, note = self.player.act_annotated(self.env, p, rng)
-                    chosen[p] = int(a)
-                    top = sorted(note["probs"].items(), key=lambda x: -x[1])[:SHARES]
-                    out.append({"seat": p, "action": int(a), "value": note["value"], "probs": {k: round(q, 5) for k, q in top}})
+                if p not in bots or p in chosen:
+                    continue
+                if workers > 1:
+                    self.look.given = self.look.found = None
+                    move(p)
+                    found = json.loads((yield json.dumps({"moves": out, "found": self.look.found})))
+                    self.look.given = [x for x in found if x]
+                a, note = move(p)
+                if workers > 1:
+                    self.look.given = None
+                chosen[p] = int(a)
+                top = sorted(note["probs"].items(), key=lambda x: -x[1])[:SHARES]
+                out.append({"seat": p, "action": int(a), "value": note["value"], "probs": {k: round(q, 5) for k, q in top}})
+                if workers == 1:
+                    yield json.dumps({"moves": out})
             if any(p not in chosen for p in pending):
                 break
             self._step([[p, chosen[p]] for p in pending])
             chosen = {}
-        return json.dumps(out)
+        if workers > 1:
+            yield json.dumps({"moves": out, "over": True})
 
     # ------------------------------------------------------------- reviews
     def review(self, raw: str, worker: int = 0, workers: int = 1, known: str = "null", seed: int = 0) -> Iterator[str]:

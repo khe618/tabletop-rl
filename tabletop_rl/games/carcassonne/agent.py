@@ -44,16 +44,34 @@ def load(path: str | Path) -> tc.Net:
 
 class Agent:
     """``sims`` futures are followed for each of the likeliest moves (0: none), for up to
-    ``seconds`` a move."""
+    ``seconds`` a move. Several of these, each in a worker of its own, can share a decision as
+    those of ``rl/lookahead.py`` do; each follows ``sims`` futures, so they find more in the same time."""
+
+    shares = True
+    given: list | None = None
+    found: list | None = None
 
     def __init__(self, net: tc.Net, name: str = "carcassonne", sims: int = 0, seconds: float = 1.5):
         self.net = self.params = net        # ``params``: what the game's ``Analyst`` gets
         self.name, self.sims, self.seconds = name, int(sims), float(seconds)
         self.moves, self.total, self.longest = 0, 0.0, 0.0
+        self.worker = 0
 
     def ahead(self, samples: int, seconds: float) -> "Agent":
         """This player, thinking ahead in live games (``play.py``)."""
         return Agent(self.net, self.name, samples, seconds)
+
+    def in_page(self, worker: int = 0, workers: int = 1) -> None:
+        self.worker = worker
+
+    def _think(self, env, rng: Any) -> list[tuple[int, float, float]]:
+        """``[(action, value, placing)]``, or the averages of what is ``given``."""
+        if self.given:
+            parts = np.array(self.given)                    # the same actions in the same order in each
+            return [(int(a), float(v), float(x)) for a, v, x in parts.mean(0)]
+        seed = [rng.getrandbits(63) for _ in range(self.worker + 1)][-1]
+        self.found = self.net.think(env.game, sims=self.sims, seconds=self.seconds, seed=seed)
+        return self.found
 
     def stats(self) -> dict:
         """How long its moves took, for ``/api/thinking``."""
@@ -66,7 +84,7 @@ class Agent:
         if p not in env.to_act():
             raise RuntimeError(f"player {p} must act but has no legal action")
         start = time.perf_counter()
-        found = self.net.think(env.game, sims=self.sims, seconds=self.seconds, seed=rng.getrandbits(63))
+        found = self._think(env, rng)
         took = time.perf_counter() - start
         self.moves, self.total, self.longest = self.moves + 1, self.total + took, max(self.longest, took)
         best = max(found, key=lambda x: x[1])

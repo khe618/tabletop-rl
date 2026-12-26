@@ -27,13 +27,13 @@ class Lookahead(lookahead.Lookahead):
     def __init__(self, params: dict, samples: int = 8, seconds: float = 1.5, top: int = 10,
                  min_prob: float = 0.003, eta: float = 40.0, horizon: int | None = 3):
         self.n = next(n for n, x in LAYOUTS.items() if x.dim == obs_dim(params))     # players
+        self.horizon = horizon
         super().__init__(Searcher(params, self.n, sims=2 * int(samples), top=top, min_prob=min_prob, eta=eta,
                                   horizon=horizon), seconds)
 
-    def in_page(self) -> None:
-        super().in_page()
-        if self._search.horizon is not None:
-            self._search.horizon *= 2
+    def in_page(self, worker: int = 0, workers: int = 1) -> None:
+        super().in_page(worker, workers)
+        self._search.horizon = self.horizon and 2 * self.horizon
 
     def mirror(self, env):
         v = SplendorVecEnv(1, n_players=self.n)._v

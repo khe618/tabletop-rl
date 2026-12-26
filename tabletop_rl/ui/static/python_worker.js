@@ -3,6 +3,7 @@
 // python.js talks to it.
 
 let bot = null, page = null;       // in_page.Bot and in_page
+let play = null;                   // what bot.play gave, while several workers share the thinking
 
 async function get(url) {
   const res = await fetch(url, { priority: "low" });      // after what the page itself needs
@@ -37,6 +38,7 @@ async function start({ game, engines, files, code, network, samples, seconds }) 
   bot?.destroy();
   bot = page.Bot(game, weights);
   if (samples) bot.ahead(samples, seconds);
+  return { shares: bot.shares() };
 }
 
 // Lets other questions in between two steps of a long answer.
@@ -55,6 +57,13 @@ const does = {
     steps.destroy();
   },
   playOn: ({ table }) => bot.play_on(table),
+  // The same with others: begin, then say each time what all of them have found.
+  play({ table, worker, workers }) {
+    play?.destroy();
+    play = bot.play(table, worker, workers);
+    return play.next().value;
+  },
+  found: ({ found }) => play.next(found).value,
   fast: () => page.fast(),
   shown: ({ log, rows, names, block }) => page.shown(log, rows, names, block),
 };
