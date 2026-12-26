@@ -4,11 +4,13 @@
    means "lit": cities on your tickets, and what you can do now. Every selector starts
    with :where(.game-ticket_to_ride), the class of the renderer's root element. */
 
-:where(.game-ticket_to_ride).ttr {
+:where(.game-ticket_to_ride):is(.ttr, .fly-layer) {
   --sea: #1d4450; --land: #e6e8d6; --shoal: #3b7480; --ink: #14272c; --soft: #4d6165;
   --panel: #f4f5ec; --line: #c6ccb8; --gold: #f3b63a; --gold-2: #8a5a00; --on-sea: #eef4ee;
   --c0: #c5322b; --c1: #e8781e; --c2: #ecc21c; --c3: #4f9a3a; --c4: #2c7bbd; --c5: #e08bbd; --c6: #fdfdfb; --c7: #2b2f33; --c8: #f3b63a; --grey: #a3a89c;
   --s0: #00766c; --s1: #a3156e; --s2: #43309c; --s3: #7a4a12; --s4: #54606a;
+}
+:where(.game-ticket_to_ride).ttr {
   position: absolute; inset: 0; overflow: auto; container-type: size; background: var(--sea); color: var(--ink);
   font: 400 14px/1.35 "Overpass", "Segoe UI", system-ui, sans-serif;
 }
@@ -229,3 +231,9 @@
 @media (prefers-reduced-motion: no-preference) {
   :where(.game-ticket_to_ride) .ttr-card, :where(.game-ticket_to_ride) .ttr-pile { transition: transform .12s ease-out; }
 }
+
+/* the others' turns, told step by step, and what ticket_to_ride_motion.js moves over the table */
+:where(.game-ticket_to_ride) .ttr-told { background: #1f5262; }
+:where(.game-ticket_to_ride) .ttr-mv-card { width: 80px; filter: drop-shadow(0 4px 8px rgba(20, 39, 44, .5)); }
+:where(.game-ticket_to_ride) .ttr-mv-card .ttr-shape { display: none; }
+:where(.game-ticket_to_ride) .ttr-mv-car i { display: block; border: 1.5px solid #fff; border-radius: 3px; background: var(--c); box-shadow: 0 2px 5px rgba(20, 39, 44, .6); }

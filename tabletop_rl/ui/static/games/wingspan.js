@@ -21,7 +21,11 @@
 
 import { esc } from "../common.js";
 import { clear, motion, places } from "./wingspan_motion.js";
-import { loadSounds, setSound, sound, soundOn } from "./wingspan_sound.js";
+import { sound } from "./sound.js";
+
+export const SOUNDS = ["card", "tuck", "place", "egg", "eggOff", "food", "spend", "dice", "power", "row", "turn", "round", "won", "lost",
+  // a bird comes into play: a call by its kind (`shapeOf`)
+  "songbird", "hummingbird", "woodpecker", "owl", "raptor", "duck", "wader", "seabird", "swallow", "gamebird"];
 
 const HABITATS = ["forest", "grassland", "wetland"];
 const FOODS = ["invertebrate", "seed", "fish", "fruit", "rodent"];
@@ -410,7 +414,6 @@ function tell(v) {
   const did = row ? [`${isYou(c.seat) ? "You use" : ui.onAct && few() ? "Your opponent uses" : `P${c.seat + 1} uses`} the ${row[0]} to ${row[1]}`] : [];
   return [...did, ...(v.events || [])].map(named).join(". ");
 }
-const soundHtml = () => `<button class="lk snd" data-sound aria-pressed="${soundOn()}">Sound ${soundOn() ? "on" : "off"}</button>`;
 const theOthers = () => (few() ? "the other player" : "the other players");
 const HOW = {
   turn: "Choose a card in your hand to play it, or a habitat to use it", play_another: "Choose a card in your hand",
@@ -475,10 +478,10 @@ function tableHtml() {
   const tabs = `<nav class="tabs">${TABS.map(([id, label]) => `<button data-tab="${id}" aria-current="${ui.tab === id}"${id === there && id !== ui.tab ? ` class="there" aria-description="Your answer is here"` : ""}>${ui.mode === "play" && ui.onAct && (few() || id !== "opp") ? label : { mat: esc(who(me)), opp: few() ? esc(who(look)) : "Others" }[id] || label}${id === "hand" && v.players[me].hand ? ` ${v.players[me].hand.length}` : ""}</button>`).join("")}</nav>`;
   const mat = `<section class="own" data-seat="${p}"><div class="hd">${headHtml(p)}${p === me && !ui.demo ? "" : foodHtml(v.players[p].food)}</div>${matHtml(p)}</section>`;
   if (ui.demo && wide) return `<div class="wide"><div class="left">${stripHtml(small[0])}${mat}${askHtml()}</div></div>`;
-  const side = `<aside class="side">${soundHtml()}${goalsHtml()}${feederHtml()}${trayHtml()}${bonusHtml(me)}${newsHtml()}</aside>`;
+  const side = `<aside class="side">${goalsHtml()}${feederHtml()}${trayHtml()}${bonusHtml(me)}${newsHtml()}</aside>`;
   const hand = `<section class="hand" data-seat="${me}"><div class="hand-l"><h3>${isYou(me) ? "Your food" : "Food"}</h3>${foodHtml(v.players[me].food, asksMe())}</div>${handHtml(me)}</section>`;
   if (wide) return `<div class="wide"><div class="left">${few() ? stripHtml(small[0]) : `<div class="opps">${small.map(stripHtml).join("")}</div>`}${mat}${askHtml()}${hand}</div>${side}</div>`;
-  const score = `<div class="slim${few() ? "" : " many"}">${[me, ...others(me)].map((q) => `<span class="${v.active === q ? "yes" : ""}">${esc(who(q))} <b>${v.players[q].score.total}</b></span>`).join("")}${!few() ? "" : `<small>${v.over ? "" : `Round ${v.round}, ${v.players[me].turns_left} turns left`}</small>`}${ui.demo ? "" : soundHtml()}</div>`;
+  const score = `<div class="slim${few() ? "" : " many"}">${[me, ...others(me)].map((q) => `<span class="${v.active === q ? "yes" : ""}">${esc(who(q))} <b>${v.players[q].score.total}</b></span>`).join("")}${!few() ? "" : `<small>${v.over ? "" : `Round ${v.round}, ${v.players[me].turns_left} turns left`}</small>`}</div>`;
   if (ui.demo) return `<div class="narrow">${score}<div class="body">${mat}</div>${askHtml()}</div>`;
   const pick = few() ? "" : `<div class="looks">${others(me).map((q) => `<button data-look="${q}" aria-pressed="${q === look}">${esc(who(q))}</button>`).join("")}</div>`;
   const body = { mat, opp: pick + mat, table: side, hand }[ui.tab];
@@ -537,13 +540,12 @@ function onClick(e, root) {
   const nest = matchMedia("(hover: none)").matches && e.target.closest("[data-nest]");
   if (nest) { showNest(nest); return; }
   hideTip();
-  const el = e.target.closest("[data-act],[data-pick],[data-play],[data-unpick],[data-undo],[data-big],[data-tab],[data-look],[data-keep],[data-food],[data-bonus],[data-ready],[data-skip],[data-again],[data-sound],[data-bird]");
+  const el = e.target.closest("[data-act],[data-pick],[data-play],[data-unpick],[data-undo],[data-big],[data-tab],[data-look],[data-keep],[data-food],[data-bonus],[data-ready],[data-skip],[data-again],[data-bird]");
   if (!el || !root.contains(el)) return;
   const d = el.dataset;
   if (d.tab) { ui.tab = d.tab; draw(); return; }
   if (d.look) { ui.look = Number(d.look); draw(); return; }
   if (d.big !== undefined) { ui.big = Number(d.big) === ui.seat ? null : Number(d.big); draw(); return; }
-  if (d.sound !== undefined) { setSound(!soundOn()); draw(); return; }
   if (d.skip !== undefined) { endFilm(); return; }
   if (d.again !== undefined) { if (mine() && film.last) showAgain(); return; }
   if (d.undo !== undefined) { const f = ui.onUndo; if (f && !ui.sent) { ui.sent = true; draw(); f(); } return; }
@@ -715,7 +717,7 @@ export function renderPlay(container, view, ctx, opts = {}) {
   const { seat = null, steps = [] } = opts;
   const here = ui.mode === "play" && ui.ctx === ctx && ui.container === container && ui.opts
     && (ui.opts.seat ?? null) === seat && !!container.querySelector(":scope > .ws");
-  if (!here) { stopFilm(); film.last = null; loadSounds(); }
+  if (!here) { stopFilm(); film.last = null; }
   const goal = { view, ctx, opts };
   if (film.goal) {
     const seen = film.goal.view.step;

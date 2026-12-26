@@ -213,7 +213,7 @@ class SplendorPlugin:
     def views(self, log: dict) -> list[dict[str, Any]]:
         out, called = [], False
         for i, env in enumerate(self._replay(log)):
-            v = self._view(env, ALL, i)
+            v = self._view(self.play_snapshot(env), ALL, i)
             if i == 0:
                 v["marker"] = "Start"
             elif env.done:
@@ -255,8 +255,9 @@ class SplendorPlugin:
             return m | {"kind": "swap", "token": a - g.SWAP}
         return m | {"kind": "paid" if a == g.PAID else "pass"}
 
-    def _view(self, env: SplendorEnv, viewer: int | None, step: int) -> dict[str, Any]:
-        s = env.state
+    def _view(self, at: dict[str, Any], viewer: int | None, step: int) -> dict[str, Any]:
+        """A position (``play_snapshot``) as ``viewer`` sees it."""
+        s = at["state"]
         return {
             "step": step, "title": self._title(s), "phase": s.phase, "to_act": s.to_act(), "round": s.rounds + 1,
             "bank": list(s.bank), "decks": [len(d) for d in s.decks], "board": list(s.board), "nobles": list(s.nobles),
@@ -266,17 +267,24 @@ class SplendorPlugin:
                 "bought": len(s.bought[p]), "nobles": list(s.visits[p]),
                 "hand": [{"level": g.CARDS[c].level, "card": c if seen or s.done or _sees(viewer, p) else None,
                           "secret": not seen} for c, seen in s.hand[p]],
-                "recent": [event_text(e, viewer) for e in env.recent(p)],
-            } for p in range(env.n)],
-            "events": self._events(env, viewer),
+                "recent": [event_text(e, viewer) for e in at["recent"][p]],
+            } for p in range(s.n)],
+            "events": self._events(at["events"], s.done, viewer),
+            "happened": self._happened(at["events"], s.done, viewer),
         }
 
     @staticmethod
-    def _events(env: SplendorEnv, viewer: int | None) -> list[str]:
-        if not env.events:
+    def _events(events: list[dict] | None, over: bool, viewer: int | None) -> list[str]:
+        if events is None:
             return ["Cards, nobles and gems laid out"]
-        out = [f"{seat_label(e['p'])} {event_text(e, viewer)}" for e in env.events[-1]]
-        return out + (["Game over"] if env.done else [])
+        out = [f"{seat_label(e['p'])} {event_text(e, viewer)}" for e in events]
+        return out + (["Game over"] if over else [])
+
+    @staticmethod
+    def _happened(events: list[dict] | None, over: bool, viewer: int | None) -> list[dict[str, Any]]:
+        """The last step's events for the table to show, without a card that ``viewer`` doesn't see."""
+        return [{**e, "card": None} if e["kind"] == "reserve" and not (e["seen"] or over or _sees(viewer, e["p"])) else e
+                for e in events or []]
 
     # ------------------------------------------------------------- the bot's odds
     def annotations(self, log: dict) -> dict[int, list[dict[str, Any]]]:
@@ -302,21 +310,26 @@ class SplendorPlugin:
         return out
 
     # ------------------------------------------------------------- play mode
-    def play_snapshot(self, env: SplendorEnv) -> int:
-        return len(env.history)                  # what a step did is in ``env.events``
+    def play_snapshot(self, env: SplendorEnv) -> dict[str, Any]:
+        """All that a view shows; ``events`` is None before the first step."""
+        return {"state": env.state.copy(), "recent": [env.recent(p) for p in range(env.n)],
+                "events": env.events[-1] if env.events else None}
 
     def play_context(self, env: SplendorEnv, names: list[str]) -> dict[str, Any]:
         return self._context(names)
 
-    def play_events(self, prev: int | None, env: SplendorEnv, seat: int | None) -> list[str]:
-        return self._events(env, seat)
+    def play_events(self, prev: dict | None, env: SplendorEnv, seat: int | None) -> list[str]:
+        return self._events(env.events[-1] if env.events else None, env.done, seat)
 
-    def play_view(self, env: SplendorEnv, seat: int | None, prev: int | None, step: int) -> dict[str, Any]:
-        v = self._view(env, seat, step)
+    def play_view(self, env: SplendorEnv, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        v = self._view(self.play_snapshot(env), seat, step)
         v["you"] = seat
         if seat is not None and seat in env.to_act():
             v["legal"] = [self._move(env.state, seat, int(a)) for a in np.flatnonzero(env.legal_mask(seat))]
         return v
+
+    def play_past_view(self, snap: dict, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        return {**self._view(snap, seat, step), "you": seat}
 
 
 PLUGIN = SplendorPlugin()

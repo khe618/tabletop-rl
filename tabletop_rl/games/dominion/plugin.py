@@ -206,7 +206,7 @@ class DominionPlugin:
     def views(self, log: dict) -> list[dict[str, Any]]:
         out, marks = [], list(MARKED)
         for i, env in enumerate(self._replay(log)):
-            v = self._view(env, i, None, everything=True)
+            v = self._view(self.play_snapshot(env), i, None, everything=True)
             if i == 0:
                 v["marker"] = "Start"
             elif env.done:
@@ -228,9 +228,10 @@ class DominionPlugin:
         return {"index": a, "kind": "play" if a < BUY else "buy" if a < CHOOSE else "choose", "card": a % len(CARDS), "label": label}
 
     @staticmethod
-    def _view(env: DominionEnv, step: int, seat: int | None, everything: bool = False) -> dict[str, Any]:
-        g = env.game.view(0)
-        who, seats, turn, phase = env.to_act(), [], g["turn"], g["phase"]
+    def _view(at: dict, step: int, seat: int | None, everything: bool = False) -> dict[str, Any]:
+        """A position (``play_snapshot``) as ``seat`` sees it (None: a spectator)."""
+        g, over = at["game"], at["over"]
+        who, seats, turn, phase = at["to_act"], [], g["turn"], g["phase"]
         for p, q in enumerate(g["seats"]):
             known = everything or p == seat
             hand, unseen = cards(q["hand"]), {} if known else q["unseen"]
@@ -240,19 +241,26 @@ class DominionPlugin:
                 "top": [k if known or both else None for k, both in reversed(q["top"])],
                 "discard": cards({k: n - unseen.get(k, 0) for k, n in q["discard"].items()}), "unseen": sum(unseen.values()),
                 **{k: cards(q[k]) for k in ("played", "aside", "all")},
-                "turns": q["turns"], "points": q["points"], "did": DominionPlugin._last_turn(env, p),
+                "turns": q["turns"], "points": q["points"], "did": at["did"][p],
             })
         return {
-            "step": step, "over": env.done, "to_act": who, "turn": turn, "round": g["seats"][turn]["turns"] + (not env.done),
-            "title": "Game over" if env.done else f"Turn {g['seats'][turn]['turns'] + 1} · {seat_label(who[0])} {PHASES[phase][0]}",
+            "step": step, "over": over, "to_act": who, "turn": turn, "round": g["seats"][turn]["turns"] + (not over),
+            "title": "Game over" if over else f"Turn {g['seats'][turn]['turns'] + 1} · {seat_label(who[0])} {PHASES[phase][0]}",
             **{k: g[k] for k in ("phase", "actions", "buys", "coins", "left", "limit", "attack", "winners", "empty")},
             # what the treasures in hand will add: only their owner knows
             "treasure": g["treasure"] if (everything or turn == seat) and phase != "buy" else 0,
             "look": cards(g["look"]) if everything or turn == seat or phase in SHOWN else [], "look_size": sum(g["look"].values()),
             "supply": [{"card": k, "left": n} for k, n in g["supply"]], "trash": cards(g["trash"]),
             "seats": seats,
-            "events": DominionPlugin._events(env, seat, everything),
+            "events": DominionPlugin._events(at["events"], over, seat, everything),
+            "happened": DominionPlugin._happened(at["events"], seat, everything),
         }
+
+    @staticmethod
+    def _happened(events: list[tuple] | None, seat: int | None, everything: bool) -> list[list]:
+        """The last step's events for the table to show, ``[what, seat, card, n]``; ``card`` is
+        None for one that ``seat`` doesn't see."""
+        return [[what, p, None if private and not everything and p != seat else card, n] for what, p, card, n, private in events or []]
 
     @staticmethod
     def _last_turn(env: DominionEnv, p: int) -> dict[str, list[int]]:
@@ -269,10 +277,10 @@ class DominionPlugin:
         return out
 
     @staticmethod
-    def _events(env: DominionEnv, seat: int | None, everything: bool = False) -> list[str]:
-        if not env.events:
+    def _events(events: list[tuple] | None, over: bool, seat: int | None, everything: bool = False) -> list[str]:
+        if events is None:
             return ["Everyone drew five cards"]
-        return event_texts(env.events[-1], seat, everything) + (["Game over"] if env.done else [])
+        return event_texts(events, seat, everything) + (["Game over"] if over else [])
 
     # ------------------------------------------------------------- the bot's odds
     @staticmethod
@@ -304,21 +312,26 @@ class DominionPlugin:
         return out
 
     # ------------------------------------------------------------- play mode
-    def play_snapshot(self, env: DominionEnv) -> int:
-        return len(env.history)                  # what a step did is in ``env.events``
+    def play_snapshot(self, env: DominionEnv) -> dict[str, Any]:
+        """All that a view shows; ``events`` is None before the first step."""
+        return {"game": env.game.view(0), "over": env.done, "to_act": env.to_act(), "events": env.events[-1] if env.events else None,
+                "did": [self._last_turn(env, p) for p in range(env.spec.n_players)]}
 
     def play_context(self, env: DominionEnv, names: list[str]) -> dict[str, Any]:
         return self._context(names)
 
-    def play_events(self, prev: int | None, env: DominionEnv, seat: int | None) -> list[str]:
-        return self._events(env, seat)
+    def play_events(self, prev: dict | None, env: DominionEnv, seat: int | None) -> list[str]:
+        return self._events(env.events[-1] if env.events else None, env.done, seat)
 
-    def play_view(self, env: DominionEnv, seat: int | None, prev: int | None, step: int) -> dict[str, Any]:
-        v = self._view(env, step, seat, everything=env.done)
+    def play_view(self, env: DominionEnv, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        v = self._view(self.play_snapshot(env), step, seat, everything=env.done)
         v["you"] = seat
         if seat is not None and seat in env.to_act():
             v["legal"] = [self._move(a, v["phase"]) for a in env.game.legal(0)]
         return v
+
+    def play_past_view(self, snap: dict, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        return {**self._view(snap, step, seat, everything=snap["over"]), "you": seat}
 
 
 PLUGIN = DominionPlugin()
