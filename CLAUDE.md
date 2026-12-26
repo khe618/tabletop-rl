@@ -12,7 +12,7 @@ Every game on the site is a real, published tabletop game, the same as the one i
 
 Before building a game, list its published contents from reliable sources and build from that list. If something can't be found or confirmed, ask Kenny. Don't fill the gap with something made up.
 
-Don't plan or propose made-up names or contents as an option. If a brief or note calls for them, follow this file instead. An exception needs Kenny's own explicit OK and covers that one game only. The only one so far:
+Don't plan or propose made-up names or contents as an option. If a brief or note calls for them, follow this file instead. An exception needs Kenny's own explicit OK and covers that one game only. Approved so far:
 
 - Catan: only the player whose turn it is makes offers, so there are no counteroffers.
 
