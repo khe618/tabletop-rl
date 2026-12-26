@@ -75,7 +75,8 @@ def _items(arrays: dict[str, np.ndarray]) -> dict:
     groups = []
     for i, row in enumerate(arrays["table"].tolist()):
         groups.append(((*row[:3], [a for a in row[3:] if a >= 0]), wb(f"read.{i}"), wb(f"act.{i}")))
-    return {"arrays": arrays, "rest": arrays["rest"], "ctx": wb("ctx"), "mix": wb("mix"), "out": wb("out"),
+    own = {"own": arrays["own"]} if "own" in arrays else {}
+    return {"arrays": arrays, **own, "rest": arrays["rest"], "ctx": wb("ctx"), "mix": wb("mix"), "out": wb("out"),
             "z": np.array(arrays["z.weight"].T, dtype=np.float32, order="C"), "groups": groups}
 
 

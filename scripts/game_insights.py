@@ -320,7 +320,32 @@ def dominion(games: int = 12000) -> dict:
             "kind": "bars", "percent": True, "rows": [{"name": n, "value": round(r[n], 3)} for n in dict.fromkeys(rows)]}
 
 
-GAMES = {f.__name__: f for f in (seven_wonders, wingspan, catan, ticket_to_ride, splendor, azul, carcassonne, patchwork, dominion)}
+def _terraforming_mars(job: tuple[int, int]) -> list:
+    """Each player's corporation, and whether they won: the first thing a player does is to choose one."""
+    from tabletop_rl.games.terraforming_mars.env import CARDS, TAKE
+    out = []
+    for log in vec_games("terraforming_mars", model("terraforming-mars-v1"), *job):
+        chosen: dict[int, str] = {}
+        for p, a in log["actions"]:
+            if p not in chosen:
+                chosen[p] = CARDS[a - TAKE]["name"]
+        out += [(name, log["won"][p]) for p, name in chosen.items()]
+    return out
+
+
+def terraforming_mars(games: int = 6000) -> dict:
+    r = rates(spread(_terraforming_mars, games))
+    print(sorted(((round(v, 3), n, k) for k, (v, n) in r.items()), reverse=True))
+    order = sorted((k for k, (_, n) in r.items() if n >= 300), key=lambda k: -r[k][0])
+    best, worst = order[0], order[-1]
+    return {"title": f"{best} {'start' if best.endswith('s') else 'starts'} best",
+            "note": f"A player who starts with {best} wins {pct(r[best][0])} of the games between two bots, and one with {worst} {pct(r[worst][0])}.",
+            "games": games, "players": 2, "measure": "Share of games won, by the corporation a player chose: the best four and the worst three",
+            "kind": "bars", "percent": True, "even": 0.5, "rows": [{"name": k, "value": round(r[k][0], 3)} for k in [*order[:4], *order[-3:]]]}
+
+
+GAMES = {f.__name__: f for f in (seven_wonders, wingspan, catan, ticket_to_ride, splendor, azul, carcassonne, patchwork, dominion,
+                                 terraforming_mars)}
 
 
 def main() -> None:

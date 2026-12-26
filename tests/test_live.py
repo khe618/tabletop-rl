@@ -205,7 +205,7 @@ def test_a_dead_database_costs_nobody_a_move(tmp_path):
 
 @pytest.mark.parametrize("game, players", [("seven_wonders", None), ("seven_wonders", 5), ("azul", None), ("azul", 4), ("carcassonne", None),
                                            ("patchwork", None),
-                                           ("dominion", None), ("dominion", 3), ("dominion", 4)])
+                                           ("dominion", None), ("dominion", 3), ("dominion", 4), ("terraforming_mars", None), ("terraforming_mars", 5)])
 def test_every_game_comes_back_the_same(tmp_path, monkeypatch, game, players):
     """With its trained bots, through JSON, at several moments. ``players``: not the usual number."""
     if game != GAME:

@@ -54,11 +54,13 @@ def _items_in(it: dict, obs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     largest values), and all things: ``(things, n, width)``, group after group.
 
     ``it``: ``rest`` (columns outside the groups), ``ctx`` and ``mix`` and ``out`` (W, b),
-    ``z`` (W), and ``groups``: ``(start, things, width, action starts), (W, b), (W, b)`` each."""
+    ``z`` (W), maybe ``own`` (each thing's own numbers), and ``groups``: ``(start, things, width, action starts), (W, b), (W, b)`` each."""
     n, rest = len(obs), obs[:, it["rest"]]
     about = product(rest, it["ctx"][0])
     about += it["ctx"][1]
     d, k_all = about.shape[1], sum(g[0][1] for g in it["groups"])
+    if "own" in it:
+        return _named_items_in(it, obs, rest, about, k_all)
     x, at = np.empty((k_all, n, d), np.float32), 0
     for (start, k, width, _), (W, b), _ in it["groups"]:
         own = obs[:, start:start + k * width].reshape(n, k, width).transpose(1, 0, 2).reshape(k * n, width)
@@ -72,6 +74,24 @@ def _items_in(it: dict, obs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     x = np.maximum(x, 0.0, out=x).reshape(k_all, n, d)
     parts, at = [rest], 0
     for (_, k, _, _), _, _ in it["groups"]:
+        parts += [x[at:at + k].sum(0) / np.float32(k), x[at:at + k].max(0)]
+        at += k
+    return np.concatenate(parts, axis=1), x
+
+
+def _named_items_in(it: dict, obs: np.ndarray, rest: np.ndarray, about: np.ndarray, k_all: int) -> tuple[np.ndarray, np.ndarray]:
+    """The same for things with numbers of their own: those whose facts are all 0 are left out."""
+    x, parts, at = np.zeros((k_all, len(obs), about.shape[1]), np.float32), [rest], 0
+    for (start, k, width, _), (W, b), _ in it["groups"]:
+        facts = obs[:, start:start + k * width].reshape(len(obs), k, width)
+        row, i = np.nonzero(facts.any(axis=2))
+        y = facts[row, i] @ W
+        y += b
+        y += about[row]
+        y += it["own"][at + i]
+        y = np.maximum(y, 0.0, out=y) @ it["mix"][0]
+        y += it["mix"][1]
+        x[at + i, row] = np.maximum(y, 0.0, out=y)
         parts += [x[at:at + k].sum(0) / np.float32(k), x[at:at + k].max(0)]
         at += k
     return np.concatenate(parts, axis=1), x

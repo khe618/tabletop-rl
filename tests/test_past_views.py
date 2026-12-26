@@ -12,7 +12,7 @@ import pytest
 
 from tabletop_rl.rl.env import make_env
 
-GAMES = [("splendor", 3), ("ticket_to_ride", 3), ("azul", 2), ("azul", 4), ("carcassonne", 3), ("patchwork", 2)]
+GAMES = [("splendor", 3), ("ticket_to_ride", 3), ("azul", 2), ("azul", 4), ("carcassonne", 3), ("patchwork", 2), ("terraforming_mars", 3)]
 
 
 @pytest.mark.parametrize("game, n", GAMES)
@@ -29,6 +29,11 @@ def test_a_past_view_is_the_view_of_its_time(game, n):
             assert past == {k: x for k, x in v.items() if k != "legal"}
             assert len(v["happened"]) == (len(env.events[-1]) if env.events else 0)
             for e in v["happened"]:
+                if game == "terraforming_mars":       # [what, seat, card, x, n]
+                    if any(secret and card is not None for _, _, card, *_, secret in env.events[-1]) and e[0] in ("buy", "draw", "sell") and not env.done:
+                        assert (e[2] is not None) == (e[1] == seat)
+                        secrets, seen = secrets + (e[1] != seat), seen + (e[1] == seat)
+                    continue
                 own, hidden = e.get("p") == seat, None
                 if game == "splendor" and e["kind"] == "reserve" and not (e["seen"] or env.done):
                     hidden = "card"
@@ -41,4 +46,4 @@ def test_a_past_view_is_the_view_of_its_time(game, n):
             break
         env.step({p: rng.choice(env.legal_mask(p).nonzero()[0].tolist()) for p in env.to_act()})
         step += 1
-    assert (secrets > 0 and seen > 0) == (game in ("splendor", "ticket_to_ride"))
+    assert (secrets > 0 and seen > 0) == (game in ("splendor", "ticket_to_ride", "terraforming_mars"))
