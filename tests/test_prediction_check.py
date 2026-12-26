@@ -30,9 +30,10 @@ def test_the_numbers_find_what_was_put_in(wrong_deals):
     assert m["with"] > m["real"] + (0.03 if not wrong_deals else 0)
 
 
-def test_a_run():
-    pytest.importorskip("dominion_core")
-    path = str(ROOT / "models/dominion-v1/latest.npz")
+@pytest.mark.parametrize("engine, model", [("dominion_core", "dominion-v1"), ("carcassonne_core", "carcassonne-2p-v1")])
+def test_a_run(engine, model):
+    pytest.importorskip(engine)
+    path = str(ROOT / f"models/{model}/latest.npz")
     x = pc.one((path, *pc.bot(path), 6, 4, 1))
     assert x.shape == (6, pc.PARTS, 5) and np.isfinite(x).all() and (x[:, :, 0] == np.arange(pc.PARTS)).all()
     assert len(pc.summary(x)) == pc.PARTS

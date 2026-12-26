@@ -162,7 +162,7 @@ def patchwork(path: str, game: str, n: int, games: int, copies: int, seed: int) 
 
 
 def carcassonne(path: str, game: str, n: int, games: int, copies: int, seed: int) -> np.ndarray:
-    """As ``shared``. The network judges the position a seat leaves. Its guess is the win chance that
+    """As ``shared``. The network judges the position a seat leaves, before the next tile is drawn. Its guess is the win chance that
     reviews show (``analysis.FIT``), and the result a share of first place."""
     from tabletop_rl.games.carcassonne.analysis import FIT, features
     from tabletop_rl.games.carcassonne.agent import load
@@ -179,16 +179,17 @@ def carcassonne(path: str, game: str, n: int, games: int, copies: int, seed: int
             env.step(dict(moves[-1:]))
         end = np.array([q["total"] for q in env.game.scores()])
         real = (end == end.max()) / (end == end.max()).sum()
-        x = np.array(starts[1:])[picks(np.array([len(starts) - 1]), rng)[0]]
+        x = np.array(starts[:-1])[picks(np.array([len(starts) - 1]), rng)[0]]        # nothing to judge after the last turn
         env.reset(seed * 1_000_003 + i)
         for t, (p, a) in enumerate(moves):
             for k in np.flatnonzero(x == t):
-                q = moves[t - 1][0]
+                # both from the position that the seat's turn ends in
+                stand = np.asarray(net.outlook(env.game, [-1], 0, 1, 0))[0, 0, p].astype(np.float64)
                 ends = np.asarray(net.outlook(env.game, [-1], 80, copies, int(rng.integers(2 ** 62))))[0]
                 assert (ends[..., 2] < 0).all()                  # played to the end
-                h, left = ends[:, q, 0], env.view()["left"]
-                guess = 1 / (1 + np.exp(-features(*net.value(env.game, q), left) @ np.array(FIT[n])))
-                out[i, k] = k, guess, real[q], h[::2].mean(), h[1::2].mean()
+                h = ends[:, p, 0]
+                guess = 1 / (1 + np.exp(-features(*stand) @ np.array(FIT[n])))
+                out[i, k] = k, guess, real[p], h[::2].mean(), h[1::2].mean()
             env.step({p: a})
     return out
 
