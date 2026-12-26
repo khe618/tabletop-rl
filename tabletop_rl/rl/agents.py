@@ -8,7 +8,8 @@ uses the sibling ``.npz`` when there is one and otherwise falls back to torch
 
 ``.npz`` layout: ``trunk_W{i}``, ``trunk_b{i}``, ``pi_W``, ``pi_b``, ``v_W``,
 ``v_b`` (float32, ``npolicy`` format; residual networks also ``block{i}_*`` and
-``norm_*``, networks with item layers ``items.*``) and ``meta`` (a JSON string: ``net``,
+``norm_*``, networks with item layers ``items.*``, and ``extra.*``: more weights that only
+the game's own code reads) and ``meta`` (a JSON string: ``net``,
 ``game``, ``env_kwargs``, ``iteration``, ``total_games``).
 
 ``PolicyAgent`` plays from numpy params: ``act(env, p, rng)`` (the scripted-bot
@@ -49,6 +50,7 @@ def params_to_arrays(params: dict) -> dict[str, np.ndarray]:
     out = {k: np.ascontiguousarray(v, dtype=np.float32) for k, v in out.items()}
     if params.get("items"):
         out.update((f"items.{k}", np.asarray(v)) for k, v in params["items"]["arrays"].items())
+    out.update((f"extra.{k}", v) for k, v in params.get("extra", {}).items())
     return out
 
 
@@ -65,6 +67,9 @@ def arrays_to_params(z) -> dict:
     items = {k[6:]: np.array(z[k]) for k in z.keys() if k.startswith("items.")}
     if items:
         out["items"] = _items(items)
+    extra = {k[6:]: np.ascontiguousarray(z[k], dtype=np.float32) for k in z.keys() if k.startswith("extra.")}
+    if extra:
+        out["extra"] = extra
     return out
 
 

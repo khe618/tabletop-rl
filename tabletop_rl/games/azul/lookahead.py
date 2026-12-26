@@ -14,10 +14,13 @@ SIMS_PER_SAMPLE = 400       # ``samples`` is the site's setting for all games (8
 
 
 def rust_net(params: dict) -> _ac.Net:
-    """``azul_core.Net`` from numpy params (``rl.npolicy``)."""
+    """``azul_core.Net`` from numpy params (``rl.npolicy``), with its network for positions
+    between rounds if it has one (``between.py``)."""
     if params.get("blocks"):
         raise ValueError("azul_core's network has no residual blocks")
-    return _ac.Net(params["trunk"], params["pi"], params["v"])
+    x = {k.removeprefix("between."): v for k, v in params.get("extra", {}).items()}
+    between = ([(x["W0"], x["b0"]), (x["W1"], x["b1"])], (x["v_W"], x["v_b"]), x["seat"]) if x else None
+    return _ac.Net(params["trunk"], params["pi"], params["v"], between)
 
 
 class Lookahead:

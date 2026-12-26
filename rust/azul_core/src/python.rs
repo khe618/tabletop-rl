@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use crate::bots::{self, Bot, BOT_NAMES};
-use crate::net::{self, Layer};
+use crate::net::{self, Between, Layer};
 use crate::obs::{layout, obs_dim, observe};
 use crate::rng::Rng;
 use crate::search::{n_values, Search, Settings, MARGIN_CLIP, MARGIN_COEF};
@@ -374,6 +374,8 @@ impl VecEnv {
 }
 
 type Weights<'py> = (PyReadonlyArray2<'py, f32>, PyReadonlyArray1<'py, f32>);
+/// The network for positions between rounds: trunk, value head, and a row for each seat.
+type BetweenWeights<'py> = (Vec<Weights<'py>>, Weights<'py>, PyReadonlyArray2<'py, f32>);
 
 fn layer(x: &Weights<'_>) -> PyResult<Layer> {
     let flat = |e: numpy::AsSliceError| verr(e.to_string());
@@ -384,7 +386,8 @@ fn layer(x: &Weights<'_>) -> PyResult<Layer> {
 }
 
 /// A trained network (the weights as in `tabletop_rl.rl.npolicy`, without residual blocks; the
-/// value head as in `search::n_values`) for one number of players, `n_players`, and what can be done with it at the engine's speed.
+/// value head as in `search::n_values`) for one number of players, `n_players`, and what can be
+/// done with it at the engine's speed. `between`: see `net::Between`.
 #[pyclass(module = "azul_core", frozen)]
 struct Net {
     net: net::Net,
@@ -395,14 +398,24 @@ struct Net {
 #[pymethods]
 impl Net {
     #[new]
-    fn new(trunk: Vec<Weights<'_>>, pi: Weights<'_>, v: Weights<'_>) -> PyResult<Self> {
-        let trunk = trunk.iter().map(layer).collect::<PyResult<_>>()?;
-        let net = net::Net::new(trunk, layer(&pi)?, layer(&v)?).map_err(verr)?;
+    #[pyo3(signature = (trunk, pi, v, between = None))]
+    fn new(trunk: Vec<Weights<'_>>, pi: Weights<'_>, v: Weights<'_>, between: Option<BetweenWeights<'_>>) -> PyResult<Self> {
+        let layers = |x: Vec<Weights<'_>>| x.iter().map(layer).collect::<PyResult<Vec<_>>>();
+        let trunk = layers(trunk)?;
+        let mut net = net::Net::new(trunk, layer(&pi)?, layer(&v)?).map_err(verr)?;
         let fits = |&n: &usize| (net.inputs(), net.pi.b.len(), net.v.b.len()) == (obs_dim(n), n_actions(n), n_values(n));
-        match (2..=MAX_SEATS).find(fits) {
-            Some(n_players) => Ok(Net { net, n_players }),
-            None => Err(verr("the network is for other observations, actions or values")),
+        let Some(n_players) = (2..=MAX_SEATS).find(fits) else {
+            return Err(verr("the network is for other observations, actions or values"));
+        };
+        if let Some((trunk, v, seat)) = between {
+            let seat = seat.as_array().rows().into_iter().map(|r| r.to_vec()).collect();
+            let b = Between::new(layers(trunk)?, layer(&v)?, seat).map_err(verr)?;
+            if (b.trunk[0].inputs(), b.v.b.len(), b.seat.len()) != (net.inputs(), net.v.b.len(), n_players) {
+                return Err(verr("the network between rounds is for other observations, values or seats"));
+            }
+            net.between = Some(b);
         }
+        Ok(Net { net, n_players })
     }
 
     /// Search `game` for the seat to act. Returns (action, [(action, log-odds, result or
@@ -443,6 +456,18 @@ impl Net {
         d.set_item("moves", t.moves)?;
         d.set_item("points", t.points)?;
         Ok(d)
+    }
+
+    /// Positions between rounds, one of each game, and how each ends `reps` times (see `selfplay::redeals`).
+    #[pyo3(signature = (games, reps, sims, seed, threads, at = 0, top = 16, scale = 0.25, noise = 0.5))]
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn redeals<'py>(&self, py: Python<'py>, games: usize, reps: usize, sims: usize, seed: u64, threads: usize, at: u8,
+                    top: usize, scale: f32, noise: f32) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
+        let (cfg, n) = (Settings { sims, top, scale, noise, deadline: None }, self.n_players);
+        let (obs, res) = py.detach(|| selfplay::redeals(&self.net, n, games, reps, at, cfg, seed, threads));
+        let rows = obs.len() / obs_dim(n);
+        Ok((PyArray1::from_vec(py, obs).reshape([rows, obs_dim(n)])?.into_any(),
+            PyArray1::from_vec(py, res).reshape([rows, reps, n_values(n)])?.into_any()))
     }
 
     /// Play `game` to its end `deals` times after each of `actions` (-1: the network's choice);

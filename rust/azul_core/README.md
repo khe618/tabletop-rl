@@ -10,6 +10,10 @@ network itself (`src/net.rs`), so the site's bot can look at hundreds of positio
 and a processor without a graphics card can train on that search (`src/selfplay.rs`,
 `tabletop_rl/games/azul/train.py`).
 
+The search can't see past the end of a round, so it asks a network how good the position is
+there. A bot may carry a small second network for just that (`Between` in `src/net.rs`), trained by
+`tabletop_rl/games/azul/between.py`.
+
 ## Build and test
 
 Needs the Rust stable toolchain. From the repository root:

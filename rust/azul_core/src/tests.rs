@@ -1,5 +1,5 @@
 use crate::bots::{act, Bot};
-use crate::net::{Layer, Net, Scratch};
+use crate::net::{Between, Layer, Net, Scratch};
 use crate::obs::{obs_dim, observe};
 use crate::rng::Rng;
 use crate::search::{n_values, Search, Settings};
@@ -235,6 +235,29 @@ fn with_more_players_everyone_plays_for_themselves() {
             assert_eq!(out.action, action(CENTER, 4, 0));
             let v = &out.values[..players];
             assert!(v[0] > 0.5 && v[players - 1] < -0.5 && v.windows(2).all(|w| w[0] > w[1]), "{v:?}");
+        }
+    }
+}
+
+#[test]
+fn a_round_ends_with_what_the_network_between_rounds_says() {
+    // One move is left, and then the round is over. The network gives the k-th seat after the
+    // one that starts the next round k points, and says so whichever seat it is asked from.
+    for players in [2, 3, 4] {
+        let mut s = empty(players);
+        s.sources[CENTER] = [0, 0, 1, 0, 0];
+        s.marker = false;
+        s.next = 1;
+        let points = |k: usize| if players == 2 { 0.5 - k as f32 } else { k as f32 };
+        let outs = n_values(players);
+        let v = (0..players).flat_map(|k| (0..outs).map(move |i| (k + i) % players)).map(points).collect();
+        let seat = (0..players).map(|k| (0..players).map(|i| f32::from(u8::from(i == k))).collect()).collect();
+        let blank = Layer::new(vec![0.0; obs_dim(players) * players], vec![0.0; players]).unwrap();
+        let mut net = small_net(players, 1);
+        net.between = Some(Between::new(vec![blank], Layer::new(v, vec![0.0; outs]).unwrap(), seat).unwrap());
+        let out = Search::new(&net, Settings { sims: 50, top: 32, ..Default::default() }).run(&s, &mut Rng(1));
+        for m in &out.moves {
+            assert!((m.2.unwrap() - points(players - 1)).abs() < 1e-5, "{players} players: {m:?}");
         }
     }
 }
