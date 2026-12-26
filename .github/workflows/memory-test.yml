@@ -1,0 +1,31 @@
+# Temporary: what fills the site's memory. Not for main.
+name: Memory test
+on:
+  push:
+    branches: [claude/project-thread-os5k74]
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ["A=1", "MALLOC_ARENA_MAX=2", "LIVE_ANALYSIS=0", "LIVE_ANALYSIS=0 MALLOC_ARENA_MAX=2"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        run: |
+          set -uo pipefail
+          docker build -q -t t -f deploy/Dockerfile .
+          flags=; for e in ${{ matrix.env }}; do flags="$flags -e $e"; done
+          docker run -d --name s --init --cpus 0.75 --memory 1g --memory-swap 1g -p 127.0.0.1:3200:8000 $flags t
+          pip install -q httpx
+          g=/sys/fs/cgroup/system.slice/docker-$(docker ps -q --no-trunc -f name=s).scope
+          sleep 12
+          (while sleep 10; do echo "MEM $(date -u +%T) anon=$(awk '/^anon /{print int($2/1048576)}' $g/memory.stat)"; done) &
+          python scratch_load/load.py
+          sleep 30
+          echo "threads $(docker exec s sh -c 'cat /proc/7/status /proc/1/status 2>/dev/null' | grep Threads | tr '\n' ' ')"
+          docker logs s 2>&1 | tail -5
