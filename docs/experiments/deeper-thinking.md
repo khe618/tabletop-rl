@@ -41,6 +41,7 @@ In Splendor neither change is enough alone: 6 own moves with 16 deals won 33.8% 
 | | 256 deals, 10 own moves, eta 20 (10) | 2 | 51.6% +/- 1.4 | 50% | 1,600 |
 | Ticket to Ride | 6 own moves (3) | 3 | 34.2% +/- 3.1 | 33.3% | 900 |
 | | 64 deals (16), 6 own moves | 3 | 35.6% +/- 3.1 | 33.3% | 900 |
+| 7 Wonders | 32 deals (8) | 5 | 20.0% +/- 2.6 | 20% | 900 |
 
 ## Time
 Milliseconds a move with the browser's engines in Node on one core of the cloud machine (no phone was tried):
@@ -52,11 +53,8 @@ Milliseconds a move with the browser's engines in Node on one core of the cloud 
 | Splendor | 3 | 106, 181 | 745, 1,459 |
 | Splendor | 4 | 136, 259 | 964, 1,497 |
 | 7 Wonders | 3 | 128, 190 | 587, 1,008 |
-| 7 Wonders | 7 | 330, 568 | 1,202, 1,870 |
 
 ## What the site does
-Azul uses 3,200 positions everywhere. Splendor and 7 Wonders use the longer thinking in the player's browser only
+Azul uses 3,200 positions everywhere. Splendor, and 7 Wonders with three players, use the longer thinking in the player's browser only
 (`Lookahead.in_page`), in four lots: a slow phone stops after the lots that fit into half of the time limit.
 On the server they stay as they were.
-At bigger 7 Wonders tables each bot's limit is shorter, so there only some of the lots fit: the 7-player time above is
-without that limit, and with it a page as slow as this one makes a single lot, as before.
