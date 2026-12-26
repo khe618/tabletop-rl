@@ -1,0 +1,154 @@
+@import url("https://fonts.googleapis.com/css2?family=Bitter:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap");
+
+/* Dominion: a green cloth with the supply on it, drawn by dominion.js and dominion_art.js.
+   A stripe under a card's picture says what kind of card it is; a gold edge marks what you can
+   do now. Every selector starts with :where(.game-dominion), the class of the renderer's root. */
+
+:where(.game-dominion).do {
+  --ink: #1d2a35; --soft: #54646b; --paper: #fbf9f3; --edge: #b9c4b9; --mark: #eab030; --p0: #b8322f; --p1: #2e5f8f; --p2: #d08a14; --p3: #6b3f86; --band: #6c7a80;
+  position: absolute; inset: 0; overflow: auto; container-type: inline-size; color: var(--ink); font: 400 14px/1.35 "Source Sans 3", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  background: #cfdccb url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cpath d='M24 3 45 24 24 45 3 24ZM24 17 31 24 24 31 17 24Z' fill='none' stroke='%23c3d2bf' stroke-width='2'/%3E%3C/svg%3E");
+}
+:where(.game-dominion) * { box-sizing: border-box; }
+:where(.game-dominion) p, :where(.game-dominion) h3 { margin: 0; }
+:where(.game-dominion) button { font: inherit; color: inherit; cursor: pointer; }
+:where(.game-dominion) button:focus-visible, :where(.game-dominion) summary:focus-visible { outline: 3px solid #1f6fd0; outline-offset: 2px; }
+:where(.game-dominion) .do-table { display: grid; gap: 9px; max-width: 1280px; min-height: 100%; margin: 0 auto; padding: 10px 14px; align-content: space-between; }
+:where(.game-dominion) .do-i { width: 19px; height: 19px; flex: none; }
+
+/* cards */
+:where(.game-dominion) .do-t-treasure { --band: #d39a1e; }
+:where(.game-dominion) .do-t-victory { --band: #3f7d4e; }
+:where(.game-dominion) .do-t-action { --band: #5d7f99; }
+:where(.game-dominion) .do-t-attack { --band: #b8322f; }
+:where(.game-dominion) .do-t-curse { --band: #5c3a6b; }
+:where(.game-dominion) .do-card { min-width: 0; display: flex; }
+:where(.game-dominion) .do-face { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; width: 100%; padding: 0; border: 0; border-radius: 6px; overflow: hidden; text-align: left; background: var(--paper); box-shadow: 0 0 0 1px var(--edge), 0 2px 0 var(--edge); }
+:where(.game-dominion) .do-art { display: block; width: 100%; aspect-ratio: 3 / 1.7; flex: none; border-bottom: 4px solid var(--band); }
+:where(.game-dominion) .do-name { padding: 4px 8px 0; font: 700 14px/1.15 Bitter, Georgia, serif; }
+:where(.game-dominion) .do-text { padding: 2px 8px 7px; font-size: 13px; line-height: 1.25; color: #3a4a54; }
+:where(.game-dominion) .do-can .do-face { box-shadow: 0 0 0 3px var(--mark), 0 3px 0 3px #a87212; }
+:where(.game-dominion) .do-can .do-face:hover { transform: translateY(-3px); }
+:where(.game-dominion) .do-card.do-next .do-face { box-shadow: 0 0 0 4px var(--ink); }
+:where(.game-dominion) .do-dim .do-face { opacity: .55; }
+:where(.game-dominion) .do-sent .do-can .do-face { box-shadow: 0 0 0 1px var(--edge); }
+:where(.game-dominion) .do-price { position: absolute; top: 4px; left: 4px; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 12px; background: var(--mark); box-shadow: 0 0 0 2px var(--ink); font-weight: 700; font-size: 15px; line-height: 24px; text-align: center; }
+:where(.game-dominion) .do-left { position: absolute; top: 4px; right: 4px; min-width: 22px; padding: 0 6px; border-radius: 5px; background: rgb(29 42 53 / .85); color: #fff; font-weight: 600; font-size: 13px; text-align: center; }
+:where(.game-dominion) .do-out { background: #b8322f; }
+:where(.game-dominion) .do-odds { position: absolute; right: 4px; bottom: 4px; padding: 0 7px; border-radius: 5px; background: var(--ink); color: #fff; }
+
+:where(.game-dominion) .do-mini { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding-right: 7px; border-radius: 4px; overflow: hidden; background: var(--paper); box-shadow: 0 0 0 1px var(--edge); font-size: 13px; white-space: nowrap; color: var(--ink); }
+:where(.game-dominion) .do-mini .do-art { width: 34px; height: 24px; aspect-ratio: auto; border-bottom-width: 3px; }
+:where(.game-dominion) .do-mini b { color: #a02623; }
+
+/* the supply */
+:where(.game-dominion) .do-supply { display: grid; gap: 9px; }
+:where(.game-dominion) .do-basic { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 9px; }
+:where(.game-dominion) .do-kingdom { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; }
+:where(.game-dominion) .do-supply .do-face { display: grid; grid-template: "art name" auto "art text" 1fr / 38% minmax(0, 1fr); }
+:where(.game-dominion) .do-supply .do-art { position: absolute; top: 0; left: 0; width: 38%; height: 100%; aspect-ratio: auto; border-bottom: 0; border-right: 4px solid var(--band); }
+:where(.game-dominion) .do-supply .do-name { grid-area: name; padding-right: 30px; }
+:where(.game-dominion) .do-supply .do-text { grid-area: text; }
+:where(.game-dominion) .do-kingdom .do-face { min-height: 104px; }
+:where(.game-dominion) .do-basic .do-face { min-height: 56px; }
+:where(.game-dominion) .do-basic .do-text { font-size: 12px; line-height: 1.2; }
+
+/* whose turn it is, and what to do */
+:where(.game-dominion) .do-now { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; min-height: 54px; padding: 7px 14px; border-radius: 8px; background: #a9bda6; }
+:where(.game-dominion) .do-yours { background: var(--ink); color: #fff; }
+:where(.game-dominion) .do-date { font-size: 16px; }
+:where(.game-dominion) .do-have { display: flex; gap: 14px; font-size: 15px; }
+:where(.game-dominion) .do-have span { display: flex; align-items: center; gap: 5px; }
+:where(.game-dominion) .do-have b { font-size: 18px; }
+:where(.game-dominion) .do-have small { font-size: 13px; }
+:where(.game-dominion) .do-ask { flex: 1 1 260px; font-size: 16px; font-weight: 600; }
+:where(.game-dominion) .do-go { min-height: 40px; padding: 8px 18px; border: 0; border-radius: 7px; background: var(--mark); color: var(--ink); font-weight: 700; font-size: 15px; }
+:where(.game-dominion) .do-still { background: var(--paper); }
+:where(.game-dominion) .do-still.do-next { background: var(--ink); color: #fff; }
+:where(.game-dominion) .do-day { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 5px 14px; }
+:where(.game-dominion) .do-did { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+:where(.game-dominion) .do-did em { font-style: normal; font-size: 13px; }
+:where(.game-dominion) .do-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; padding: 12px; border-radius: 8px; background: var(--ink); }
+
+/* the hand */
+:where(.game-dominion) .do-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; min-height: 176px; }
+:where(.game-dominion) .do-cards .do-card, :where(.game-dominion) .do-choices .do-card { width: 146px; }
+:where(.game-dominion) .do-hand .do-price { display: none; }
+:where(.game-dominion) .do-empty { align-self: center; color: var(--soft); font-size: 16px; }
+
+/* the players */
+:where(.game-dominion) .do-seat { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 16px; min-height: 38px; padding: 5px 12px; border-radius: 8px; background: rgb(251 249 243 / .88); }
+:where(.game-dominion) .do-seat h3 { display: flex; align-items: center; gap: 8px; font: 700 16px/1.2 Bitter, Georgia, serif; }
+:where(.game-dominion) .do-seat i { width: 14px; height: 14px; border-radius: 3px; background: var(--p0); }
+:where(.game-dominion) .do-p1 i { background: var(--p1); }
+:where(.game-dominion) .do-p2 i { background: var(--p2); }
+:where(.game-dominion) .do-p3 i { background: var(--p3); }
+:where(.game-dominion) .do-others { display: grid; gap: 8px; }
+:where(.game-dominion) .do-of2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:where(.game-dominion) .do-of3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:where(.game-dominion) :is(.do-of2, .do-of3) .do-seat { align-content: flex-start; gap: 4px 12px; }
+:where(.game-dominion) .do-acting { box-shadow: 0 0 0 2px var(--ink); }
+:where(.game-dominion) .do-points { display: flex; align-items: center; gap: 4px; font-size: 18px; font-weight: 700; }
+:where(.game-dominion) .do-pile { position: relative; }
+:where(.game-dominion) .do-pile summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; list-style: none; }
+:where(.game-dominion) .do-pop { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; display: flex; flex-wrap: wrap; gap: 6px; width: 340px; padding: 10px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 2px var(--ink), 0 8px 20px rgb(29 42 53 / .3); }
+:where(.game-dominion) .do-table > .do-seat .do-pop { top: auto; bottom: calc(100% + 6px); }
+
+/* by the table's own width: a replay has a panel beside it */
+@container (max-width: 1080px) {
+  :where(.game-dominion) :is(.do-supply, .do-basic, .do-kingdom) { gap: 7px; }
+  :where(.game-dominion) .do-supply .do-face { grid-template-columns: 26% minmax(0, 1fr); }
+  :where(.game-dominion) .do-supply .do-art { width: 26%; }
+  :where(.game-dominion) .do-name { font-size: 13px; padding-left: 6px; }
+  :where(.game-dominion) .do-text { font-size: 12px; line-height: 1.2; padding-left: 6px; }
+  :where(.game-dominion) .do-basic .do-face { display: flex; min-height: 0; }
+  :where(.game-dominion) .do-basic .do-art { position: static; width: 100%; height: 38px; border-right: 0; border-bottom: 4px solid var(--band); }
+  :where(.game-dominion) .do-basic .do-text { display: none; }
+  :where(.game-dominion) .do-basic .do-name { padding: 3px 6px 4px; }
+  :where(.game-dominion) .do-cards .do-card { width: 122px; }
+}
+@container (max-width: 760px) {
+  :where(.game-dominion) .do-table { padding: 8px; gap: 8px; }
+  :where(.game-dominion) .do-basic { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  :where(.game-dominion) .do-kingdom { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :where(.game-dominion) .do-kingdom .do-face { display: flex; }
+  :where(.game-dominion) .do-kingdom .do-art { position: static; width: 100%; height: auto; aspect-ratio: 3 / .95; border-right: 0; border-bottom: 4px solid var(--band); }
+  :where(.game-dominion) .do-kingdom .do-name { padding-right: 6px; }
+  /* what can be used now comes right under what to do now */
+  :where(.game-dominion) .do-now { order: 1; position: sticky; top: 0; z-index: 4; gap: 5px 12px; padding: 7px 10px; }
+  :where(.game-dominion) .do-choices { order: 2; }
+  :where(.game-dominion) .do-hand { order: 3; }
+  :where(.game-dominion) .do-supply { order: 4; }
+  :where(.game-dominion).do-buying .do-hand { order: 5; }
+  :where(.game-dominion) .do-table > .do-seat { order: 6; }
+  :where(.game-dominion) .do-others { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  :where(.game-dominion) .do-ask { flex-basis: 100%; font-size: 15px; }
+  :where(.game-dominion) .do-go { flex: 1; }
+  :where(.game-dominion) .do-cards { min-height: 0; gap: 7px; justify-content: flex-start; }
+  :where(.game-dominion) .do-cards .do-card, :where(.game-dominion) .do-choices .do-card { width: calc((100% - 14px) / 3); }
+  :where(.game-dominion) .do-pop { width: min(300px, 80vw); }
+}
+
+/* the home page's board: small, so names and pictures only */
+:where(.game-dominion).do-demo { overflow: hidden; }
+:where(.game-dominion).do-demo :is(.do-pile, .do-day, .do-text, .do-stat, .do-ask) { display: none; }
+@container (min-width: 480px) {
+  :where(.game-dominion).do-demo .do-table { gap: 6px; padding: 7px 9px; }
+  :where(.game-dominion).do-demo :is(.do-now, .do-hand, .do-supply, .do-seat) { order: 0; position: static; }
+  :where(.game-dominion).do-demo .do-seat { min-height: 0; padding: 2px 10px; }
+  :where(.game-dominion).do-demo .do-now { min-height: 0; padding: 4px 10px; justify-content: space-between; }
+  :where(.game-dominion).do-demo .do-go { flex: none; min-height: 0; padding: 3px 12px; }
+  :where(.game-dominion).do-demo .do-basic { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+  :where(.game-dominion).do-demo .do-kingdom { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  :where(.game-dominion).do-demo .do-face { display: flex; min-height: 0; }
+  :where(.game-dominion).do-demo .do-art { position: static; width: 100%; height: 34px; aspect-ratio: auto; border-right: 0; border-bottom: 3px solid var(--band); }
+  :where(.game-dominion).do-demo .do-name { padding: 2px 6px 3px; font-size: 11.5px; }
+  :where(.game-dominion).do-demo .do-price { top: 3px; left: 3px; min-width: 19px; height: 19px; font-size: 12px; line-height: 19px; }
+  :where(.game-dominion).do-demo .do-left { display: none; }
+  :where(.game-dominion).do-demo .do-odds { top: 3px; right: 3px; bottom: auto; font-size: 12px; }
+  :where(.game-dominion).do-demo .do-cards { flex-wrap: nowrap; min-height: 62px; gap: 6px; }
+  :where(.game-dominion).do-demo .do-cards .do-card { flex: 0 1 92px; width: auto; }
+  :where(.game-dominion).do-demo .do-cards .do-art { height: 38px; }
+  :where(.game-dominion).do-demo .do-choices { padding: 6px; }
+  :where(.game-dominion).do-demo .do-choices .do-card { width: 92px; }
+}
