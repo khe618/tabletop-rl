@@ -38,5 +38,7 @@ A searched question takes 0.05 to 0.13 seconds of one core natively at these set
 ## Interpretation
 Thinking ahead gains far more than the training since wingspan-v1 has so far (52.6% against it after 17 hours). The differences between neighbouring settings are within the noise; that thinking ahead helps is not. All of this is against the network itself, not against people. Rooms with friends think on the server, with 8 deals at most (70.6% with two players, on the deals used to choose). Slowed to 15% of a core, like that server, a question took 0.5 to 0.8 seconds and at most 1.2, within its limit of 1.5.
 
+The bots for 3, 4 and 5 players were trained further before this went live. Thinking ahead gains as much with them: 57.2% +/- 5.3, 46.7% +/- 6.7 and 32.9% +/- 7.2 first places against themselves without (180, 180 and 120 games).
+
 ## Next
 Put a stronger network under the same search once "Wingspan 3" has one, and guess the opponents' bonus cards from what they have built, which helped in Ticket to Ride.
