@@ -12,8 +12,6 @@ from __future__ import annotations
 
 import argparse
 import functools
-import multiprocessing as mp
-import os
 import time
 
 import numpy as np
@@ -33,7 +31,7 @@ def make(n: int, n_players: int = N_PLAYERS) -> _sc.VecEnv:
 class Searcher(search.Searcher):
     def __init__(self, params, horizon: int | None = HORIZON, n_players: int = N_PLAYERS, **kw):
         super().__init__(params, functools.partial(make, n_players=n_players), OBS_DIM, N_ACTIONS, lambda obs: np.ones(len(obs), dtype=bool),
-                         horizon=horizon, **kw)
+                         horizon=horizon, n_players=n_players, **kw)
 
 
 def _match(job) -> tuple[list[float], float, int]:
@@ -77,9 +75,7 @@ def match(a: dict, b: dict | str, games: int, kw_a: dict | None = None, kw_b: di
     batch = (20 if kw_a or kw_b else 240) // n_players * n_players
     n = max(1, round(games / batch))
     jobs = [(a, b, batch, seed * 10_000_000 + i * batch, (kw_a, kw_b), n_players) for i in range(n)]
-    # the batches are small: more threads in every worker only get in each other's way (40 times slower)
-    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-    with mp.get_context("spawn").Pool(workers) as pool:
+    with search.one_thread_pool(workers) as pool:
         res = pool.map(_match, jobs, chunksize=1)
     x = np.array([w for r in res for w in r[0]])
     deals = x.reshape(-1, n_players).mean(1)     # the games of a deal aren't independent

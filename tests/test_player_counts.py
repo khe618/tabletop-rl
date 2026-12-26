@@ -48,14 +48,15 @@ def test_counts_of_an_environment_and_a_checkpoint(monkeypatch):
     assert player_counts(make_env("toy")) == (3,)
     assert bot_counts({}, 2) == (2,) and bot_counts({"env_kwargs": {"n_players": 4}}, 2) == (4,)
     assert bot_counts({"players": [2, 3], "env_kwargs": {"n_players": 2}}, 2) == (2, 3)
-    assert table_size({"n_players": 4}, 2) == 4 and table_size({"seats": [{}] * 3}, 2) == 3 and table_size({}, 2) == 2
+    assert table_size({"n_players": 4}, 2) == 4 and table_size({"seats": [{}] * 3}, 2) == 3
+    assert table_size({"players": ["a"] * 4}, 2) == 4 and table_size({}, 2) == 2
 
 
 def test_each_table_gets_the_bots_trained_for_it(client):
     game = next(g for g in client.get("/api/play/games").json() if g["name"] == "azul")
     assert game["n_players"] == 2 and game["player_counts"] == [2, 3, 4]
     about = {g["name"]: g["about"] for g in client.get("/api/games").json() if "about" in g}
-    assert about["azul"]["players"] == "2–4 players" and about["carcassonne"]["players"] == "3 players"
+    assert about["azul"]["players"] == "2–4 players" and about["patchwork"]["players"] == "2 players"
     assert bots(client) == bots(client, players=2) == [TWO]
     assert bots(client, players=4) == [FOUR] and bots(client, players=3) == []
     for n in (1, 5):
@@ -138,3 +139,10 @@ def test_a_host_changes_the_size_of_the_table(client):
     r = client.post(f"/api/rooms/{rid}/start", headers=host)
     assert r.status_code == 200 and len(r.json()["status"]["seats"]) == 3
     assert resize(4).status_code == 409
+
+
+def test_bots_with_one_name_are_told_apart(client):
+    bot = {"kind": "bot", "bot": SCRIPTED}
+    seats = [{"kind": "human", "name": "Kim"}, {**bot, "name": "Bot"}, {**bot, "name": "Ada"}, {**bot, "name": "Bot"}]
+    d = client.post("/api/play/new", json={"game": "azul", "seats": seats}).json()
+    assert [s.name for s in client.app.state.play.sessions[d["id"]].seats] == ["Kim", "Bot 1", "Ada", "Bot 2"]

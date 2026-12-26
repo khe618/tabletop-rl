@@ -18,6 +18,9 @@ python = ["dep:pyo3", "dep:numpy"]
 pyo3 = { version = "0.30", features = ["abi3-py312", "extension-module"], optional = true }
 numpy = { version = "0.30", optional = true }
 
+[target.'cfg(target_family = "wasm")'.dependencies]
+browser = { path = "../browser" }
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

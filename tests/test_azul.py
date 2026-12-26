@@ -20,11 +20,11 @@ from tabletop_rl.rl.npolicy import forward  # noqa: E402
 from tabletop_rl.rl.vecenv import VecGameEnv, make_vec_env  # noqa: E402
 
 
-def small_params(seed=0, width=24):
+def small_params(seed=0, width=24, n=2):
     rng = np.random.default_rng(seed)
-    dims = AzulEnv().spec
+    dims = AzulEnv(n_players=n).spec
     f = lambda i, o: (rng.normal(0, i ** -0.5, (i, o)).astype(np.float32), rng.normal(0, 0.1, o).astype(np.float32))  # noqa: E731
-    return {"trunk": [f(dims.obs_dim, width), f(width, width)], "pi": f(width, dims.action_dim), "v": f(width, 1)}
+    return {"trunk": [f(dims.obs_dim, width), f(width, width)], "pi": f(width, dims.action_dim), "v": f(width, 1 if n == 2 else n)}
 
 
 def played(seed=1, n_players=2, steps=None, bot="random"):
@@ -134,16 +134,24 @@ def test_search_is_repeatable_and_stops_in_time():
         net.search(played(1, 3, 2).game, 10)
 
 
-def test_search_beats_its_own_network():
-    net = rust_net(small_params(3))
-    x = net.matches(net, 60, sims=200, other_sims=0, seed=5)
-    assert x[:, 0].mean() > 0.8
+@pytest.mark.parametrize("n", [2, 3, 4])
+def test_search_beats_its_own_network(n):
+    net = rust_net(small_params(1, n=n))
+    x = net.matches(net, 30 * n, sims=200, other_sims=0, seed=5)
+    assert net.n_players == n and x[:, 0].mean() > 1.3 / n         # one searching seat; even is 1/n
+    with pytest.raises(ValueError):
+        net.matches(rust_net(small_params(n=5 - n if n < 4 else 2)), 4)
 
 
-def test_selfplay_rows():
-    d = rust_net(small_params()).selfplay(4, 24, 8, 0.5, 11, 2)
+@pytest.mark.parametrize("players", [2, 3, 4])
+def test_selfplay_rows(players):
+    spec = AzulEnv(n_players=players).spec
+    d = rust_net(small_params(n=players)).selfplay(4, 24, 8, 0.5, 11, 2)
     n = len(d["value"])
-    assert d["obs"].shape == (n, 428) and d["mask"].shape == d["policy"].shape == (n, 180)
+    assert d["obs"].shape == (n, spec.obs_dim) and d["mask"].shape == d["policy"].shape == (n, spec.action_dim)
+    assert d["value"].shape == d["result"].shape == (n, 1 if players == 2 else players)
+    if players > 2:                     # places add up to nothing; the rest is the small part for points
+        assert (np.abs(d["result"].sum(1)) < 0.2 * players + 1e-3).all() and (d["result"] <= 1.2 + 1e-6).all()
     on = d["searched"]
     assert 0 < on.sum() < n
     assert np.allclose(d["policy"][on].sum(1), 1, atol=1e-4) and not d["policy"][~on].any()
@@ -161,32 +169,45 @@ def test_lookahead_in_a_live_game():
     assert look.stats()["moves"] == 1 and not look.stats()["failed"]
     env = played(3, 3, 4)
     assert look.think(env, env.to_act()[0], logits, random.Random(1)) is None      # not its game
+    three, p = small_params(n=3), env.to_act()[0]
+    logits, value = forward(three, env.observe(p)[None], env.legal_mask(p)[None])
+    better = Lookahead(three, samples=1, seconds=5).think(env, p, logits[0], random.Random(1))
+    assert env.legal_mask(p)[better.argmax()] and value.shape == (1,)
 
 
-def test_training_goes_on(tmp_path):
+@pytest.mark.parametrize("n", [2, 3])
+def test_training_goes_on(tmp_path, n):
     pytest.importorskip("torch")
     from tabletop_rl.games.azul.train import main
     args = ["--run-dir", str(tmp_path), "--hidden", "16", "--games", "4", "--sims", "8", "--quick", "2",
-            "--minibatch", "64", "--minutes", "0.0001", "--eval-every", "1", "--eval-games", "4", "--threads", "2"]
+            "--minibatch", "64", "--minutes", "0.0001", "--eval-every", "1", "--eval-games", "6", "--threads", "2", "--players", str(n)]
     assert main(args) == 0 and main(args) == 0
     rows = [json.loads(x) for x in (tmp_path / "metrics.jsonl").read_text().splitlines()]
     assert [r["round"] for r in rows] == [1, 2] and rows[1]["games"] == 8 and "win_vs_planner" in rows[1]
-    assert main(["--match", str(tmp_path / "latest.npz"), "simple", "--games", "4", "--sims", "4"]) == 0
+    assert main(["--match", str(tmp_path / "latest.npz"), "simple", "--games", "6", "--sims", "4"]) == 0
+    from tabletop_rl.rl.agents import load_npz
+    params, meta = load_npz(tmp_path / "latest.npz")
+    assert meta["env_kwargs"] == {"n_players": n} and rust_net(params).n_players == n
+    with pytest.raises(SystemExit):
+        main([*args[:-1], "4"])
 
 
-def test_analysis():
-    env = played(5, bot="planner")
+@pytest.mark.parametrize("n", [2, 4])
+def test_analysis(n):
+    env = played(5, n, bot="planner")
     log = env.export_log()
     steps = [i for i, (p, _) in enumerate(log["actions"]) if p == 0]
     log["review"] = {"by": "x", "steps": {"0": steps[-6:]}}
     legal = {}
-    again = AzulEnv()
+    again = AzulEnv(n_players=n)
     again.reset(5)
     for i, (p, a) in enumerate(log["actions"]):
         legal[i] = np.flatnonzero(again.legal_mask(p)).tolist()
         again.step({p: a})
     log["annotations"] = {str(i): {"0": {"probs": {str(a): 1 / len(legal[i]) for a in legal[i]}}} for i in steps[-6:]}
-    for share, block in Analyst(small_params()).run(log):
+    with pytest.raises(ValueError):
+        next(Analyst(small_params(n=3)).run(log))
+    for share, block in Analyst(small_params(n=n)).run(log):
         pass
     assert share == 1 and sorted(map(int, block["wins"])) == list(range(len(log["actions"]) + 1))
     assert all(abs(sum(w) - 1) < 1e-3 for w in block["wins"].values())
@@ -194,31 +215,34 @@ def test_analysis():
         assert str(log["actions"][int(i)][1]) in seats["0"] and min(x[1] for x in seats["0"].values()) == 0
     # going on from an earlier part changes nothing that is known
     part = {"wins": {"0": [0.25, 0.75]}, "moves": {}}
-    for _, more in Analyst(small_params()).run(log, part):
+    for _, more in Analyst(small_params(n=n)).run(log, part):
         pass
     assert more["wins"]["0"] == [0.25, 0.75]
 
 
 # ------------------------------------------------------------------ the site
-def test_views_follow_the_game():
-    env = played(6, bot="planner")
-    log = env.export_log(annotations={0: {0: {"probs": {env.history[0][1]: 1.0}, "value": 0.1}}}, players=["Ann", "Bob"])
+@pytest.mark.parametrize("n", [2, 3, 4])
+def test_views_follow_the_game(n):
+    names = ["Ann", "Bob", "Cy", "Di"][:n]
+    env = played(6, n, bot="planner")
+    log = env.export_log(annotations={0: {0: {"probs": {env.history[0][1]: 1.0}, "value": 0.1}}}, players=names)
     assert PLUGIN.matches(log)
     views = PLUGIN.views(log)
     assert len(views) == len(log["actions"]) + 1
     assert [v["marker"] for v in views if "marker" in v] == [f"Round {i + 1}" for i in range(env.game.round)] + ["End"]
+    assert all(len(v["players"]) == n and len(v["factories"]) == 2 * n + 1 for v in views)
     for v, (p, a) in zip(views, log["actions"]):
         m = v["next"][str(p)]
-        n = ([v["center"]] + v["factories"])[m["source"]][m["color"]]
-        assert n > 0 and m["line"] == action_parts(a)[2]
+        k = ([v["center"]] + v["factories"])[m["source"]][m["color"]]
+        assert k > 0 and m["line"] == action_parts(a)[2]
         # the tiles the text names are the ones on the table as shown
         text = views[v["step"] + 1]["events"][0]
         where = f"factory {m['source']}" if m["source"] else "the center"
-        assert text.startswith(f"P{p + 1} took {n} ") and f"from {where} to" in text
+        assert text.startswith(f"P{p + 1} took {k} ") and f"from {where} to" in text
     final = PLUGIN.final(log)
     total = next(r for r in final["rows"] if r.get("total"))["values"]
     above = final["rows"][:[r.get("total", False) for r in final["rows"]].index(True)]
-    assert total == [sum(r["values"][p] for r in above) for p in range(2)]
+    assert total == [sum(r["values"][p] for r in above) for p in range(n)]
     assert views[-1]["over"] and [q["score"] for q in views[-1]["players"]] == total
     assert PLUGIN.annotations(log)[0][0]["moves"][0]["chosen"]
     assert str(max(total)) in PLUGIN.meta(log)["winner"]

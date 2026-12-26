@@ -3,8 +3,9 @@
 The base game by Klaus-Jürgen Wrede with its original rules, fields included, and our own
 drawings and wording. The rules, the scripted bots and the network are in Rust
 (``rust/carcassonne_core``); ``env.py`` has the environment, ``agent.py`` the trained bot as
-a player, ``train.py`` its trainer (torch) and ``plugin.py`` what the site shows. There is
-no Python version of the rules, so without a module that loads the game is left out.
+a player, ``analysis.py`` win chances and what a move cost for game reviews, ``train.py`` its
+trainer (torch) and ``plugin.py`` what the site shows. There is no Python version of the
+rules, so without a module that loads the game is left out.
 """
 
 try:
@@ -17,4 +18,5 @@ except ImportError as e:
     __all__ = []
 else:
     AGENT_FACTORY = "tabletop_rl.games.carcassonne.agent:from_file"
-    __all__ = ["AGENT_FACTORY", "ENV_FACTORY", "PLUGIN", "CarcassonneEnv", "CarcassonnePlugin"]
+    ANALYSIS_FACTORY = "tabletop_rl.games.carcassonne.analysis:Analyst"
+    __all__ = ["AGENT_FACTORY", "ANALYSIS_FACTORY", "ENV_FACTORY", "PLUGIN", "CarcassonneEnv", "CarcassonnePlugin"]

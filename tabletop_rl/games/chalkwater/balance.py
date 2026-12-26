@@ -10,13 +10,12 @@ how often it is then kept, and ``built``: in how many games someone plays it.
 from __future__ import annotations
 
 import argparse
-import multiprocessing as mp
-import os
 
 import numpy as np
 
 from tabletop_rl.rl.agents import load_params
 from tabletop_rl.rl.npolicy import forward, sample
+from tabletop_rl.rl.search import one_thread_pool
 
 from .env import CARDS, DONE, K, N_ACTIONS, N_PLAYERS, OBS_DIM, SELL, TAKE, _sc, margins
 
@@ -57,8 +56,7 @@ def main(argv=None) -> int:
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
     params, batch = load_params(a.agent)[0], 250
-    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-    with mp.get_context("spawn").Pool(a.workers) as pool:
+    with one_thread_pool(a.workers) as pool:
         res = pool.map(play, [(params, batch, 10 ** 8 + i * batch, a.players) for i in range(a.games // batch)], chunksize=1)
     seen, won, kept, built, (n, first, years, points) = (sum(x) for x in zip(*res))
     print(f"{n:.0f} games: the first player wins {100 * first / n:.1f}%, {years / n:.2f} years, {points / n:.1f} points each")

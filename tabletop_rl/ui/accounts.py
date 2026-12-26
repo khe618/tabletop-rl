@@ -36,7 +36,7 @@ from typing import Any, Callable
 from .play import GONE_NAME, PlayError
 from .profile import VERSION as FACTS
 from .rooms import clean_name
-from .saved import SavedGames
+from .saved import SavedGames, rename_live
 
 log = logging.getLogger(__name__)
 
@@ -337,6 +337,12 @@ class Accounts:
                 if not shared:
                     raw.pop("public", None)
                 changed[path] = json.dumps(raw, separators=(",", ":"))
+            for key, blob in con.execute("SELECT key, state FROM live_games WHERE users @> ARRAY[%s]::bigint[] "
+                                         "ORDER BY key FOR UPDATE", (user.id,)).fetchall():
+                state = json.loads(gzip.decompress(bytes(blob)))
+                rename_live(state, user.id, GONE_NAME)
+                con.execute("UPDATE live_games SET state = %s, users = array_remove(users, %s::bigint) WHERE key = %s",
+                            (gzip.compress(json.dumps(state, separators=(",", ":")).encode()), user.id, key))
             con.execute("DELETE FROM users WHERE id = %s", (user.id,))
             return changed
         changed = self.db.run(work)

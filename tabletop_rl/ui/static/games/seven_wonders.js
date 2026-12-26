@@ -10,7 +10,11 @@
 // grows with the window; layout() shares the height out:
 //   .sw-bar    age, turn, passing direction, discard pile
 //   .sw-opps   the other seats side by side in table order, the LEFT
-//              neighbour ((p+1)%n) first and the RIGHT one ((p-1)%n) last
+//              neighbour ((p+1)%n) first and the RIGHT one ((p-1)%n) last.
+//              With four players or more, only the two neighbours, whose
+//              cities matter to yours, are whole panels; the seats beyond
+//              them are small cards in between (farSeat), which open the
+//              whole city (peek) when clicked
 //   .sw-seat.role-me   the perspective seat
 //   .sw-hand   its hand (always room for seven cards, so they never change
 //              size during an Age) and, in play, the panel with the actions
@@ -97,6 +101,7 @@ const ui = {
   locked: false,      // play: the seat has nothing to do (shown, not interactive)
   showHands: false,   // replay: opponents' hands face up
   discardOpen: false,
+  peek: null,         // the far seat whose whole city is open (four players or more)
   mode: "replay",     // "replay" | "play"
   onAction: null,
   selected: null,     // play mode: selected hand card id
@@ -638,7 +643,7 @@ function scienceTally(sci) {
 // One seat's wonder board: the scene, its stages along the bottom edge (cost,
 // reward), and under each built stage the card that was tucked to build it,
 // showing its back. DOM order is not depth: see .wcard in the .css.
-export function renderWonder(seat, pl, view, ctx, { role = "me", seatIdx = 0 } = {}) {
+export function renderWonder(seat, pl, view, ctx, { role = "me", seatIdx = 0, slim = false } = {}) {
   const wid = seat.wonder_id || seat.wonder.toLowerCase();
   const next = pl.next && pl.next.card_kind === "wonder" && (role === "me" || ui.showHands) ? pl.stages_built : -1;
   const stages = seat.stages.map((st, i) => {
@@ -649,7 +654,7 @@ export function renderWonder(seat, pl, view, ctx, { role = "me", seatIdx = 0 } =
     return `<div class="ws${built ? " built" : ""}${i === next ? " next" : ""}" data-stage="${i}" data-tip-stage="${seatIdx},${i}" tabindex="0"
         aria-label="Stage ${ROMAN[i]}, ${state}: costs ${esc(st.cost)}; ${esc(st.label)}">
       ${built ? renderBack(age, { cls: "tucked" }) : ""}
-      <div class="ws-plate"><span class="ws-cost">${built ? icon("check") : costIcons(st.cost_data) || "free"}</span>${stageReward(st.label)}</div></div>`;
+      <div class="ws-plate"><span class="ws-cost">${built ? icon("check") : costIcons(st.cost_data) || "free"}</span>${stageReward(st.label, slim)}</div></div>`;
   }).join("");
   const res = RES_NAME[seat.resource] || seat.resource;
   return noTitles(`<div class="wcard w-${esc(wid)} side-${seat.side} n${seat.stages.length}">
@@ -664,7 +669,9 @@ export function renderWonder(seat, pl, view, ctx, { role = "me", seatIdx = 0 } =
 const SHORT = [[" (yours only)", ""], ["Build from the discard, free", "Build from discard"],
   ["First card of each colour free", "First of each colour free"], [" card of each Age free", " card each Age free"],
   ["Any manufactured good", "Any grey good"]];
-function stageReward(label) {
+const SHORTER = [["First of each colour free", "Colour free"], ["Build from discard", "From discard"], ["Play your 7th card", "7th card"],
+  ["Any raw material", "Any raw"], ["Any grey good", "Any grey"], ["Any science symbol", "Any science"]];
+function stageReward(label, slim = false) {
   let words = "", signs = "";
   for (const part of String(label || "").split(" + ")) {
     const m = /^\+?(\d+) (VP|coins?|Shields?)$/i.exec(part.trim());
@@ -672,6 +679,8 @@ function stageReward(label) {
     else if (m[2] === "VP") signs += laurel(Number(m[1]));
     else signs += /^c/i.test(m[2]) ? coin(Number(m[1])) : icon("shield").repeat(Number(m[1]));
   }
+  if (slim && signs && words) return `<span class="ws-rew"><b class="ws-more">✦</b>${signs}</span>`;   // the tooltip has the words
+  if (slim) words = SHORTER.reduce((t, [x, y]) => t.replace(x, y), words);
   return `<span class="ws-rew">${words ? `<span class="ws-words">${esc(words)}</span>` : ""}${signs}</span>`;
 }
 
@@ -717,14 +726,17 @@ export const chainToken = (sym, kind) => chainTok(sym, kind);
 // Neighbours use two wide columns until they run out of rows, then three;
 // your own city is wide and uses six.
 const CITY_ORDER = ["brown", "grey", "blue", "yellow", "red", "green", "purple"];
-function cityGrid(pl, ctx, maxH, role) {
+// In a narrow panel (slim) three columns have room for the effects only: the
+// name is in the tooltip.
+const CITY_NONE = `<div class="cgrid empty"><span>No buildings yet</span></div>`;
+function cityGrid(pl, ctx, maxH, role, { slim = false } = {}) {
   const ids = CITY_ORDER.flatMap((c) => pl.city[c] || []);
-  if (!ids.length) return `<div class="cgrid empty"><span>No buildings yet</span></div>`;
-  const cols = role === "me" ? 6 : ids.length > 8 ? 3 : 2;
+  if (!ids.length) return CITY_NONE;
+  const cols = role === "me" ? 6 : ids.length > 8 || role === "far" ? 3 : 2;
   const rows = Math.max(role === "me" ? 3 : 4, Math.ceil(ids.length / cols));
   const most = !ui.spectator ? 34 : cols === 3 ? 38 : 46;    // no hand: room for bigger ones
   const h = Math.max(17, Math.min(most, Math.floor((maxH - (rows - 1) * 4) / rows)));
-  return `<div class="cgrid c${cols}${h >= 28 ? " tall" : ""}" style="--rows:${rows};--cols:${cols};--ch:${h}px">${ids.map((id) => renderChip(id, ctx)).join("")}</div>`;
+  return `<div class="cgrid c${cols}${h >= 28 ? " tall" : ""}${slim && cols === 3 ? " icons" : ""}" style="--rows:${rows};--cols:${cols};--ch:${h}px">${ids.map((id) => renderChip(id, ctx)).join("")}</div>`;
 }
 
 function badgeHtml(p, pl, view, ctx) {
@@ -797,12 +809,12 @@ function payChips(pl, interactive = false, names = null) {
     </button>`).join("")}</div>`;
 }
 
-function handStrip(p, pl, view, ctx) {
+function handStrip(p, pl, view, ctx, { closed = false } = {}) {
   // an opponent's hand: tabs (show all hands) or backs with a count
   const k = pl.hand_count ?? pl.hand.length;
   if (!k) return `<div class="hstrip empty" data-hand="${p}"></div>`;
   const mark = pl.pending === "discard_build" ? null : (pl.held_card || pl.next);
-  if (ui.showHands && ui.mode !== "play") {
+  if (ui.showHands && ui.mode !== "play" && !closed) {
     let marked = false;
     return `<div class="hstrip open" data-hand="${p}">${pl.hand.map((id) => {
       const hit = mark && !marked && mark.card === id;
@@ -821,6 +833,46 @@ function busyText(pl, kind) {
   return { pay: "Choosing how to pay", discard_build: "Picking a card from the discard pile", seventh: "Playing a seventh card" }[kind] || "";
 }
 
+const rankPill = (r) => `<span class="sh-rank">${["1st", "2nd", "3rd"][r - 1] || `${r}th`}</span>`;
+
+// A seat that isn't a neighbour, as a small card: its numbers, stages built
+// and buildings. tall: the buildings one by one, otherwise a count by colour.
+function farSeat(p, view, ctx, { rank = null, tall = false } = {}) {
+  const pl = view.players[p];
+  const seat = ctx.seats[p];
+  const special = view.decision.kind !== "pick" && view.decision.kind !== "done";
+  const acting = special && view.decision.players.includes(p);
+  const lay = layout();
+  const mil = pl.military_points;
+  const open = ui.peek === p;
+  return `<section class="sw-seat role-far small${tall ? " tallcard" : ""}${acting ? " acting" : ""}${open ? " open" : ""}" data-seat="${p}" data-peek="${p}" tabindex="0"
+      role="button" aria-expanded="${open}" aria-label="${esc(`${seat.label} ${seat.bot}, ${seat.wonder}: ${open ? "hide" : "show"} the city`)}">
+    <header class="sh"><span class="seatpill">${esc(seat.label)}</span><b class="sh-name">${esc(seat.bot)}</b>${tall || rank ? "" : stagePips(pl, seat)}${
+      rank ? rankPill(rank) : handStrip(p, pl, view, ctx, { closed: true })}</header>
+    <span class="far-nums">
+      <span class="st" title="Coins">${coin(pl.coins, "purse")}</span>
+      <span class="st" title="Points if the game ended now">${laurel(pl.vp, "vp")}</span>
+      <span class="st" title="Shields">${icon("shield")}<b>${pl.shields}</b></span>
+      <span class="st ph-milpts${mil < 0 ? " neg" : ""}" title="Points from battles so far">${signedMil(mil)}<small>war</small></span></span>
+    ${tall ? `<span class="far-wonder"><b>${esc(seat.wonder)}</b>${stagePips(pl, seat)}</span>${cityGrid(pl, ctx, lay.oppBody - 26, "far", { slim: true })}`
+      : `<span class="far-cards">${colourTally(pl) || "<small>No buildings yet</small>"}</span>`}
+  </section>`;
+}
+
+const stagePips = (pl, seat) => `<span class="ph-st ph-pips" title="${esc(seat.wonder)}: ${pl.stages_built} of ${seat.stages.length} stages built">${icon("stage")}${
+  seat.stages.map((_, i) => `<i class="pip${i < pl.stages_built ? " on" : ""}"></i>`).join("")}</span>`;
+
+const colourTally = (pl) => colourCounts(pl).map(([c, n]) =>
+  `<span class="ph-cc k-${c}" title="${n} ${esc(COLOR_NAMES[c])} card${n > 1 ? "s" : ""}">${n}</span>`).join("");
+
+// The whole city of a far seat, over your own.
+function peekPopover(view, ctx, rank) {
+  if (ui.peek == null || ui.phone) return "";
+  return `<div class="pop sw-peek" role="dialog" aria-label="City of ${esc(ctx.seats[ui.peek].label)}">
+    <button class="pop-x" data-peek="${ui.peek}" aria-label="Close">×</button>
+    ${renderCity(ui.peek, view, ctx, { role: "peek", rank })}</div>`;
+}
+
 export function renderCity(p, view, ctx, { role = "me", rank = null } = {}) {
   const pl = view.players[p];
   const seat = ctx.seats[p];
@@ -830,22 +882,26 @@ export function renderCity(p, view, ctx, { role = "me", rank = null } = {}) {
   const lay = layout();
   const mine = role === "me";
   const open = !mine && ui.showHands && ui.mode !== "play";
+  const slim = view.players.length > 3 && (role === "left" || role === "right");   // numbers on a line of their own
   const busy = busyText(pl, kind);
   const did = busy ? `<span class="busy">${busy}</span>` : badgeHtml(p, pl, view, ctx);
-  const below = ui.spectator && !mine;     // no hand on screen: room for a line of its own
+  const below = ui.spectator && !mine && role !== "peek";     // no hand on screen: room for a line of its own
   const last = `<div class="sw-last">${did}</div>`;
   const rel = { left: "on your left", right: "on your right" }[role] || "";
-  return `<section class="sw-seat role-${role}${acting ? " acting" : ""}" data-seat="${p}">
+  const stats = seatStats(p, view, ctx, { role, hand: !open && (!mine || ui.spectator) });
+  const room = role === "peek" ? 190 : mine ? lay.meBody : lay.oppBody - (open ? 34 : 0);
+  return `<section class="sw-seat role-${role}${slim ? " slim" : ""}${acting ? " acting" : ""}" data-seat="${p}">
     <header class="sh">
       <span class="seatpill">${esc(seat.label)}</span><b class="sh-name">${esc(seat.bot)}</b>
-      ${rank ? `<span class="sh-rank">${["1st", "2nd", "3rd"][rank - 1] || `${rank}th`}</span>` : rel && (below || !did) ? `<span class="sh-rel">${rel}</span>` : ""}
+      ${rank ? rankPill(rank) : rel && (below || !did) ? `<span class="sh-rel">${rel}</span>` : ""}
       ${below ? "" : last}
-      ${seatStats(p, view, ctx, { role, hand: !open && (!mine || ui.spectator) })}
+      ${slim ? "" : stats}
     </header>
+    ${slim ? stats : ""}
     ${open ? handStrip(p, pl, view, ctx) : ""}
     <div class="sw-body">
-      ${renderWonder(seat, pl, view, ctx, { role, seatIdx: p })}
-      ${cityGrid(pl, ctx, mine ? lay.meBody : lay.oppBody - (open ? 34 : 0), role)}
+      ${renderWonder(seat, pl, view, ctx, { role, seatIdx: p, slim })}
+      ${cityGrid(pl, ctx, room, role, { slim })}
     </div>
     ${below ? last : ""}
   </section>`;
@@ -1022,6 +1078,7 @@ export function renderChooser(p, view, ctx, { interactive = false } = {}) {
 
 // ---------------------------------------------------------------- status bar
 export function renderStatus(view, ctx) {
+  const tight = view.players.length > 4;     // more names to choose from
   const done = view.decision.kind === "done";
   const n = view.discard_count ?? view.discard.length;
   const ages = view.discard_ages || view.discard.map((id) => cardInfo(ctx, id).age);
@@ -1034,13 +1091,13 @@ export function renderStatus(view, ctx) {
   const seats = ui.mode !== "play" || ui.spectator
     ? `<span class="tb"><span class="tb-l">Seen from</span><span class="segs" role="group" aria-label="Seen from">${segs}</span></span>` : "";
   const hands = ui.mode !== "play"
-    ? `<label class="tb-hands"><input type="checkbox" data-showhands ${ui.showHands ? "checked" : ""}> Show all hands</label>` : "";
-  return `<div class="sw-bar">
+    ? `<label class="tb-hands"><input type="checkbox" data-showhands ${ui.showHands ? "checked" : ""}> ${tight ? "All" : "Show all"} hands</label>` : "";
+  return `<div class="sw-bar${tight ? " tight" : ""}">
     <span class="age-token age-${view.age}${done ? " over" : ""}">${done ? "✦" : ROMAN[view.age - 1]}</span>
     ${done ? `<b class="sb-age">Game over</b>` : `<b class="sb-age">Age ${ROMAN[view.age - 1]}</b>
     <span class="sb-turn">Turn ${view.turn} of 6<span class="pips" aria-hidden="true">${Array.from({ length: 6 }, (_, i) =>
       `<i class="${i + 1 < view.turn ? "past" : i + 1 === view.turn ? "now" : ""}"></i>`).join("")}</span></span>
-    <span class="sb-pass agewrap">${view.pass === "left" ? icon("arrowL") : ""}Hands pass ${view.pass === "left" ? "left" : "right"}${view.pass === "left" ? "" : icon("arrowR")}</span>`}
+    <span class="sb-pass agewrap">${view.pass === "left" ? icon("arrowL") : ""}${tight ? "Pass" : "Hands pass"} ${view.pass === "left" ? "left" : "right"}${view.pass === "left" ? "" : icon("arrowR")}</span>`}
     <span class="sb-right">${ui.demo ? "" : seats + hands}
       <button class="discard-pile${ui.discardOpen ? " open" : ""}" data-discard ${faces ? "" : "disabled"}>
         <span class="pile">${pile || `<span class="pile-empty"></span>`}</span><span><b>${n}</b> discarded</span></button></span>
@@ -1081,7 +1138,12 @@ export function renderTable(view, ctx, { interactive = false } = {}) {
   const r = roles(n, ui.viewAs);
   const rk = ranks(view);
   const lay = layout();
-  const others = [[r.left, "left"], ...r.far.map((p) => [p, "far"]), ...(n > 2 ? [[r.right, "right"]] : [])].slice(0, n - 1);
+  if (!r.far.includes(ui.peek)) ui.peek = null;
+  const city = (p, role) => renderCity(p, view, ctx, { role, rank: rk[p] });
+  // three or four far seats stand in two columns, in table order like an arc:
+  // up the left side and down the right
+  const far = r.far.length ? `<div class="sw-far f${r.far.length}">${r.far.map((p) =>
+    farSeat(p, view, ctx, { rank: rk[p], tall: r.far.length < 3 })).join("")}</div>` : "";
   const hand = renderHand(r.me, view, ctx, { interactive });
   const chooser = renderChooser(r.me, view, ctx, { interactive });
   const odds = !ui.demo && ui.mode !== "play" && ui.odds?.find((x) => x.seat === r.me && x.moves.some((m) => m.card));
@@ -1091,9 +1153,10 @@ export function renderTable(view, ctx, { interactive = false } = {}) {
     : `Under each card: how often ${esc(ctx.seats[r.me].bot)} plays it here`}</div>`;
   return `<div class="sw-grid${ui.spectator ? " roomy" : ""}" style="--opp:${lay.opp}px;--me:${lay.me}px;--cw:${lay.cw}px">
     ${renderStatus(view, ctx)}
-    <div class="sw-opps">${others.map(([p, role]) => renderCity(p, view, ctx, { role, rank: rk[p] })).join("")}</div>
-    ${renderCity(r.me, view, ctx, { role: "me", rank: rk[r.me] })}
+    <div class="sw-opps${far ? ` many f${r.far.length}` : ""}">${city(r.left, "left")}${far}${n > 2 ? city(r.right, "right") : ""}</div>
+    ${city(r.me, "me")}
     ${view.decision.kind === "done" ? scoreSheet(ctx) : lay.hasHand ? `<div class="sw-hand">${cap}${hand}${chooser}</div>` : ""}
+    ${peekPopover(view, ctx, rk[ui.peek])}
     ${discardPopover(view, ctx)}
   </div>`;
 }
@@ -1105,7 +1168,7 @@ function scoreSheet(ctx) {
   if (!f?.rows?.length) return "";
   const order = f.placing?.length ? f.placing : f.players.map((_, i) => i);
   const rows = f.rows.filter((x) => x.label !== "Place");
-  return `<div class="sw-score"><table>
+  return `<div class="sw-score${order.length > 4 ? " many" : ""}"><table>
     <thead><tr><th></th>${rows.map((x) => `<th${x.total ? ' class="total"' : ""}>${esc(x.label)}</th>`).join("")}</tr></thead>
     <tbody>${order.map((p, k) => `<tr class="${k ? "" : "won"}"><th><span class="seatpill">${esc(ctx.seats[p].label)}</span> ${esc(ctx.seats[p].bot)}</th>${
       rows.map((x) => `<td${x.total ? ' class="total"' : ""}>${esc(x.values[p])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
@@ -1127,9 +1190,10 @@ function layout() {
   const handW = ui.w - 2 * pad - (play ? PANEL_W + gap : 0);
   const cw = Math.floor(clamp(Math.min((handW - 12 - 6 * 8) / 7, (free - 2 * BOARD_H - cap - under) / 1.48), 96, 190));
   const rest = free - (hasHand ? Math.ceil(cw * 1.48) + under + cap + 4 : 0);
-  const opp = Math.round(rest * (ui.spectator ? 0.54 : 0.5));
+  const many = ui.view?.players.length > 3;     // the neighbours' numbers take a line more
+  const opp = Math.round(rest * (ui.spectator ? 0.54 : many ? 0.53 : 0.5));
   const me = rest - opp;
-  return { cw, opp, me, cap, hasHand, handW, oppBody: opp - (ui.spectator ? 84 : 54), meBody: me - 54 };
+  return { cw, opp, me, cap, hasHand, handW, oppBody: opp - (ui.spectator ? 84 : 54) - (many ? 36 : 0), meBody: me - 54 };
 }
 
 // ---------------------------------------------------------------- phone layout
@@ -1137,8 +1201,8 @@ function layout() {
 // components are stacked vertically instead (no zoom, real CSS pixels):
 //   .ph-bar     age / turn / pass direction / discard pile, then the
 //               perspective switch (replay, spectator) or "Playing as".
-//   .ph-scroll  the other seats as compact strips (neighbours first; tap a
-//               strip to expand that seat's full city), then your own city.
+//   .ph-scroll  your neighbours as compact strips (tap a strip to expand that
+//               seat's full city), your own city, then the seats further away.
 //   .ph-dock    your hand as a horizontally scrolling row (the selected card
 //               grows) under a bottom sheet holding the chooser: Build / Build
 //               free / Wonder stage / Discard, payment splits, or the
@@ -1186,9 +1250,7 @@ function phoneSeat(p, view, ctx, { role, rank }) {
   const k = pl.hand_count ?? pl.hand.length;
   const side = role === "left" ? `<span class="ph-dir" title="Your left neighbour">${icon("arrowL")}</span>`
     : role === "right" ? `<span class="ph-dir" title="Your right neighbour">${icon("arrowR")}</span>` : "";
-  const pips = seat.stages.map((_, i) => `<i class="pip${i < pl.stages_built ? " on" : ""}"></i>`).join("");
-  const counts = colourCounts(pl).map(([c, n]) =>
-    `<span class="ph-cc k-${c}" title="${n} ${esc(COLOR_NAMES[c])} card${n > 1 ? "s" : ""}">${n}</span>`).join("");
+  const counts = colourTally(pl);
   const mil = pl.military_points;
   return `<section class="${cls}${open ? " open" : ""}" data-seat="${p}">
     <button class="ph-strip" data-expand="${p}" aria-expanded="${open}" aria-label="${esc(`${seat.label}, ${seat.wonder}: ${open ? "hide" : "show"} city`)}">
@@ -1202,7 +1264,7 @@ function phoneSeat(p, view, ctx, { role, rank }) {
         ${coin(pl.coins, "purse")}${laurel(pl.vp, "vp")}
         <span class="ph-st" title="Shields">${icon("shield")}<b>${pl.shields}</b></span>
         <span class="ph-st ph-milpts" title="Points from battles so far">${signedMil(mil)}<small>war</small></span>
-        <span class="ph-st ph-pips" title="Wonder: ${pl.stages_built} of ${seat.stages.length} stages built">${icon("stage")}${pips}</span>
+        ${stagePips(pl, seat)}
         <span class="ph-st ph-hn" title="${k} card${k === 1 ? "" : "s"} in hand">${icon("card")}<b>${k}</b></span>
       </span>
       <span class="ph-row ph-ccs">${counts || `<small>No buildings yet</small>`}</span>
@@ -1265,8 +1327,9 @@ export function renderPhone(view, ctx, { interactive = false } = {}) {
     : [
       ...(n > 1 ? [phoneSeat(r.left, view, ctx, { role: "left", rank: rk[r.left] })] : []),
       ...(n > 2 ? [phoneSeat(r.right, view, ctx, { role: "right", rank: rk[r.right] })] : []),
-      ...r.far.map((p) => phoneSeat(p, view, ctx, { role: "far", rank: rk[p] })),
       phoneSeat(r.me, view, ctx, { role: "me", rank: rk[r.me] }),
+      ...(r.far.length ? [`<h3 class="ph-far">Further around the table</h3>`] : []),
+      ...r.far.map((p) => phoneSeat(p, view, ctx, { role: "far", rank: rk[p] })),
     ];
   return `${phoneBar(view, ctx)}
     <div class="ph-scroll">${seats.join("")}</div>
@@ -1471,7 +1534,7 @@ function show(container, view, ctx) {
   // than one decision (bots), but the view's moves describe its last step
   const forward = !newLog && prev && ui.drawnAs === perspective()
     && (ui.mode === "play" ? view.step > prev.step : view.step === prev.step + 1);
-  if (newLog) { ui.discardOpen = false; ui.selected = null; ui.expandFlip = new Set(); }
+  if (newLog) { ui.discardOpen = false; ui.peek = null; ui.selected = null; ui.expandFlip = new Set(); }
   ui.view = view;
   ui.ctx = ctx;
   draw(view, ctx, forward ? prev : null);
@@ -1986,6 +2049,8 @@ function onClick(e) {
   const vb = t.closest("[data-viewas]");
   if (vb) { ui.viewAs = Number(vb.dataset.viewas); ui.selected = null; rerender(); return; }
   if (t.closest("[data-discard]")) { ui.discardOpen = !ui.discardOpen; rerender(); return; }
+  const pk = !t.closest(".sw-peek .sw-seat") && t.closest("[data-peek]");
+  if (pk) { togglePeek(Number(pk.dataset.peek)); return; }
   const ex = t.closest("[data-expand]");
   if (ex) {
     const p = Number(ex.dataset.expand);
@@ -2004,6 +2069,12 @@ function onClick(e) {
     const [left, right] = pay.dataset.pay.split(",").map(Number);
     ui.onAction({ kind: "pay", left, right });
   }
+}
+
+function togglePeek(p) {
+  ui.peek = ui.peek === p ? null : p;
+  rerender();
+  root().querySelector(`[data-peek="${p}"]`)?.focus({ preventScroll: true });
 }
 
 // Picking the selected card again puts it back.
@@ -2033,10 +2104,11 @@ function onChange(e) {
 }
 
 function onKey(e) {
-  if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-action-card]")) {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-action-card], section[data-peek]")) {
     e.preventDefault();
     e.stopPropagation();
     e.target.click();
   }
+  if (e.key === "Escape" && ui.peek != null) togglePeek(ui.peek);
   if (e.key === "Escape" && ui.discardOpen) { ui.discardOpen = false; rerender(); }
 }

@@ -4,7 +4,8 @@
 //!
 //! Nothing is random after the start, so the tree is exact.
 
-use std::time::Instant;
+#[cfg(target_family = "wasm")]
+use browser::now;
 
 use crate::net::{Net, Scratch};
 use crate::rng::Rng;
@@ -25,13 +26,22 @@ pub struct Settings {
     pub scale: f32,
     /// Random variation of the root's choice, for training; 0 for the best play.
     pub noise: f32,
-    pub deadline: Option<Instant>,
+    /// When `now()` gets there, the search answers with what it has.
+    pub deadline: Option<f64>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings { sims: 64, top: 16, scale: 0.25, noise: 0.0, deadline: None }
     }
+}
+
+/// Milliseconds since this was first asked.
+#[cfg(not(target_family = "wasm"))]
+pub fn now() -> f64 {
+    use std::{sync::OnceLock, time::Instant};
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
 }
 
 struct Node {
@@ -192,7 +202,7 @@ impl<'a> Search<'a> {
         on.truncate(self.cfg.top.min(self.cfg.sims).max(1));
         let halvings = (on.len() as f32).log2().ceil().max(1.0) as usize;
         let mut left = if k == 1 { 0 } else { self.cfg.sims };
-        let late = |d: Option<Instant>| d.is_some_and(|d| Instant::now() >= d);
+        let late = |d: Option<f64>| d.is_some_and(|d| now() >= d);
         'all: while left > 0 {
             let tries = (self.cfg.sims / (halvings * on.len())).max(1);
             for _ in 0..tries {

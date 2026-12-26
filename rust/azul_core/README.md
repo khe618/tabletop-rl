@@ -4,7 +4,8 @@ Azul (the base game, 2 to 4 players) in Rust, as the Python module `azul_core` (
 Python >= 3.12). It is the only version of the rules: the site, the trainer and the tests all
 use it. `src/state.rs` explains the rules.
 
-It also has a tree search for the two-player game (`src/search.rs`) that runs the trained
+It also has a tree search (`src/search.rs`; with more than two players everyone in it plays for
+their own result) that runs the trained
 network itself (`src/net.rs`), so the site's bot can look at hundreds of positions per move
 and a processor without a graphics card can train on that search (`src/selfplay.rs`,
 `tabletop_rl/games/azul/train.py`).
