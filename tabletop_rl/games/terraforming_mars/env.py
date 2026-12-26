@@ -1,9 +1,10 @@
 """``GameEnv`` for Terraforming Mars, over one game of ``terraforming_mars_core.VecEnv``.
 
-**Actions**: four for every card (``PLAY`` it, ``USE`` it, ``TAKE`` it, ``SELL`` it), one for
-every cell of the map (``PLACE``), then the five standard projects (``ORDER``), ``PLANT`` a greenery,
-``WARM`` Mars, the five milestones, the five awards, ``DONE`` (also: pass), ``LESS`` and
-``MORE`` steel or titanium while paying, and ``TARGET``: who loses goods, counted from the next seat.
+**Actions**: four for every card (``PLAY`` it, ``USE`` it, ``TAKE`` it: buy it or choose it,
+``SELL`` or discard it), one for every cell of the map (``PLACE``), then the five standard projects
+(``ORDER``), ``PLANT`` a greenery, ``WARM`` Mars, the five milestones, the five awards, ``DONE`` (also:
+pass), ``LESS``, ``MORE`` and ``ALL`` of what is being paid or changed, three for the ways that a card
+offers (``OPTION``), and ``TARGET``: a player, counted from the one who acts.
 
 **Observation** (float32, about 0 to 1): facts about the table, then the same facts about every
 card and about every cell of the map, which a network can read with shared weights (``ITEMS``).
@@ -32,7 +33,7 @@ CARDS: list[dict] = _sc.cards()
 K = _sc.KINDS
 PLAY, USE, TAKE, SELL, PLACE = _sc.PLAY, _sc.USE, _sc.TAKE, _sc.SELL, _sc.PLACE
 ORDER, PLANT, WARM, MILESTONE, AWARD = _sc.ORDER, _sc.PLANT, _sc.WARM, _sc.MILESTONE, _sc.AWARD
-DONE, LESS, MORE, TARGET = _sc.DONE, _sc.LESS, _sc.MORE, _sc.TARGET
+DONE, LESS, MORE, ALL, OPTION, TARGET = _sc.DONE, _sc.LESS, _sc.MORE, _sc.ALL, _sc.OPTION, _sc.TARGET
 KIND = {c["name"]: i for i, c in enumerate(CARDS)}
 BOTS: tuple[str, ...] = tuple(_sc.BOT_NAMES)
 OBS_DIM, N_ACTIONS = _sc.OBS_DIM, _sc.N_ACTIONS
@@ -45,7 +46,7 @@ MARGIN_COEF, MARGIN_CLIP = 0.01, 20.0
 # alone: 0.1 for each of the 42 steps the gauges are short of full. With less, training didn't
 # get anywhere: hardly any game is won at first, and the steps got lost in the value's noise
 ALONE_COEF, ALONE_CLIP = 0.1, 42.0
-LOG_VERSION = 3
+LOG_VERSION = 4
 
 
 def margins(n_players: int, coef: float | None = None, clip: float | None = None) -> tuple[float, float]:

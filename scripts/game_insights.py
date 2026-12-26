@@ -321,7 +321,7 @@ def dominion(games: int = 12000) -> dict:
 
 
 def _terraforming_mars(job: tuple[int, int]) -> list:
-    """Each player's founder, and whether they won: the first thing a player does is to choose one."""
+    """Each player's corporation, and whether they won: the first thing a player does is to choose one."""
     from tabletop_rl.games.terraforming_mars.env import CARDS, TAKE
     out = []
     for log in vec_games("terraforming_mars", model("terraforming-mars-v1"), *job):
@@ -340,7 +340,7 @@ def terraforming_mars(games: int = 6000) -> dict:
     best, worst = order[0], order[-1]
     return {"title": f"{best} {'start' if best.endswith('s') else 'starts'} best",
             "note": f"A player who starts with {best} wins {pct(r[best][0])} of the games between two bots, and one with {worst} {pct(r[worst][0])}.",
-            "games": games, "players": 2, "measure": "Share of games won, by the founder a player chose: the best four and the worst three",
+            "games": games, "players": 2, "measure": "Share of games won, by the corporation a player chose: the best four and the worst three",
             "kind": "bars", "percent": True, "even": 0.5, "rows": [{"name": k, "value": round(r[k][0], 3)} for k in [*order[:4], *order[-3:]]]}
 
 

@@ -1,9 +1,9 @@
 # terraforming_mars_core
 
-Terraforming Mars, an engine-building card game for one to five players with the rules of Terraforming Mars and its own cards, in Rust, as the Python module
-`terraforming_mars_core` (PyO3, abi3 for Python >= 3.12). It is the only version of the rules: the
+The base game of Terraforming Mars for one to five players, with the published cards, corporations and
+Tharsis map, in Rust, as the Python module `terraforming_mars_core` (PyO3, abi3 for Python >= 3.12). It is the only version of the rules: the
 site, the trainer and the tests all use it. `src/state.rs` explains the rules. `src/cards.rs` has
-the cards as data, and writes the words the site shows from that data.
+the cards as data, and writes the words the site shows from that data (they are ours, not the published ones).
 
 ## Build and test
 

@@ -15,24 +15,38 @@ from typing import Any, Iterable
 
 import terraforming_mars_core as _sc
 
-from .env import CARDS, AWARD, DONE, MILESTONE, LESS, LOG_VERSION, MORE, ORDER, PLACE, PLANT, PLAY, SELL, TAKE, TARGET, USE, WARM, TerraformingMarsEnv
+from .env import (
+    ALL, AWARD, CARDS, DONE, LESS, LOG_VERSION, MILESTONE, MORE, OPTION, ORDER, PLACE, PLANT, PLAY, SELL, TAKE, TARGET, USE, WARM, TerraformingMarsEnv)
 
 NAMES = [c["name"] for c in CARDS]
 GOODS, PRICES = _sc.GOODS, _sc.PRICES
-GAUGES = ("temperature", "oxygen", "oceans")
-TILES = ("an ocean", "a greenery", "a city")
+TILES = {"ocean": "an ocean", "greenery": "a greenery", "city": "a city", "special": "a special tile"}
+OFF_MAP = ("Phobos Space Haven", "Ganymede Colony")      # cities that aren't on Mars
 ORDERS = ("Power plant", "Asteroid", "Aquifer", "Greenery", "City")
 ORDER_DOES = ("+1 energy production", "raise the temperature a step", "place an ocean", "place a greenery", "place a city, +1 M€ production")
 MILESTONES = [n for n, _ in _sc.MILESTONES]
-MILESTONE_NEEDS = [f"{n} {what}" for (_, n), what in zip(_sc.MILESTONES, ("terraform rating", "cities", "greeneries", "Building tags", "cards in hand"))]
+MILESTONE_NEEDS = [what.format(n) for (_, n), what in zip(_sc.MILESTONES, ("terraform rating of {}", "{} cities", "{} greeneries", "{} Building tags", "{} cards in hand"))]
 AWARDS = _sc.AWARDS
-AWARD_FOR = ("greeneries and cities", "M€ production", "Science tags", "heat", "steel and titanium")
-MARKED = (3, 5, 7, 9, 11, 13)     # generations a replay can jump to
+AWARD_FOR = ("tiles on Mars", "M€ production", "Science tags", "heat", "steel and titanium")
+MARKED = (2, 4, 6, 8, 10, 12, 14)     # generations a replay can jump to
+# what the player to act does in each phase that isn't about a tile
+DOING = {
+    "corporation": "chooses a corporation", "research": "does research", "work": "to move", "pay": "chooses how to pay", "sale": "sells cards",
+    "last": "plants the last greeneries", "which": "chooses an action", "choice": "chooses an effect", "gift": "adds resources to a card",
+    "favorite": "adds a resource to a card", "prey": "chooses a card to take from", "cut": "chooses whose production goes down",
+    "hit": "chooses who loses goods", "rob": "chooses what is lost", "virus": "chooses what the virus hits", "inspect": "looks at the top card",
+    "pick": "chooses a card to keep", "claim": "reserves a spot", "copy": "chooses a card to copy", "insulate": "turns heat production into M€ production",
+    "sellpower": "sells energy", "flood": "chooses who is flooded", "swap": "may exchange a card", "enhance": "chooses an effect", "confer": "chooses an effect"}
 KINDS = {PLAY: "play", USE: "use", TAKE: "take", SELL: "sell"}
 
 
 def seat_label(p: int) -> str:
     return f"P{p + 1}"
+
+
+def spot(cell: int) -> str:
+    row, at, *_ = _sc.cells()[cell]
+    return f"{'ABCDEFGHI'[row]}{at + 1}"
 
 
 def listed(parts: Iterable[str]) -> str:
@@ -43,12 +57,15 @@ def listed(parts: Iterable[str]) -> str:
 def event_texts(events: list[tuple], seat: int | None, everything: bool = False) -> list[str]:
     """What the events of a step look like to a seat (None: to a spectator)."""
     out = []
-    for (what, p, *_), same in groupby(events, key=lambda e: (e[0], e[1], e[2] if e[0] == "mark" else None)):
+    for (what, p, *_), same in groupby(events, key=lambda e: (e[0], e[1], e[2] if e[0] in ("mark", "unmark") else e[3] if e[0] == "reject" else None)):
         same = list(same)
         x, n = same[0][3], sum(e[4] for e in same)
         names = [NAMES[e[2]] for e in same if e[2] is not None]
         shown = everything or p == seat or not any(e[5] for e in same)
-        goods = lambda: listed(f"{sum(e[4] for e in same if e[3] == g)} {GOODS[g]}" for g in sorted({e[3] for e in same}))   # noqa: E731
+        sums = {g: sum(e[4] for e in same if e[3] == g) for g in sorted({e[3] for e in same})}
+        one = lambda g: GOODS[g].removesuffix("s")   # noqa: E731
+        goods = lambda: listed(f"{k} {one(g) if k == 1 else GOODS[g]}" for g, k in sums.items())   # noqa: E731
+        made = lambda: listed(f"{k} {one(g)}" for g, k in sums.items())   # noqa: E731
         cards = lambda: listed(names) if shown else "a card" if len(names) == 1 else f"{len(names)} cards"   # noqa: E731
         text = {
             "generation": lambda: f"starts generation {n}",
@@ -64,13 +81,17 @@ def event_texts(events: list[tuple], seat: int | None, everything: bool = False)
             "award": lambda: f"funded the award {AWARDS[x]} for {n} M€",
             "get": lambda: f"got {goods()}",
             "lose": lambda: f"lost {goods()}",
-            "production": lambda: f"gained {goods()} production",
-            "less": lambda: f"lost {goods()} production",
+            "production": lambda: f"gained {made()} production",
+            "less": lambda: f"lost {made()} production",
             "draw": lambda: f"drew {cards()}",
             "mark": lambda: f"added {n} to {names[0]}",
+            "unmark": lambda: f"lost {n} from {names[0]}",
+            "reveal": lambda: f"turned over {names[0]}",
+            "claim": lambda: f"reserved {spot(x)}",
+            "reject": lambda: f"discarded {cards() if names else 'the card' if n == 1 else f'{n} cards'}",
             "temperature": lambda: f"raised the temperature to {same[-1][4]} °C".replace("-", "−"),
             "oxygen": lambda: f"raised the oxygen to {same[-1][4]}%",
-            "tile": lambda: f"placed {TILES[n]}",
+            "tile": lambda: f"placed {list(TILES.values())[n]}" + (f" at {spot(x)}" if x < _sc.CELLS else f", {OFF_MAP[x - _sc.CELLS]}"),
             "rating": lambda: f"now has a terraform rating of {same[-1][4]}",
             "pass": lambda: "passed for this generation",
         }.get(what)
@@ -89,13 +110,12 @@ class TerraformingMarsPlugin:
     rules_page = "games/terraforming_mars_rules.html"
     about: dict[str, Any] = {
         "tagline": "Run a corporation that makes Mars livable: raise the temperature and the oxygen, fill the oceans, and build an engine of cards that pays for it all.",
-        "length": "14 to 20 generations",
+        "length": "9 to 16 generations",
         "image": "/static/games/terraforming_mars.jpg",
         "tile": "/static/games/terraforming_mars_tile.jpg",
         "sample": "@samples/terraforming_mars/terraforming-mars-v1-agent-selfplay_seed14.json",      # scripts/make_play_sample.py
-        "learned": ("It began knowing only the rules and learned by playing against itself. A quick first bot was used to set "
-                    "fair prices for the 144 cards. The bots for three, four and five players each started from the bot for "
-                    "one player fewer. Before a move it plays a few of its "
+        "learned": ("It began knowing only the rules and learned by playing against itself. The bots for three, four and five "
+                    "players each started from the bot for one player fewer. Before a move it plays a few of its "
                     "likeliest ideas a generation or two further, guessing which cards will turn up."),
         "bot": {
             "name": "terraforming-mars-v1",
@@ -109,7 +129,7 @@ class TerraformingMarsPlugin:
             "opp_avg_score": 141.8,
         },
         "credit": "Terraforming Mars is a game by Jacob Fryxelius, published by FryxGames. This is an unofficial fan project "
-                  "with its own artwork, wording, cards and map; the name and the game belong to their owners.",
+                  "with its own artwork and wording; the name and the game belong to their owners.",
     }
 
     # ------------------------------------------------------------- logs
@@ -174,7 +194,7 @@ class TerraformingMarsPlugin:
     @staticmethod
     def _context(names: list[str]) -> dict[str, Any]:
         return {"cards": CARDS, "goods": GOODS, "tags": _sc.TAGS, "tops": _sc.TOPS, "projects": _sc.PROJECTS,
-                "cells": [{"row": r, "at": q, "reserved": h, "bonus": b} for r, q, h, b in _sc.cells()],
+                "cells": [{"row": r, "at": q, "reserved": h, "volcano": v, "noctis": i == _sc.NOCTIS, "bonus": b} for i, (r, q, h, v, b) in enumerate(_sc.cells())],
                 "orders": [{"name": n, "price": c, "text": t} for n, c, t in zip(ORDERS, PRICES, ORDER_DOES)],
                 "milestones": [{"name": n, "text": t, "needs": k} for n, t, (_, k) in zip(MILESTONES, MILESTONE_NEEDS, _sc.MILESTONES)],
                 "awards": [{"name": n, "text": t} for n, t in zip(AWARDS, AWARD_FOR)],
@@ -206,7 +226,7 @@ class TerraformingMarsPlugin:
         if a < PLACE:
             card = a % len(CARDS)
             return {"index": a, "kind": KINDS[a - card], "card": card}
-        for start, kind in ((TARGET, "target"), (MORE, "more"), (LESS, "less"), (DONE, "done"), (AWARD, "award"), (MILESTONE, "milestone"), (WARM, "warm"), (PLANT, "plant"),
+        for start, kind in ((TARGET, "target"), (OPTION, "option"), (ALL, "all"), (MORE, "more"), (LESS, "less"), (DONE, "done"), (AWARD, "award"), (MILESTONE, "milestone"), (WARM, "warm"), (PLANT, "plant"),
                             (ORDER, "order"), (PLACE, "place")):
             if a >= start:
                 return {"index": a, "kind": kind, "n": a - start}
@@ -219,19 +239,17 @@ class TerraformingMarsPlugin:
         for p, q in enumerate(g["seats"]):
             known = everything or p == seat
             seats.append({
-                **{k: q[k] for k in ("goods", "production", "rating", "passed", "points", "tags", "built", "done", "used", "markers", "awards", "worth")},
+                **{k: q[k] for k in ("goods", "production", "rating", "passed", "points", "tags", "built", "done", "used", "markers", "awards", "worth", "flex", "planting", "prices")},
                 # how many cards are in hand is known, so all of this is
                 "reached": q["reached"],
                 "hand": q["hand"] if known else None, "hand_size": len(q["hand"]),
                 "look": q["look"] if known else [], "look_size": len(q["look"]),
                 "costs": q["costs"] if known else {},
             })
-        doing = {"corporation": "chooses a corporation", "research": "does research", "work": "to move", "sale": "sells cards",
-                 "last": "plants the last greeneries", "feed": "adds resources", "target": "chooses who loses goods", "pay": "pays for a card"}
-        title = "Game over" if env.done else f"Generation {g['generation']} · {seat_label(who[0])} " + doing.get(g["phase"], f"places {a_tile(g['phase'])}")
+        title = "Game over" if env.done else f"Generation {g['generation']} · {seat_label(who[0])} " + (DOING.get(g["phase"]) or f"places {TILES[g['phase']]}")
         return {
             "step": step, "over": env.done, "to_act": who, "title": title,
-            **{k: g[k] for k in ("generation", "first", "phase", "pay", "target", "acted", "gauges", "tiles", "milestones", "awards", "award_price", "deck", "leader")},
+            **{k: g[k] for k in ("generation", "first", "phase", "by", "pay", "target", "options", "acted", "gauges", "tiles", "claims", "off", "milestones", "awards", "award_price", "deck", "leader")},
             "seats": seats,
             "events": TerraformingMarsPlugin._events(env, seat, everything),
         }
@@ -250,17 +268,18 @@ class TerraformingMarsPlugin:
         kind = m["kind"]
         if kind == "done":
             return "Done, or pass"
-        if kind in ("less", "more"):
-            return f"Pay with one {kind} steel or titanium"
+        if kind in ("less", "more", "all"):
+            return {"less": "One less", "more": "One more", "all": "As much as possible"}[kind]
+        if kind == "option":
+            return f"The {('first', 'second', 'third')[m['n']]} choice"
         if kind == "place":
-            c = _sc.cells()[m["n"]]
-            return f"Place it at {'ABCDEFGHI'[c[0]]}{c[1] + 1}"
+            return f"Place it at {spot(m['n'])}"
         if kind == "target":
-            return f"Take from the {('next player', 'second player on', 'third player on', 'fourth player on')[m['n']]}"
+            return ("Choose yourself", "Choose the next player", "Choose the second player on", "Choose the third player on", "Choose the fourth player on")[m["n"]]
         if "n" in m:
             i = m["n"]
             return {"order": lambda: f"Standard project: {ORDERS[i]}", "plant": lambda: "Turn plants into a greenery",
-                    "warm": lambda: "Turn heat into warmth", "milestone": lambda: f"Claim the milestone {MILESTONES[i]}",
+                    "warm": lambda: "Turn heat into temperature", "milestone": lambda: f"Claim the milestone {MILESTONES[i]}",
                     "award": lambda: f"Fund the award {AWARDS[i]}"}[kind]()
         return f"{'Choose' if kind == 'take' and m['card'] >= _sc.PROJECTS else kind.capitalize()} {NAMES[m['card']]}"
 

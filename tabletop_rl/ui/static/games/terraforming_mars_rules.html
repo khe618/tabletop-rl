@@ -4,20 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>How to play Terraforming Mars · tabletop-rl</title>
-  <meta name="description" content="The rules and all 144 cards of Terraforming Mars, an engine-building card game for two to five players that plays by the rules of Terraforming Mars.">
+  <meta name="description" content="The rules of Terraforming Mars for two to five players, and what each of its 208 project cards and its corporations does.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
   <style>
-    body { margin: 0; background: #f3f5ef; color: #1c3035; font: 400 19px/1.5 "Alegreya Sans", "Gill Sans", "Segoe UI", sans-serif; }
-    header { background: #1c3035; color: #fff; }
+    body { margin: 0; background: #f6e6d8; color: #231c2b; font: 400 19px/1.5 "Alegreya Sans", "Gill Sans", "Segoe UI", sans-serif; }
+    header { background: #231c2b; color: #fff; }
     header > div { max-width: 880px; margin: 0 auto; padding: 20px 24px 26px; }
     header a { color: inherit; }
-    #map { max-width: 520px; padding: 14px; border-radius: 8px; background: #1c3035; }
+    #map { max-width: 520px; padding: 14px; border-radius: 8px; background: #231c2b; }
     #map svg { display: block; width: 100%; }
-    .note { padding: 10px 16px; border-radius: 6px; background: #ffe1a3; }
+    .note { padding: 10px 16px; border-radius: 6px; background: #ffe0a0; }
     table { border-collapse: collapse; margin: 0 0 14px; }
-    td, th { padding: 5px 18px 5px 0; border-bottom: 1px solid #b6c4bf; text-align: left; vertical-align: top; }
+    td, th { padding: 5px 18px 5px 0; border-bottom: 1px solid #cdb5a3; text-align: left; vertical-align: top; }
     main { max-width: 880px; margin: 0 auto; padding: 4px 24px 64px; }
     main > p, main > ul { max-width: 660px; }
     h1 { font-size: clamp(36px, 5.5vw, 52px); font-weight: 800; line-height: 1.05; margin: 22px 0 0; }
@@ -25,10 +25,10 @@
     p { margin: 0 0 12px; }
     header p { margin: 12px 0 0; max-width: 660px; }
     li { margin-bottom: 8px; }
-    :focus-visible { outline: 3px solid #ffb52e; outline-offset: 2px; }
+    :focus-visible { outline: 3px solid #c96f00; outline-offset: 2px; }
     .tm-i { width: 1.2em; height: 1.2em; vertical-align: -.25em; }
     #cards, #corporations { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 14px; }
-    :is(#cards, #corporations) article { border-radius: 6px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px #b6c4bf; font-size: 16.5px; line-height: 1.3; }
+    :is(#cards, #corporations) article { border-radius: 6px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px #cdb5a3; font-size: 16.5px; line-height: 1.3; }
     :is(#cards, #corporations) .tm-art { display: block; width: 100%; aspect-ratio: 120 / 52; }
     :is(#cards, #corporations) div { padding: 8px 12px 11px; }
     :is(#cards, #corporations) h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 3px; font-size: 19px; line-height: 1.2; }
@@ -41,91 +41,94 @@
     <div>
       <a href="/games/terraforming_mars">Back to Terraforming Mars</a>
       <h1>How to play Terraforming Mars</h1>
-      <p>The last truck left the chalk valley generations ago, and nothing grows there now. A few corporations bring it back to life. Together you warm it, plant it and fill its oceans, but each step counts for the one who takes it.</p>
+      <p>You run a corporation that makes Mars livable. Together you warm the planet, give it air and fill its oceans, but each step counts for the one who takes it.</p>
     </div>
   </header>
   <main>
-    <p class="note" style="margin-top:22px">Terraforming Mars plays by the rules of the board game Terraforming Mars, for two to five players. The cards, the map, the names and the pictures are our own, so what you know about its cards won’t help you here. It isn’t made or endorsed by the publisher of Terraforming Mars.</p>
+    <p class="note" style="margin-top:22px">These are the rules of the published base game for two to five players, with its 208 project cards, twelve of its corporations and the Tharsis map, told in our own words. The pictures are our own too. Terraforming Mars is a game by Jacob Fryxelius, published by FryxGames. This is an unofficial fan project that they haven’t made or endorsed.</p>
 
     <h2>The aim</h2>
-    <p>Three gauges show how alive the valley is: <b>temperature</b> (from −20° to 18°, in steps of 2°), <b>oxygen</b> (from 0% to 14%) and <b>oceans</b> (nine). Each time you raise one, your <b>rating</b> goes up by 1. Rating is worth points, and it is also your income. The game ends after the generation in which all three gauges are full. The most points win.</p>
+    <p>Three gauges show how far Mars has come: the <b>temperature</b> (from −30 °C to 8 °C, in steps of 2), the <b>oxygen</b> (from 0% to 14%) and the <b>oceans</b> (nine). Each time you raise one, your <b>terraform rating</b> goes up by 1. The rating is worth points, and it is also part of your income. The game ends after the generation in which all three are at their goal. The most points win.</p>
 
     <h2>What you have</h2>
     <ul>
-      <li><span data-good="0"></span> <b>Megacredits</b> pay for cards and orders.</li>
-      <li><span data-good="1"></span> <b>Steel</b> is worth 2 megacredits each toward <span data-tag="0"></span> Works cards.</li>
-      <li><span data-good="2"></span> <b>Titanium</b> is worth 3 megacredits each toward <span data-tag="1"></span> Rail cards.</li>
+      <li><span data-good="0"></span> <b>M€</b> pay for cards and standard projects.</li>
+      <li><span data-good="1"></span> <b>Steel</b> is worth 2 M€ each toward cards with a <span data-tag="0"></span> Building tag.</li>
+      <li><span data-good="2"></span> <b>Titanium</b> is worth 3 M€ each toward cards with a <span data-tag="1"></span> Space tag.</li>
       <li><span data-good="3"></span> <b>Plants:</b> 8 of them make a greenery.</li>
-      <li><span data-good="4"></span> <b>Power</b> runs some of your cards. What is left turns into heat every generation.</li>
+      <li><span data-good="4"></span> <b>Energy</b> runs some of your cards. What is left turns into heat every generation.</li>
       <li><span data-good="5"></span> <b>Heat:</b> 8 of it raise the temperature a step.</li>
     </ul>
-    <p>When you play a card that steel or titanium can pay for, you choose how much of them to use. Megacredits pay the rest. You can use one more than you need, but you get no change.</p>
+    <p>You also have a <b>production</b> of each: what you get of it every generation. When steel or titanium can pay for a card, you choose how much of them to use, and M€ pay the rest. You get no change.</p>
 
     <h2>The start</h2>
-    <p>Your rating is 20. You get two corporations and choose one, which says what you start with. Then you look at ten cards and buy any of them, for 3 megacredits each.</p>
+    <p>Your terraform rating is 20. You get two corporations and choose one, which says what you start with. Then you look at ten project cards and buy any of them, for 3 M€ each.</p>
 
     <h2>A generation</h2>
     <ul>
-      <li><b>Research</b> (not in the first generation). Look at four cards and buy any of them, for 3 megacredits each. There is no limit to your hand.</li>
-      <li><b>Work.</b> Take turns, with one or two actions each. If you take none, you have passed and are out for the generation. The others may go on. The generation ends when everyone has passed.</li>
-      <li><b>Income.</b> Your power turns into heat. Then you get megacredits for your rating, and everything your cards bring you every generation.</li>
+      <li><b>Research</b> (not in the first generation). Look at four cards and buy any of them, for 3 M€ each. There is no limit to your hand.</li>
+      <li><b>Actions.</b> Take turns, with one or two actions each. If you take none, you have passed and are out for the generation. The others may go on until everyone has passed.</li>
+      <li><b>Production.</b> Your energy turns into heat. Then you get M€ for your terraform rating, and everything you produce.</li>
     </ul>
     <p>Every generation, the next player starts.</p>
 
     <h2>Actions</h2>
     <ul>
       <li><b>Play a card</b> from your hand. Some need a gauge to be high enough or still low enough, or tags on your other cards.</li>
-      <li><b>Use a card</b> in play that says “once a generation”.</li>
-      <li><b>Give a rating order</b>, as often as you can pay for it (see below).</li>
-      <li><b>Plant a greenery</b> for 8 plants, or <b>warm the valley</b> for 8 heat.</li>
-      <li><b>Sell cards</b> from your hand, any number, for 1 coin each.</li>
-      <li><b>Claim an milestone</b> or <b>open a award</b>.</li>
+      <li><b>Use the action of a card</b> in play, once a generation for each card.</li>
+      <li><b>Pay for a standard project</b>, as often as you can afford it (see below).</li>
+      <li><b>Plant a greenery</b> for 8 plants, or <b>raise the temperature</b> for 8 heat.</li>
+      <li><b>Sell cards</b> from your hand, any number, for 1 M€ each. This is a standard project too.</li>
+      <li><b>Claim a milestone</b> or <b>fund an award</b>.</li>
     </ul>
     <table id="orders"></table>
 
-    <h2>The valley</h2>
+    <h2>The map</h2>
     <div id="map"></div>
     <ul style="margin-top:14px">
-      <li><b>Oceans</b> go in the twelve blue hollows, and nothing else does. A ocean belongs to nobody.</li>
-      <li><b>Greeneries</b> raise the oxygen by 1%. A greenery goes beside one of your own greeneries or cities if there is room. It is worth 1 point.</li>
-      <li><b>Cities</b> can’t be beside another city. At the end, a city is worth 1 point for every greenery beside it, whoever planted it.</li>
-      <li>A tile brings what is drawn on its spot: steel, titanium, plants or a card. It also brings 2 megacredits for every ocean beside it.</li>
+      <li><b>Oceans</b> go on the twelve spots with waves, and nothing else does. An ocean belongs to nobody.</li>
+      <li><b>Greeneries</b> raise the oxygen by 1%. A greenery goes beside one of your own tiles if there is room. It is worth 1 point.</li>
+      <li><b>Cities</b> can’t be beside another city. At the end, a city is worth 1 point for every greenery beside it, whoever planted it. One spot is kept for the card Noctis City, which may stand beside others.</li>
+      <li><b>Special tiles</b> (with a star) come from cards, which say where they go. Two cards put a city on a moon, away from the map.</li>
+      <li>A tile brings what is drawn on its spot: steel, titanium, plants or a card. It also brings 2 M€ for every ocean beside it.</li>
     </ul>
-    <p>Some steps give the player who reaches them something more. Temperature at −14° and at −10°: 1 heat more every generation. Temperature at 10°: a ocean. Oxygen at 8%: a step of temperature. Once a gauge is full, it can’t be raised and gives no more rating, but you can still place greeneries.</p>
+    <p>Some steps give the player who reaches them something more. The temperature at −24 °C and at −20 °C: 1 heat production. The temperature at 0 °C: an ocean. The oxygen at 8%: a step of temperature. Once a gauge is at its goal, it can’t be raised and gives no more rating, but you can still place greeneries.</p>
 
     <h2>Cards</h2>
-    <p>Cards you play stay in front of you, and their tags count for other cards. The exception is a <b>event</b>. It does its work once, and after that its tags no longer count.</p>
-    <p>If a card makes another player lose something, you choose who. A card can also make you lose a yearly yield. You can’t play it if you don’t have that yield. Only your yearly megacredits can go below zero, to −5.</p>
+    <p>Cards you play stay in front of you, and their tags count for other cards. <b>Events</b> <span id="event"></span> are the exception. They do their work once, and after that their tags no longer count.</p>
+    <p>If a card takes goods from another player, you choose who loses them, and you may leave it. If it lowers a production, somebody must lose it, even if that is you. No production can go below zero except that of M€, which can go down to −5.</p>
+    <p>Animals, microbes and other resources that a card collects stay on that card.</p>
 
     <h2>Milestones</h2>
-    <p>An milestone costs 8 megacredits and is worth 5 points. The first player to reach what it asks and to pay for it gets it. Only three of the five can be claimed.</p>
+    <p>A milestone costs 8 M€ and is worth 5 points. The first player who has what it asks and pays for it gets it. Only three of the five can be claimed.</p>
     <table id="milestones"></table>
 
     <h2>Awards</h2>
-    <p>The first award costs 8 megacredits to open, the second 14 and the third 20. No more than three are opened. At the end, the player who has the most of what it counts gets 5 points, whoever opened it. With three or more players, second place gets 2 points. Players who are level for first place all get 5, and then there is no second place. Those who are level for second place all get 2.</p>
+    <p>The first award costs 8 M€ to fund, the second 14 and the third 20. No more than three are funded. At the end, the player who has the most of what it counts gets 5 points, whoever funded it. With three or more players, second place gets 2 points. Players who are level for first place all get 5, and then there is no second place. Those who are level for second place all get 2.</p>
     <table id="awards"></table>
 
     <h2>The end</h2>
-    <p>After the generation in which all three gauges are full, you get your income once more. You can turn plants into greeneries one last time. Then add up your rating, milestones, awards, greeneries, cities and the points on your cards. If players are level, the one with more megacredits wins.</p>
+    <p>After the last generation everybody produces once more and can turn plants into greeneries one last time. Then add up your terraform rating, milestones, awards, greeneries, cities and the points (VP) on your cards. If players are level, the one with more M€ wins.</p>
 
-    <h2>All cards</h2>
+    <h2>All project cards</h2>
     <div id="cards"></div>
     <h2>Corporations</h2>
     <div id="corporations"></div>
   </main>
   <script type="module">
-    import { GOOD, TAG, ground, picture, tile } from "/static/games/terraforming_mars_art.js";
+    import { EVENT, GOOD, TAG, ground, picture, tile } from "/static/games/terraforming_mars_art.js";
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     const $ = (id) => document.getElementById(id);
     document.querySelectorAll("[data-good]").forEach((e) => { e.innerHTML = GOOD[e.dataset.good]; });
     document.querySelectorAll("[data-tag]").forEach((e) => { e.innerHTML = TAG[e.dataset.tag]; });
+    $("event").innerHTML = EVENT;
     const { cards, cells, orders, milestones, awards } = await (await fetch("/api/games/terraforming_mars/reference")).json();
-    const placed = { 28: [0], 32: [0], 38: [0], 27: [1, "#c14f26"], 37: [1, "#c14f26"], 36: [2, "#c14f26"], 40: [1, "#14798a"], 47: [2, "#14798a"] };
-    $("map").innerHTML = `<svg viewBox="0 0 900 809" role="img" aria-label="The map with oceans, greeneries and cities on it">${cells.map((c, i) => `<g transform="translate(${(Math.abs(c.row - 4) + 2 * c.at) * 50 + 50} ${c.row * 86.6 + 58})">${placed[i] ? tile(...placed[i]) : ground(c.reserved, c.bonus)}</g>`).join("")}</svg>`;
-    $("orders").innerHTML = `<tr><th>Rating order</th><th>Price</th><th></th></tr>${orders.map((o) => `<tr><td>${esc(o.name)}</td><td>${o.price}${GOOD[0]}</td><td>${esc(o.text)}</td></tr>`).join("")}`;
+    const placed = { 29: [0], 30: [0], 40: [0], 27: [1, "#b3261e"], 37: [1, "#b3261e"], 36: [2, "#b3261e"], 39: [1, "#14798a"], 46: [2, "#14798a"], 53: [3, "#b3261e"] };
+    $("map").innerHTML = `<svg viewBox="0 0 900 809" role="img" aria-label="The map with oceans, greeneries and cities on it">${cells.map((c, i) => `<g transform="translate(${(Math.abs(c.row - 4) + 2 * c.at) * 50 + 50} ${c.row * 86.6 + 58})">${placed[i] ? tile(...placed[i]) : ground(c)}</g>`).join("")}</svg>`;
+    $("orders").innerHTML = `<tr><th>Standard project</th><th>Price</th><th></th></tr>${orders.map((o) => `<tr><td>${esc(o.name)}</td><td>${o.price}${GOOD[0]}</td><td>${esc(o.text)}</td></tr>`).join("")}`;
     $("milestones").innerHTML = milestones.map((h) => `<tr><td><b>${esc(h.name)}</b></td><td>${esc(h.text)}</td></tr>`).join("");
     $("awards").innerHTML = awards.map((h) => `<tr><td><b>${esc(h.name)}</b></td><td>${esc(h.text)}</td></tr>`).join("");
-    const article = (c, k) => `<article>${picture(k)}<div><h3>${esc(c.name)}${c.corporation ? "" : `<span>${c.cost}${GOOD[0]}</span>`}</h3>${c.need ? `<strong>Needs ${esc(c.need)}</strong>` : ""}${c.tags.map((t) => TAG[t]).join(" ")} ${esc(c.text)}${c.event ? " <i>A event.</i>" : ""}</div></article>`;
+    const article = (c, k) => `<article>${picture(k)}<div><h3>${esc(c.name)}${c.corporation ? "" : `<span>${c.cost}${GOOD[0]}</span>`}</h3>${c.need ? `<strong>Needs ${esc(c.need)}</strong>` : ""}${c.event ? `${EVENT} ` : ""}${c.tags.map((t) => TAG[t]).join(" ")} ${esc(c.text)}</div></article>`;
     const all = cards.map(article);
     $("cards").innerHTML = all.filter((_, k) => !cards[k].corporation).join("");
     $("corporations").innerHTML = all.filter((_, k) => cards[k].corporation).join("");

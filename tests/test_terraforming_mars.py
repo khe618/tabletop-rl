@@ -18,7 +18,7 @@ from tabletop_rl.games.terraforming_mars import PLUGIN, analysis  # noqa: E402
 from tabletop_rl.games.terraforming_mars.analysis import Analyst  # noqa: E402
 from tabletop_rl.games.terraforming_mars.balance import play as balance_games  # noqa: E402
 from tabletop_rl.games.terraforming_mars.env import (  # noqa: E402
-    CARDS, AWARD, DONE, MILESTONE, ITEMS, K, KIND, LESS, N_ACTIONS, OBS_DIM, ORDER, PLACE, PLANT, SELL, TAKE, TARGET, USE, WARM, TerraformingMarsEnv)
+    CARDS, AWARD, DONE, MILESTONE, ITEMS, K, KIND, LESS, N_ACTIONS, OBS_DIM, ORDER, PLACE, PLANT, SELL, TAKE, TARGET, USE, WARM, ALL, OPTION, TerraformingMarsEnv)
 from tabletop_rl.games.terraforming_mars.lookahead import Lookahead  # noqa: E402
 from tabletop_rl.games.terraforming_mars.plugin import event_texts  # noqa: E402
 from tabletop_rl.games.terraforming_mars.search import match  # noqa: E402
@@ -135,7 +135,7 @@ def test_a_seat_never_sees_what_it_may_not_know():
                 for what, who, card, _, _, secret in env.events[-1] if env.events else []:
                     if secret and who != q:
                         seen += 1
-                        told = [x for x in v["events"] if x.startswith((f"P{who + 1} bought", f"P{who + 1} sold", f"P{who + 1} drew"))]
+                        told = [x for x in v["events"] if x.startswith((f"P{who + 1} bought", f"P{who + 1} sold", f"P{who + 1} drew", f"P{who + 1} discarded"))]
                         assert told and not any(CARDS[card]["name"] in x for x in told)
             env.step({p: act(env, p, rng)})
     assert seen > 100
@@ -162,7 +162,7 @@ def test_match(n):
 
 def test_balance_counts():
     seen, won, kept, built, (n, first, generations, points) = balance_games((small_params(), 10, 5, 2))
-    assert seen.sum() == 240 and won.sum() == 120 and (kept <= seen).all() and kept[144:].sum() == 20    # 12 cards each, one corporation kept
+    assert seen.sum() == 240 and won.sum() == 120 and (kept <= seen).all() and kept[sc.PROJECTS:].sum() == 20    # 12 cards each, one corporation kept
     assert n == 10 and 0 <= first <= 10 and generations <= 400 and built.max() <= 10
 
 
@@ -219,12 +219,12 @@ def test_replay(tmp_path, n):
 
 def test_labels():
     label = PLUGIN.action_label
-    k = KIND["Kingfisher"]
-    acts = (k, USE + k, TAKE + k, SELL + k, TAKE + K - 1, PLACE + 5, ORDER + 1, PLANT, WARM, MILESTONE, AWARD + 4, DONE, LESS, TARGET + 1)
+    k = KIND["Birds"]
+    acts = (k, USE + k, TAKE + k, SELL + k, TAKE + K - 1, PLACE + 5, ORDER + 1, PLANT, WARM, MILESTONE, AWARD + 4, DONE, LESS, ALL, OPTION + 1, TARGET, TARGET + 2)
     assert [label(a) for a in acts] == [
-        "Play Kingfisher", "Use Kingfisher", "Take Kingfisher", "Sell Kingfisher", "Choose Nursery Garden", "Place it at B1", "Order: mulching",
-        "Turn plants into a greenery", "Turn heat into temperature", "Claim the milestone of Steward", "Open the award for Smith", "Done, or pass",
-        "Pay with one less steel or titanium", "Take from the second player on"]
+        "Play Birds", "Use Birds", "Take Birds", "Sell Birds", "Choose Saturn Systems", "Place it at B1", "Standard project: Asteroid",
+        "Turn plants into a greenery", "Turn heat into temperature", "Claim the milestone Terraformer", "Fund the award Miner", "Done, or pass",
+        "One less", "As much as possible", "The second choice", "Choose yourself", "Choose the second player on"]
     assert len({label(a) for a in range(N_ACTIONS)}) == N_ACTIONS
 
 
@@ -232,7 +232,7 @@ def test_the_story_of_a_game():
     env, told = played(9, bot="random"), []
     for e in env.events:
         told += event_texts(e, None, everything=True)
-    for part in ("P1 raised the temperature to", "P2 bought", " for 14 megacredits", "more every generation", "placed a ocean", "P1 passed for the generation", "a rating of"):
+    for part in ("P1 raised the temperature to", "P2 bought", " for 14 M€", " production", "placed an ocean at ", "P1 passed for this generation", "a terraform rating of"):
         assert any(part in x for x in told), part
 
 

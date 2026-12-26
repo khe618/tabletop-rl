@@ -302,7 +302,7 @@ pub static CARDS: [Card; KINDS] = [
     Card { name: "Adapted Lichen", cost: 9, tags: &[PLANT], now: &[Prod([0, 0, 0, 1, 0, 0])], ..C },
     Card { name: "Tardigrades", cost: 4, tags: &[MICROBE], abilities: &[Ability { fx: &[Mark(1)], ..A }], end: End::Marks(4), holds: Some(Microbe), ..C },
     Card { name: "Virus", cost: 1, tags: &[MICROBE], event: true, now: &[Virus], ..C },
-    Card { name: "Miranda Resort", cost: 12, tags: &[JOVIAN, SPACE], now: &[GetPer(MC, Count::Tag(EARTH, 1))], points: 1, ..C },
+    Card { name: "Miranda Resort", cost: 12, tags: &[JOVIAN, SPACE], now: &[ProdPer(MC, Count::Tag(EARTH, 1))], points: 1, ..C },
     Card { name: "Fish", cost: 9, tags: &[ANIMAL], need: &[AtLeast(Temperature, 16)], now: &[Cut(PLANTS, 1)], abilities: &[Ability { fx: &[Mark(1)], ..A }], end: End::Marks(1), holds: Some(Animal), ..C },
     Card { name: "Lake Marineris", cost: 18, tags: &[], need: &[AtLeast(Temperature, 15)], now: &[Lay(Ocean, Free), Lay(Ocean, Free)], points: 2, ..C },
     Card { name: "Small Animals", cost: 6, tags: &[ANIMAL], need: &[AtLeast(Oxygen, 6)], now: &[Cut(PLANTS, 1)], abilities: &[Ability { fx: &[Mark(1)], ..A }], end: End::Marks(2), holds: Some(Animal), ..C },
@@ -516,6 +516,9 @@ pub fn amount(n: u8, i: usize) -> String {
 fn goods(x: &Goods, sign: i8) -> String {
     listed((0..6).filter(|&i| x[i] * sign > 0).map(|i| count(x[i] * sign, i)).collect(), "and")
 }
+fn production(x: &Goods, sign: i8) -> String {
+    listed((0..6).filter(|&i| x[i] * sign > 0).map(|i| format!("{} {}", x[i] * sign, ONE[i])).collect(), "and")
+}
 fn a_tile(t: Tile) -> &'static str {
     match t {
         Ocean => "an ocean",
@@ -552,17 +555,17 @@ fn each(c: Count) -> String {
 
 /// One thing a card does, as part of a sentence.
 fn doing(x: &Fx, c: &Card) -> String {
-    let both = |x: &Goods, more: &str, less: &str, after: &str| {
-        let part = |sign: i8, verb: &str| { let g = goods(x, sign); (!g.is_empty()).then(|| format!("{verb} {g}{after}")) };
+    let both = |x: &Goods, more: &str, less: &str, words: fn(&Goods, i8) -> String, after: &str| {
+        let part = |sign: i8, verb: &str| { let g = words(x, sign); (!g.is_empty()).then(|| format!("{verb} {g}{after}")) };
         listed([part(-1, less), part(1, more)].into_iter().flatten().collect(), "and")
     };
     match *x {
-        Prod(g) => both(&g, "gain", "lose", " production"),
-        Get(g) => both(&g, "get", "pay", ""),
+        Prod(g) => both(&g, "gain", "lose", production, " production"),
+        Get(g) => both(&g, "get", "pay", goods, ""),
         ProdPer(i, n) => format!("gain {} production for {}", count(1, i), each(n)),
         GetPer(i, n) => format!("get {} for {}", count(1, i), each(n)),
         RatingPer(t) => format!("raise your terraform rating 1 step for each {} tag you have", TAGS[t]),
-        Cut(i, n) => format!("choose a player who loses {} production", count(n as i8, i)),
+        Cut(i, n) => format!("choose a player who loses {n} {} production", ONE[i]),
         Hit(i, n) => format!("another player loses up to {}", count(n as i8, i)),
         Rob(steal, list) => format!("{} up to {}", if steal { "take from another player" } else { "another player loses" }, listed(list.iter().map(|&(i, n)| count(n as i8, i)).collect(), "or")),
         Virus => "another player loses up to 2 animals from a card, or up to 5 plants".into(),
@@ -661,8 +664,12 @@ pub fn ability_text(k: usize, i: usize) -> String {
 /// What the card does, in words.
 pub fn text(k: usize) -> String {
     let (c, mut out) = (&CARDS[k], Vec::new());
-    for x in c.now {
-        let t = doing(x, c);
+    for (i, x) in c.now.iter().enumerate() {
+        let t = match c.now.get(i + 1) {
+            Some(y) if x == y => "place 2 oceans".into(),
+            _ if i > 0 && *x == c.now[i - 1] => continue,
+            _ => doing(x, c),
+        };
         out.push(sentence(&if k >= PROJECTS { t.replacen("get", "start with", 1) } else { t }));
     }
     if let Some(x) = &c.first {

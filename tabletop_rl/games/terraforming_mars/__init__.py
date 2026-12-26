@@ -1,8 +1,8 @@
 """Terraforming Mars: make a planet livable, card by card.
 
-It plays by the rules of Terraforming Mars, for two to five players, with cards, a map, a name and drawings of its
-own. (The game for one is there too, but the site doesn't offer it.) The rules, observations
-and scripted bots are in Rust (``rust/terraforming_mars_core``);
+The published base game for two to five players: its rules, its 208 project cards, its corporations and
+the Tharsis map, with drawings and wording of our own. (The game for one is there too, but the site
+doesn't offer it.) The rules, observations and scripted bots are in Rust (``rust/terraforming_mars_core``);
 ``rust/terraforming_mars_core/src/state.rs`` explains the rules and ``cards.rs`` has the cards. Here
 are the environment (``env.py``), the batched one for training (``vec_env.py``), thinking ahead
 (``search.py``, ``lookahead.py``), what a move cost in a game review (``analysis.py``) and what
