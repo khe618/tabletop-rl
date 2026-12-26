@@ -27,7 +27,16 @@ import numpy as np
 try:
     from dense_core import product      # in a web page, where numpy is slow at this (rust/dense_core)
 except ImportError:
-    product = np.matmul
+    WIDE = 1000
+
+    def product(x: np.ndarray, w: np.ndarray) -> np.ndarray:
+        """``x @ w``. A wide ``x`` is an observation, which is mostly zeros, and in the same
+        places for copies of one game: columns with nothing in them are left out."""
+        if len(w) >= WIDE:
+            some = np.flatnonzero(x.any(0))
+            if 2 * len(some) < len(w):
+                return x[:, some] @ w[some]
+        return x @ w
 
 MASK_VALUE = -1e9   # logit of an illegal action (finite, so no NaNs anywhere)
 
