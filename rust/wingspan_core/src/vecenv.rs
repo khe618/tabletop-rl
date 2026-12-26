@@ -9,7 +9,7 @@
 //! ```
 //!
 //! Actions are the engine's fixed answers (`answer.rs`). One seat is asked at a
-//! time, except in setup, where both are: `step` stages each action and goes on
+//! time, except in setup, where all are: `step` stages each action and goes on
 //! once every seat asked in that game has one. A finished game stays finished
 //! until `reset`.
 
@@ -18,16 +18,16 @@ use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::answer::{Mask, N_ANSWERS};
+use crate::answer::{answers_for, Mask};
 use crate::bots::{self, Bot, BOT_NAMES};
 use crate::data::{N_BIRDS, N_BONUS};
 use crate::json;
 use crate::obs;
-use crate::python::{score_dicts, Deck, Game};
+use crate::python::{players, score_dicts, Deck, Game};
 use crate::rng::Rng;
-use crate::state::State;
+use crate::state::{State, MAX_PLAYERS};
 
-/// What `privileged_into` writes per row: the other seat's hand and bonus cards.
+/// What `privileged_into` writes per row: the other seats' hands and bonus cards.
 pub const PRIV_DIM: usize = N_BIRDS + N_BONUS;
 
 fn verr(s: impl Into<String>) -> PyErr {
@@ -47,16 +47,19 @@ fn idx_vec(obj: &Bound<'_, PyAny>) -> PyResult<Vec<i64>> {
 
 /// Answer for every seat that is asked something, at once. Nothing changes if one is illegal.
 pub fn joint_step(s: &mut State, actions: &[(u8, u8)]) -> Result<(), String> {
-    for p in 0..2u8 {
+    if let Some(x) = actions.iter().find(|x| x.0 >= s.n) {
+        return Err(format!("seat {} out of range", x.0));
+    }
+    for p in s.seats() {
         let given = actions.iter().filter(|x| x.0 == p).count();
         if given != usize::from(s.pending(p).is_some()) {
             return Err(format!("{given} actions for seat {p}, which is {}asked", if given > 0 { "not " } else { "" }));
         }
     }
-    if let Some(&(p, a)) = actions.iter().find(|&&(p, a)| a as usize >= N_ANSWERS || !s.legal_for(p).has(a)) {
+    if let Some(&(p, a)) = actions.iter().find(|&&(p, a)| a as usize >= answers_for(s.n) || !s.legal_for(p).has(a)) {
         return Err(format!("illegal action {a} for seat {p}"));
     }
-    // In setup neither answer changes what the other seat may do.
+    // In setup no answer changes what another seat may do.
     actions.iter().try_for_each(|&(p, a)| s.apply_for(p, a))
 }
 
@@ -73,19 +76,20 @@ fn write_mask(m: Mask, row: &mut [u8]) {
 struct Slot {
     g: State,
     seed: u64,
-    staged: [Option<u8>; 2],
+    staged: [Option<u8>; MAX_PLAYERS],
     history: Vec<Vec<(u8, u8)>>,
 }
 
 impl Slot {
     fn new(g: State, seed: u64) -> Self {
-        Slot { g, seed, staged: [None; 2], history: Vec::new() }
+        Slot { g, seed, staged: [None; MAX_PLAYERS], history: Vec::new() }
     }
 }
 
 #[pyclass(module = "wingspan_core")]
 pub struct VecEnv {
     slots: Vec<Slot>,
+    n: u8,
     deck: Deck,
     margin_coef: f64,
     margin_clip: f64,
@@ -105,12 +109,16 @@ impl VecEnv {
         }
         let one = |(&e, &s): (&i64, &i64)| {
             self.slot(e)?;
-            if !(0..2).contains(&s) {
+            if !(0..self.n as i64).contains(&s) {
                 return Err(PyIndexError::new_err(format!("seat {s} out of range")));
             }
             Ok((e as usize, s as u8))
         };
         envs.iter().zip(&seats).map(one).collect()
+    }
+
+    fn same_table(&self, g: &State) -> PyResult<()> {
+        if g.n == self.n { Ok(()) } else { Err(verr(format!("a game of {}, not of {}", g.n, self.n))) }
     }
 
     fn asked(&self, pairs: &[(usize, u8)]) -> PyResult<()> {
@@ -130,17 +138,21 @@ fn fits(shape: &[usize], rows: usize, cols: usize) -> PyResult<()> {
 
 #[pymethods]
 impl VecEnv {
-    /// `n_envs` games; game `i` starts from seed `seed + i`. `strong_birds`: True,
-    /// False or "mix" (half of the seeds). Rewards: +1 for the winner, -1 for the
-    /// loser, 0 each if shared, plus `margin_coef * clip(own - other, ±margin_clip)`.
+    /// `n_envs` games of `n_players`; game `i` starts from seed `seed + i`.
+    /// `strong_birds`: True, False or "mix" (half of the seeds). Rewards: from +1 for
+    /// the winner in even steps to -1 for the last, ties sharing, plus `margin_coef *
+    /// clip(own - best other, ±margin_clip)`.
     #[new]
-    #[pyo3(signature = (n_envs, seed = 0, strong_birds = Deck::Mix, margin_coef = 0.005, margin_clip = 40.0))]
-    fn new(n_envs: usize, seed: u64, strong_birds: Deck, margin_coef: f64, margin_clip: f64) -> Self {
+    #[pyo3(signature = (n_envs, seed = 0, strong_birds = Deck::Mix, margin_coef = 0.005, margin_clip = 40.0,
+                        n_players = 2))]
+    fn new(n_envs: usize, seed: u64, strong_birds: Deck, margin_coef: f64, margin_clip: f64, n_players: usize)
+           -> PyResult<Self> {
+        let n = players(n_players)?;
         let slot = |i: usize| {
             let s = seed.wrapping_add(i as u64);
-            Slot::new(State::deal(s, strong_birds.strong(s)), s)
+            Slot::new(State::deal(n, s, strong_birds.strong(s)), s)
         };
-        VecEnv { slots: (0..n_envs).map(slot).collect(), deck: strong_birds, margin_coef, margin_clip }
+        Ok(VecEnv { slots: (0..n_envs).map(slot).collect(), n, deck: strong_birds, margin_coef, margin_clip })
     }
 
     #[getter]
@@ -149,21 +161,21 @@ impl VecEnv {
     }
     #[getter]
     fn n_players(&self) -> usize {
-        2
+        self.n as usize
     }
     #[getter]
     fn obs_dim(&self) -> usize {
-        obs::obs_dim()
+        obs::obs_dim(self.n)
     }
     #[getter]
     fn action_dim(&self) -> usize {
-        N_ANSWERS
+        answers_for(self.n)
     }
 
     /// Start a new game in slot `env_id`, dealt from `seed`.
     fn reset(&mut self, env_id: i64, seed: u64) -> PyResult<()> {
         self.slot(env_id)?;
-        self.slots[env_id as usize] = Slot::new(State::deal(seed, self.deck.strong(seed)), seed);
+        self.slots[env_id as usize] = Slot::new(State::deal(self.n, seed, self.deck.strong(seed)), seed);
         Ok(())
     }
 
@@ -176,6 +188,7 @@ impl VecEnv {
             let v = serde_json::from_str(&state.extract::<String>()?).map_err(|e| verr(e.to_string()))?;
             json::from_json(&v).map_err(verr)?
         };
+        self.same_table(&g)?;
         self.slots[env_id as usize] = Slot::new(g, 0);
         Ok(())
     }
@@ -186,10 +199,11 @@ impl VecEnv {
     fn fork(&mut self, src: PyRef<'_, VecEnv>, src_env: i64, seat: u8, env_ids: &Bound<'_, PyAny>,
             seeds: &Bound<'_, PyAny>) -> PyResult<()> {
         let (ids, seeds) = (idx_vec(env_ids)?, idx_vec(seeds)?);
-        if ids.len() != seeds.len() || seat > 1 {
+        if ids.len() != seeds.len() || seat >= src.n {
             return Err(verr("env_ids and seeds differ in length, or the seat is out of range"));
         }
         let from = &src.slot(src_env)?.g;
+        self.same_table(from)?;
         for (&e, &sd) in ids.iter().zip(&seeds) {
             self.slot(e)?;
             let mut g = from.clone();
@@ -217,7 +231,7 @@ impl VecEnv {
     fn observe_into(&self, py: Python<'_>, mut buf: PyReadwriteArray2<'_, f32>, env_ids: &Bound<'_, PyAny>,
                     seats: &Bound<'_, PyAny>) -> PyResult<()> {
         let pairs = self.pairs(env_ids, seats)?;
-        let dim = obs::obs_dim();
+        let dim = obs::obs_dim(self.n);
         fits(buf.shape(), pairs.len(), dim)?;
         let out = buf.as_slice_mut().map_err(|_| verr("buffer must be C-contiguous"))?;
         let slots = &self.slots;
@@ -234,16 +248,16 @@ impl VecEnv {
     fn masks_into(&self, py: Python<'_>, buf: &Bound<'_, PyAny>, env_ids: &Bound<'_, PyAny>,
                   seats: &Bound<'_, PyAny>) -> PyResult<()> {
         let pairs = self.pairs(env_ids, seats)?;
-        let slots = &self.slots;
+        let (slots, dim) = (&self.slots, answers_for(self.n));
         let fill = |out: &mut [u8]| {
-            for (row, &(e, p)) in out.chunks_exact_mut(N_ANSWERS).zip(&pairs) {
+            for (row, &(e, p)) in out.chunks_exact_mut(dim).zip(&pairs) {
                 write_mask(slots[e].g.legal_for(p), row);
             }
         };
         macro_rules! go {
             ($t:ty, $o:ident => $conv:expr) => {{
                 let mut a = buf.extract::<PyReadwriteArray2<'_, $t>>()?;
-                fits(a.shape(), pairs.len(), N_ANSWERS)?;
+                fits(a.shape(), pairs.len(), dim)?;
                 let $o = a.as_slice_mut().map_err(|_| verr("buffer must be C-contiguous"))?;
                 let out: &mut [u8] = $conv;
                 py.detach(|| fill(out));
@@ -261,8 +275,8 @@ impl VecEnv {
     }
 
     /// For a value network used only in training: what each seat can't see of the
-    /// other's cards, as 0/1 (uint8, shape (>= k, PRIV_DIM)): hand (in setup also
-    /// the cards not yet chosen), then bonus cards.
+    /// others' cards, as 0/1 (uint8, shape (>= k, PRIV_DIM)): hands (in setup also
+    /// the cards not yet chosen), then bonus cards, all others' together.
     fn privileged_into(&self, py: Python<'_>, mut buf: PyReadwriteArray2<'_, u8>, env_ids: &Bound<'_, PyAny>,
                        seats: &Bound<'_, PyAny>) -> PyResult<()> {
         let pairs = self.pairs(env_ids, seats)?;
@@ -271,10 +285,13 @@ impl VecEnv {
         let slots = &self.slots;
         py.detach(|| {
             for (row, &(e, p)) in out.chunks_exact_mut(PRIV_DIM).zip(&pairs) {
-                let (g, o) = (&slots[e].g, 1 - p as usize);
+                let g = &slots[e].g;
                 row.fill(0);
-                g.hand[o].union(&g.dealt[o]).iter().for_each(|b| row[b as usize] = 1);
-                let bonus = g.bonus[o] | g.dealt_bonus[o];
+                let mut bonus = 0;
+                for o in g.others(p).map(usize::from) {
+                    g.hand[o].union(&g.dealt[o]).iter().for_each(|b| row[b as usize] = 1);
+                    bonus |= g.bonus[o] | g.dealt_bonus[o];
+                }
                 (0..N_BONUS).for_each(|b| row[N_BIRDS + b] = (bonus >> b & 1) as u8);
             }
         });
@@ -303,7 +320,7 @@ impl VecEnv {
             return Err(verr("actions and env_ids differ in length"));
         }
         self.asked(&pairs)?;
-        if let Some(a) = acts.iter().find(|&&a| a < 0 || a >= N_ANSWERS as i64) {
+        if let Some(a) = acts.iter().find(|&&a| a < 0 || a >= answers_for(self.n) as i64) {
             return Err(verr(format!("action {a} out of range")));
         }
         let slots = &mut self.slots;
@@ -322,7 +339,7 @@ impl VecEnv {
                     continue;
                 }
                 let staged = std::mem::take(&mut slot.staged);
-                let joint: Vec<(u8, u8)> = (0..2u8).filter_map(|p| Some((p, staged[p as usize]?))).collect();
+                let joint: Vec<(u8, u8)> = slot.g.seats().filter_map(|p| Some((p, staged[p as usize]?))).collect();
                 joint_step(&mut slot.g, &joint).map_err(|m| format!("env {e}: {m}"))?;
                 slot.history.push(joint);
                 if slot.g.is_over() {

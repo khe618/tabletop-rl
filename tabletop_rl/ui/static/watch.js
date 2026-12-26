@@ -2,7 +2,7 @@
 // public (your own machine) also lists every other log it has, to search.
 
 import { $, esc, fetchLogs, replayHref } from "./common.js";
-import { drawReplays, listedGames, LOAD_ERROR, newest } from "./site.js";
+import { drawReplays, LOAD_ERROR, newest } from "./site.js";
 
 function others(logs) {
   if (!logs.length) return;
@@ -22,7 +22,6 @@ function others(logs) {
   $("replays").after(box);
 }
 
-listedGames().catch(() => {});     // the footer's credits
 try {
   const logs = await fetchLogs();
   const games = newest(logs);

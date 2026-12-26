@@ -185,36 +185,36 @@ pub(crate) fn start_cost(b: u8) -> Due {
 
 impl State {
     /// A new game, at its first question.
-    pub fn deal(seed: u64, strong_birds: bool) -> Self {
-        let mut s = State::new(seed, strong_birds);
+    pub fn deal(n: u8, seed: u64, strong_birds: bool) -> Self {
+        let mut s = State::new(n, seed, strong_birds);
         s.advance();
         s
     }
 
     // ---- questions ----
 
-    /// The question to answer next. In setup, where both seats have one, it is
-    /// the lower seat's; `pending` gives either.
+    /// The question to answer next. In setup, where all seats have one, it is
+    /// the lowest seat's; `pending` gives any.
     pub fn current(&self) -> Option<Decision> {
         self.pending(self.to_act()?)
     }
 
     pub fn to_act(&self) -> Option<u8> {
         if self.in_setup() {
-            return Some(u8::from(self.setup[0] == SET_UP));
+            return self.setup.iter().position(|&x| x != SET_UP).map(|p| p as u8);
         }
         if self.is_over() { None } else { Some(self.top().0) }
     }
 
-    /// The seats with a question now: both during setup, none when the game is over.
+    /// The seats with a question now: all during setup, none when the game is over.
     pub fn asked(&self) -> impl Iterator<Item = u8> {
         let now = self.to_act();
-        let two = [0u8, 1].map(|p| if self.in_setup() { self.setup[p as usize] != SET_UP } else { now == Some(p) });
-        (0..2u8).filter(move |&p| two[p as usize])
+        let (setting_up, setup) = (self.in_setup(), self.setup);
+        self.seats().filter(move |&p| if setting_up { setup[p as usize] != SET_UP } else { now == Some(p) })
     }
 
     /// The question waiting for `seat`. Setup can be answered in any order: what one
-    /// seat is asked never depends on the other.
+    /// seat is asked never depends on the others.
     pub fn pending(&self, seat: u8) -> Option<Decision> {
         let p = seat as usize;
         let mut d =
@@ -292,7 +292,7 @@ impl State {
             }
             _ => unreachable!("not a question: {step:?}"),
         };
-        // The other seat's egg from an "all players" power names the active player's bird.
+        // Another seat's egg from an "all players" power names the active player's bird.
         if matches!(step, Step::Lay { spread: true, .. }) {
             d.owner = self.active;
         }
@@ -326,7 +326,7 @@ impl State {
 
     /// Answer the question waiting for `seat`. An illegal answer changes nothing.
     pub fn apply_for(&mut self, seat: u8, a: u8) -> Result<(), String> {
-        if seat > 1 || a as usize >= N_ANSWERS || !self.legal_for(seat).has(a) {
+        if seat >= self.n || a as usize >= N_ANSWERS || !self.legal_for(seat).has(a) {
             return Err(format!("illegal answer {} for seat {seat}", name(a)));
         }
         self.decisions += 1;
@@ -358,7 +358,7 @@ impl State {
 
     pub(crate) fn advance(&mut self) {
         if self.in_setup() {
-            for p in 0..2 {
+            for p in self.seats() {
                 loop {
                     let m = self.setup_legal(p);
                     if m.count() != 1 {
@@ -371,7 +371,7 @@ impl State {
                 return;
             }
         }
-        // Both have finished setting up; from then on there is always work on the stack.
+        // All have finished setting up; from then on there is always work on the stack.
         if self.depth == 0 && !self.is_over() {
             self.finish_setup();
         }
@@ -419,8 +419,8 @@ impl State {
         m
     }
 
-    /// Only the seat's own cards and food change here: nothing the other seat
-    /// can see, and no random numbers, until both have finished.
+    /// Only the seat's own cards and food change here: nothing the other seats
+    /// can see, and no random numbers, until all have finished.
     fn setup_answer(&mut self, seat: u8, a: u8) {
         let p = seat as usize;
         match self.setup[p] {
@@ -452,14 +452,14 @@ impl State {
     }
 
     fn finish_setup(&mut self) {
-        for p in 0..2 {
+        for p in 0..self.n as usize {
             self.discard = self.discard.union(&std::mem::take(&mut self.dealt[p]));
             self.bonus_discard |= std::mem::take(&mut self.dealt_bonus[p]);
             for b in std::mem::take(&mut self.hand[p]).iter() {
                 self.to_hand(p as u8, b, false);
             }
         }
-        self.first = self.rng.below(2) as u8;
+        self.first = self.rng.below(self.n as usize) as u8;
         self.reveals += 1;
         self.start_turn(self.first);
     }
@@ -483,12 +483,9 @@ impl State {
 
     fn next_turn(&mut self, p: u8) {
         self.fill_tray();
-        let other = 1 - p;
-        if self.cubes[other as usize] > 0 {
-            return self.start_turn(other);
-        }
-        if self.cubes[p as usize] > 0 {
-            return self.start_turn(p);
+        let next = self.others(p).chain([p]).find(|&q| self.cubes[q as usize] > 0);
+        if let Some(q) = next {
+            return self.start_turn(q);
         }
         self.score_goal();
         self.round += 1;
@@ -502,8 +499,8 @@ impl State {
             }
         }
         self.fill_tray();
-        self.first = 1 - self.first;
-        self.cubes = [TURNS[self.round as usize]; 2];
+        self.first = self.next(self.first);
+        self.cubes[..self.n as usize].fill(TURNS[self.round as usize]);
         self.start_turn(self.first);
     }
 
@@ -519,13 +516,13 @@ impl State {
         }
         if a == GAIN {
             self.rodent = false;
-            self.push(Step::Pink { p: 1 - p, slot: 0, event: Event::GainFood });
+            self.set_off_pink(p, Event::GainFood);
             if trade {
                 self.push(Step::CardForDie { p });
             }
             self.take_dice(p, NONE, ALL_FOODS, gain, false, Source::Mat);
         } else if a == LAY {
-            self.push(Step::Pink { p: 1 - p, slot: 0, event: Event::LayEggs });
+            self.set_off_pink(p, Event::LayEggs);
             if trade {
                 self.push(Step::FoodForEgg { p });
             }
@@ -582,7 +579,7 @@ impl State {
         if self.power_at(p, slot).is_some_and(|w| w.color == Color::White) {
             self.push(Step::Power { p, slot, chosen: false });
         }
-        self.push(Step::Pink { p: 1 - p, slot: 0, event: Event::Played(h) });
+        self.set_off_pink(p, Event::Played(h));
     }
 
     // ---- small helpers for actions and powers ----
@@ -647,7 +644,7 @@ impl State {
             Step::Pink { p, slot, event } => self.pink(p, slot, event),
             Step::PutDown { p, bird, h } => self.put_down(p, bird, h),
             Step::DraftRest { p } => {
-                // The other seat saw these when it picked.
+                // The other seats saw these when they picked.
                 let rest = std::mem::take(&mut self.draft);
                 self.draft_seen = BirdSet::default();
                 rest.iter().for_each(|b| self.to_hand(p, b, true));
@@ -725,9 +722,9 @@ impl State {
                     decline(&mut m, true);
                 }
             }
-            Step::WhoFirst { may, .. } => {
-                m.add(ME_FIRST);
-                m.add(OPPONENT_FIRST);
+            Step::WhoFirst { p, slot, may } => {
+                let takers = self.clockwise(p).zip(0..).filter(|&(q, _)| self.takes_die(q, p, slot));
+                takers.for_each(|(_, k)| m.add(goes_first(k)));
                 decline(&mut m, may);
             }
             Step::GainFood { foods, .. } => m.add_bits(FOOD, foods as u32),

@@ -180,13 +180,17 @@ fn card_worth(s: &State, p: u8, b: u8, t: f32, w: &Weights) -> f32 {
 
 /// The position for `p`, in points at the end of the game.
 pub fn worth(s: &State, p: u8, w: &Weights) -> f32 {
-    let (i, o) = (p as usize, 1 - p);
+    let i = p as usize;
     let t = turns_left(s, p);
     let mut v = s.total(p) as f32;
-    // their score as far as it can be seen, and what they hold
-    let theirs = s.score(o);
-    let held = s.food[o as usize].iter().sum::<u8>() as f32 + s.hand[o as usize].len() as f32;
-    v -= w.opponent * ((theirs.iter().sum::<u16>() - theirs[1]) as f32 + 0.6 * use_left(turns_left(s, o), w) * held);
+    // the others' scores as far as they can be seen, and what they hold
+    let mut ahead = 0.0;
+    for o in s.others(p) {
+        let theirs = s.score(o);
+        let held = s.food[o as usize].iter().sum::<u8>() as f32 + s.hand[o as usize].len() as f32;
+        ahead += (theirs.iter().sum::<u16>() - theirs[1]) as f32 + 0.6 * use_left(turns_left(s, o), w) * held;
+    }
+    v -= w.opponent * ahead / (s.n - 1) as f32;
     if t == 0.0 {
         return v;
     }
@@ -241,12 +245,17 @@ pub fn worth(s: &State, p: u8, w: &Weights) -> f32 {
     let mut until = 0.0;
     for r in s.round as usize..4 {
         until += if r == s.round as usize { s.cubes[i] } else { TURNS[r] } as f32;
-        let (mine, other) = (s.goal_count(p, s.goals[r]) as f32, s.goal_count(o, s.goals[r]) as f32);
-        let lead = (mine - other) / (1.0 + 0.25 * until);
-        let first = 0.5 + 0.5 * (lead * 1.2).clamp(-1.0, 1.0);
-        let pts = data().goal_points[r];
+        let mine = s.goal_count(p, s.goals[r]) as f32;
+        // how many are likely to end up ahead, and from that the place, maybe between two
+        let behind = |o: u8| {
+            let lead = (mine - s.goal_count(o, s.goals[r]) as f32) / (1.0 + 0.25 * until);
+            1.0 - (0.5 + 0.5 * (lead * 1.2).clamp(-1.0, 1.0))
+        };
+        let place: f32 = s.others(p).map(behind).sum();
+        let (k, part) = (place as usize, place.fract());
+        let at = |k: usize| data().goal_points[r].get(k).map_or(0.0, |&x| x as f32);
         let some = if mine > 0.0 { 1.0 } else { (until / 8.0).min(0.8) };
-        v += w.goal * some * (pts.first as f32 * first + pts.second as f32 * (1.0 - first));
+        v += w.goal * some * (at(k) * (1.0 - part) + at(k + 1) * part);
     }
 
     // bonus cards with tiers: part of the way to the next one

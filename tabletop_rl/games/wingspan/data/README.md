@@ -116,9 +116,10 @@ of the same tile, so the two are never in one game).
 | `birds_with_eggs` | your birds with `nest` and at least one egg |
 | `egg_sets` | sets of one egg in each habitat: the smallest of the three egg totals |
 
-`two_player_scores`: points for first and second place in each round on the
-competitive side of the goal board, and what each gets if both tie for first.
-A player with a count of 0 scores nothing.
+`scores`: points for first, second and third place in each round on the
+competitive side of the goal board; fourth and fifth get none. Players who tie add
+up the points of the places they take and share them, rounded down. A player with
+a count of 0 scores nothing.
 
 ## Sources
 

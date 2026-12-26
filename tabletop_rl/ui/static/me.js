@@ -3,7 +3,6 @@
 import { $, esc } from "./common.js";
 import { account, change, signInHref } from "./account.js";
 import { showProfile } from "./profile.js";
-import { listedGames } from "./site.js";
 
 const box = $("me");
 // where the sign-in started, if not here: a page of this site
@@ -65,6 +64,5 @@ function page(user) {
   showProfile("/api/me", { profile: "/profile", me: true });
 }
 
-listedGames().catch(() => {});     // the footer's credits
 const a = await account;
 if (a.user) page(a.user); else signedOut(a);
