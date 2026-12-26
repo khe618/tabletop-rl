@@ -20,7 +20,7 @@ class Lookahead(lookahead.Lookahead):
     (docs/experiments/splendor-09). Moves that the network finds unlikely
     are tried too, as some of them turn out best (splendor-12). A player's
     browser has time for four times the samples, and with so many, six own moves beat three
-    (splendor-14)."""
+    (docs/experiments/deeper-thinking.md)."""
 
     MORE = 4
 
