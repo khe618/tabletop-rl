@@ -1,26 +1,76 @@
 """What a person's browser does with the bots' Python code (``browser.py`` has the server's side,
 ``static/python_worker.js`` calls this). It imports what the site itself uses, so a review made
-here is the one the server would make.
+here is the one the server would make, and a bot plays here as it does there.
 
 Everything goes in and out as JSON text."""
 
 from __future__ import annotations
 
 import json
+import random
+import time
 from typing import Any, Iterator
 
-from tabletop_rl.rl.agents import load_agent
-from tabletop_rl.rl.env import game_attr
+from tabletop_rl.rl.agents import load_agent, thinking_ahead
+from tabletop_rl.rl.env import game_attr, make_env
 
 from .review import add_worth, review_of
 
 RUN = 8         # steps in a row for the same worker: some games copy the step before
+SHARES = 64     # of a decision's likeliest actions, for the replay (the server takes no more)
+LONG = 2.5      # seconds after which ``play_on`` hands over what it has
 
 
 class Bot:
     def __init__(self, game: str, network: bytes):
         self.game = game
         self.agent, self.meta = load_agent(bytes(network), game)
+        self.player: Any = None         # the agent, thinking ahead
+        self.look: Any = None
+        self.env: Any = None            # the game being played, ``moves`` into it
+        self.at: tuple | None = None
+        self.moves: list = []
+
+    # ------------------------------------------------------------- playing
+    def ahead(self, samples: int, seconds: float) -> None:
+        """How much ``play_on`` thinks: as ``PlayManager`` has it."""
+        self.player, self.look = thinking_ahead(self.agent, self.game, samples, seconds)
+
+    def _go_to(self, table: dict) -> None:
+        """``env`` as the server has it. Mostly that is a few moves on from the last time."""
+        at, moves = (table["seed"], json.dumps(table["options"])), table["moves"]
+        if at != self.at or self.moves != moves[:len(self.moves)]:
+            self.env = make_env(self.game, **table["options"])
+            self.env.reset(table["seed"])
+            self.at, self.moves = at, []
+        for picks in moves[len(self.moves):]:
+            self._step(picks)
+
+    def _step(self, picks: list) -> None:
+        self.env.step({p: a for p, a in picks})
+        self.moves.append(picks)
+
+    def play_on(self, raw: str) -> str:
+        """The bots' moves up to the next decision that isn't theirs, or the first few if they
+        take ``LONG``, as ``PlayManager.bot_move`` takes them."""
+        until = time.perf_counter() + LONG
+        table = json.loads(raw)
+        self._go_to(table)
+        bots, chosen, out = set(table["bots"]), {int(p): a for p, a in table["chosen"].items()}, []
+        while not self.env.done:
+            pending = self.env.to_act()
+            for p in pending:
+                if p in bots and p not in chosen and not (out and time.perf_counter() > until):
+                    rng = random.Random(f"{table['seed']} {p} {len(self.moves)}")
+                    a, note = self.player.act_annotated(self.env, p, rng)
+                    chosen[p] = int(a)
+                    top = sorted(note["probs"].items(), key=lambda x: -x[1])[:SHARES]
+                    out.append({"seat": p, "action": int(a), "value": note["value"], "probs": {k: round(q, 5) for k, q in top}})
+            if any(p not in chosen for p in pending):
+                break
+            self._step([[p, chosen[p]] for p in pending])
+            chosen = {}
+        return json.dumps(out)
 
     # ------------------------------------------------------------- reviews
     def review(self, raw: str, worker: int = 0, workers: int = 1, known: str = "null", seed: int = 0) -> Iterator[str]:

@@ -17,6 +17,7 @@ from tabletop_rl.rl.env import available_envs, game_attr, make_env, player_count
 from tabletop_rl.ui import browser  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 from tabletop_rl.ui.in_page import Bot, shown  # noqa: E402
+from tabletop_rl.ui.play import PlayError  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 GAMES = [g for g in available_envs() if browser.engine(g)]
@@ -151,3 +152,80 @@ def test_the_server_does_it_for_pages_that_cannot(site, monkeypatch):
     monkeypatch.setattr(type(play.analyses), "_wake", lambda self: None)
     s = finished(c, play)
     assert c.get(f"/api/analysis/{s.log_path}", params={"here": 1}).json()["state"] == "working"
+
+
+# ------------------------------------------------------------- playing
+def table_for(play, game, bots=None, **kw):
+    first = play.bots(game)[0]["id"]
+    n = make_env(game).spec.n_players
+    return play.new(game, [{"kind": "human"}] + [{"kind": "bot", "bot": b} for b in bots or [first] * (n - 1)], seed=5, **kw)
+
+
+def test_bots_play_in_the_page(tmp_path, monkeypatch):
+    """The page's copy of a game goes the way the server's does, from the seed and the moves."""
+    app = create_app(tmp_path, runs_dir=ROOT / "models")
+    c, play = TestClient(app), app.state.play
+    monkeypatch.setattr(play, "samples", 1)
+    for game in ("azul", "carcassonne", "seven_wonders", "splendor"):
+        s = table_for(play, game)
+        url, head = f"/api/play/{s.id}", {"X-Play-Token": s.token}
+        needs = c.get(url).json()["python"]
+        assert needs["game"] == game and needs["samples"] == 1
+        bot = Bot(game, c.get(needs["network"]).content)
+        bot.ahead(1, 5.0)
+        rng, rounds, st = random.Random(2), 0, None
+        while not s.env.done and rounds < 12:
+            if st and st.get("thinking"):
+                assert "table" not in c.get(url).json()["thinking"]            # the id alone tells nobody the seed
+                t = c.get(url, headers=head).json()["thinking"]
+                assert t == st["thinking"] and t["step"] == s.step
+                moves = json.loads(bot.play_on(json.dumps(t["table"])))
+                assert moves and all(m["seat"] != 0 for m in moves)
+                r = c.post(f"{url}/bot", json={"step": t["step"], "moves": moves}, headers=head)
+                assert r.status_code == 200, r.text
+                st = r.json()
+                assert "thinking" not in st and (st["done"] or st["waiting"] == [0])
+                assert bot.moves == s.moves
+                rounds += 1
+            else:
+                a = int(rng.choice(np.flatnonzero(s.env.legal_mask(0))))
+                r = c.post(f"{url}/act", json={"seat": 0, "action_index": a, "browser": True}, headers=head)
+                assert r.status_code == 200, r.text
+                st = r.json()
+        assert play.agents and not play._thinking[needs["network"].split("/network/")[1].split("?")[0]][2].stats()["moves"]
+        if hasattr(s.env, "undo_point"):
+            continue
+        # a table that isn't the last one plus some moves is played from the start
+        bot.play_on(json.dumps({"options": s.options, "seed": s.seed, "moves": s.moves[:3], "chosen": {}, "bots": []}))
+        assert bot.moves == s.moves[:3]
+
+
+def test_a_move_that_is_refused(tmp_path):
+    play = create_app(tmp_path, runs_dir=ROOT / "models").state.play
+    s = table_for(play, "seven_wonders")
+    play.act(s, 0, int(np.flatnonzero(s.env.legal_mask(0))[0]), browser=True)
+    step, legal = s.step, [int(np.flatnonzero(s.env.legal_mask(p))[0]) for p in range(3)]
+    move = lambda p, a: {"seat": p, "action": a, "value": 0, "probs": {str(a): 1}}  # noqa: E731
+    with pytest.raises(PlayError):
+        play.bot_move(s, step, [move(1, legal[1]), move(1, legal[1])])
+    assert s.chosen.keys() == {1} and play.status(s)["thinking"]["seat"] == 2           # the first one stands
+    with pytest.raises(PlayError):
+        play.bot_move(s, step, [move(0, legal[0])])
+    play.bot_move(s, step, [move(2, legal[2])])
+    assert s.step == step and "thinking" not in play.status(s)          # they had chosen before the person did
+    play.act(s, 0, legal[0], browser=True)
+    assert s.step == step + 1 and "table" not in play.status(s)["thinking"]
+    play.bot_move(s, s.step, None)                  # the page can't any more
+    assert "thinking" not in play.status(s) and play.status(s)["waiting"] == [0]
+
+
+def test_which_games_think_in_the_page(tmp_path):
+    play = create_app(tmp_path, runs_dir=ROOT / "models").state.play
+    bot = play.bots("seven_wonders")[0]["id"]
+    two = play.new("seven_wonders", [{"kind": "human"}, {"kind": "human"}, {"kind": "bot", "bot": bot}])
+    assert play.python(two) is None                 # the other person's cards are theirs
+    play.act(two, 0, int(np.flatnonzero(two.env.legal_mask(0))[0]), browser=True)
+    assert "thinking" not in play.status(two)
+    assert play.python(table_for(play, "seven_wonders", [make_env("seven_wonders").scripted_names[0], bot]))
+    assert play.python(table_for(play, "wingspan")) is None          # doesn't think ahead
+    assert play.python(table_for(play, "patchwork")) is None         # has its own engine for pages

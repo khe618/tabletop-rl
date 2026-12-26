@@ -1,6 +1,7 @@
 // The bots' own Python code in this browser (python_worker.js), so that the small
-// server doesn't have to do their work: reviews of finished games, for now. Knows
-// nothing about any game. Whatever goes wrong here, the server does it.
+// server doesn't have to do their work: their moves while someone plays alone against them
+// (ui/play.py), and reviews of finished games. Knows nothing about any game. Whatever goes
+// wrong here, the server does it.
 
 import { account } from "./account.js";
 import { VECTORS } from "./thinker.js";
@@ -31,7 +32,7 @@ class Helper {
       if (data.error) a.fail(new Error(data.error)); else a.done(data.reply);
     };
     this.worker.onerror = (e) => { e.preventDefault(); this.stop(e.message || "the worker failed"); };
-    this.ready = this.ask("start", { game: needs.game, engines: needs.engines, code: needs.code, network: needs.network });
+    this.ready = this.ask("start", needs).then(() => { this.loaded = true; });
     this.ready.catch(() => {});
   }
   ask(ask, body, tell) {
@@ -50,6 +51,39 @@ class Helper {
   }
 }
 
+// ------------------------------------------------------------- playing
+const PATIENCE = 20000;     // ms for a few moves, which take a second or so
+let player = null;          // {key, helper} for the game being played
+
+// A game begins (`needs`: from the server, null if its bots can't think here), or is over (null).
+export function prepareBots(needs) {
+  const key = needs && JSON.stringify(needs);
+  if (player?.key === key) return;
+  player?.helper.stop();
+  player = null;
+  if (!needs || !able) return;
+  const helper = new Helper(needs);
+  player = { key, helper };
+  helper.ready.catch((e) => { if (player?.helper === helper) giveUp(e.message); });
+}
+
+// Can the bots of this game think here from now on?
+export const botsReady = () => able && !!player?.helper.loaded;
+
+// The bots' next moves in `table`, for the server, or null: it should think.
+export async function playOn(table) {
+  if (!botsReady()) return null;
+  const { helper } = player;
+  try {
+    const moves = JSON.parse(await Promise.race([helper.ask("playOn", { table: JSON.stringify(table) }), slow(PATIENCE)]));
+    return moves.length ? moves : null;
+  } catch (e) {
+    if (player?.helper === helper) { prepareBots(null); giveUp(e.message); }
+    return null;
+  }
+}
+
+// ------------------------------------------------------------- reviews
 // How many helpers this device has room for: each takes some 150 MB.
 function room() {
   const cores = navigator.hardwareConcurrency || 2;

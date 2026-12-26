@@ -31,15 +31,22 @@ Answers in advance. ``act`` takes the seat's next answers too, for a table that
 asks several small questions as one (which cards to keep, how to pay). They are
 given as the questions come up; the first that isn't legal drops the rest.
 
-Bots in the browser. A trained agent with ``position(env, p)`` (bytes), ``brain`` (its
-engine for web pages, a ``.wasm`` file under ``static/``, and how many ``positions`` to look
-at) and ``network()`` (bytes) can think in the player's browser instead (``rust/browser``,
-``static/thinker.js``), which is faster than a small server. A page that is ready to says so
-with every move (``browser``). The game then waits at the bot's decisions: ``status`` has
-what the page needs to make one as ``thinking``, and ``bot_move`` takes it, or makes it here
-if the page can't. The position goes to the player, so a game may offer this only if nothing in it is
-hidden. And the player's page could cheat for its own side, so a room, which several
-people share, always thinks here.
+Bots in the browser. The page of someone who plays against bots thinks for them if it can,
+which is faster than a small server. A page that is ready to says so with every move
+(``browser``). The game then waits at the bots' decisions: ``status`` has what the page needs to
+make them as ``thinking``, and ``bot_move`` takes them, or makes them here if the page can't.
+There are two ways:
+
+- A trained agent with ``position(env, p)`` (bytes), ``brain`` (its engine for web pages, a
+  ``.wasm`` file under ``static/``, and how many ``positions`` to look at) and ``network()``
+  (bytes) is small and fast (``rust/browser``, ``static/thinker.js``).
+- Any other bot that thinks ahead runs as the Python code it is (``browser.py``,
+  ``static/python.js``). The page plays the bots' decisions up to the next one of a person and
+  sends them together, or some of them if they take long. It gets the seed and the moves, so it could show every card and what comes
+  next: whoever looks spoils only their own game (Kenny doesn't mind). So this is for
+  games of one person, and ``status`` has it only for the page with the game's token.
+
+A room, which several people share, always thinks here.
 
 Undo. A game whose env has ``undo_point(seat)``, ``can_undo(point)`` and
 ``undo(point)`` lets a person take back what they last sent, for as long as
@@ -84,9 +91,10 @@ from typing import Any
 
 import numpy as np
 
-from tabletop_rl.rl.agents import PolicyAgent, load_agent
+from tabletop_rl.rl.agents import PolicyAgent, load_agent, thinking_ahead
 from tabletop_rl.rl.env import game_attr, make_env, player_counts
 
+from . import browser as web
 from .review import review_of
 from .saved import SavedGames, Unavailable
 
@@ -106,6 +114,7 @@ CANT_REACH = "saved games can't be reached right now; try again in a minute"
 CHANGED = "an update to the site changed this game, so it can't be continued"
 TRAIL = 40     # past positions kept, to show each move to those who haven't seen it
 BROWSER_SECONDS = 1.2      # a bot's decision in the player's browser
+PYTHON_SECONDS = 3.0       # the same for its Python code, which takes a fraction of that but on slow phones
 HISTORY = 40   # events kept per seat for the "what happened" list
 
 
@@ -436,17 +445,11 @@ class PlayManager:
             return agent
         hit = self._thinking.get(rel)
         if hit is None or hit[0] is not agent:
-            look = None
             try:
-                if hasattr(agent, "ahead"):           # the game's own kind of player
-                    deep = agent.ahead(self.samples, self.seconds)
-                    self._thinking[rel] = (agent, deep, deep)
-                    return deep
-                make = game_attr(game, "LOOKAHEAD_FACTORY")
-                look = make(agent.params, self.samples, self.seconds) if make else None
+                deep, look = thinking_ahead(agent, game, self.samples, self.seconds)
             except ImportError as e:
                 log.warning("%s bots don't think ahead here (%s)", game, e)
-            deep = PolicyAgent(agent.params, greedy=True, name=rel, think=look.think) if look else agent
+                deep, look = agent, None
             hit = self._thinking[rel] = (agent, deep, look)
         return hit[1]
 
@@ -718,36 +721,74 @@ class PlayManager:
             self._advance(s)
             s.undos = [u for u in s.undos if not s.env.done and s.env.can_undo(u["point"])]
 
-    def bot_move(self, s: Session, step: int, move: dict | None) -> None:
-        """The decision that the game waits for (``thinking`` in ``status``), made
-        by the player's browser: ``{action, value, probs}``, the last two for the
-        replay. None: the page couldn't, so think here, about this and what follows."""
+    def bot_move(self, s: Session, step: int, moves: list[dict] | None) -> None:
+        """What the bots that the game waits for do (``thinking`` in ``status``), made by the
+        player's browser: ``{seat, action, value, probs}`` each, the last two for the replay, in
+        order, over as many decisions as need no person. None: the page couldn't, so
+        think here, about this and what follows."""
         with s.lock:
-            seat = self._awaited(s)
-            if seat is None or step != s.step:
+            if self._awaited(s) is None or step != s.step:
                 raise PlayError("the table has changed; look again", 409)
-            if move is None:
-                s.browser = False
-            else:
-                mask = s.env.legal_mask(seat)
-                s.annotations.setdefault(s.step, {})[seat] = _annotation(move, mask)
-                s.chosen[seat] = move["action"]
-            self._advance(s)
-            s.undos = [u for u in s.undos if not s.env.done and s.env.can_undo(u["point"])]
+            try:
+                if moves is None:
+                    s.browser = False
+                for m in moves or []:
+                    self._bot_moves(s, m)
+            finally:                        # the moves before one that is refused stand
+                self._advance(s)
+                s.undos = [u for u in s.undos if not s.env.done and s.env.can_undo(u["point"])]
 
-    @staticmethod
-    def _awaited(s: Session) -> int | None:
+    def _bot_moves(self, s: Session, move: dict) -> None:
+        pending = [] if s.env.done else s.env.to_act()
+        p = move.get("seat")
+        if isinstance(p, bool) or p not in pending or p in s.chosen or not self._elsewhere(s, p):
+            raise PlayError(f"no bot at seat {p!r} is to act now")
+        note = _annotation(move, s.env.legal_mask(p))
+        s.annotations.setdefault(s.step, {})[p] = note
+        s.chosen[p] = move["action"]
+        if all(q in s.chosen for q in pending):
+            self._step(s, {q: s.chosen[q] for q in pending})
+
+    def _elsewhere(self, s: Session, p: int) -> bool:
+        """Does the player's browser think for the bot at seat ``p``?"""
+        return s.browser and s.seats[p].kind == "bot" and (hasattr(s.seats[p].policy, "position") or self._in_python(s, p))
+
+    def _in_python(self, s: Session, p: int) -> bool:
+        """Can it, by running the bot's Python (``browser.py``)? That takes the whole deal, everyone's
+        cards included: so only in a game of one person, who may spoil it for nobody else. And
+        a bot that doesn't think ahead isn't worth a page's while."""
+        x = s.seats[p]
+        ahead = x.agent and self._thinking.get(x.bot[len(AGENT_PREFIX):])
+        return (bool(ahead) and ahead[2] is not None and not hasattr(x.policy, "position") and web.engine(s.game) is not None
+                and sum(y.kind == "human" for y in s.seats) == 1)
+
+    def _awaited(self, s: Session) -> int | None:
         """The bot whose decision the player's browser owes, if any."""
         if not s.browser or s.env.done:
             return None
-        return next((p for p in s.env.to_act() if p not in s.chosen and hasattr(s.seats[p].policy, "position")), None)
+        return next((p for p in s.env.to_act() if p not in s.chosen and self._elsewhere(s, p)), None)
 
-    def _thinking_for(self, s: Session) -> dict | None:
+    def _thinking_for(self, s: Session, private: bool) -> dict | None:
         p = self._awaited(s)
         if p is None:
             return None
-        return {"seat": p, "step": s.step, "ms": round(1000 * BROWSER_SECONDS), **self._brain(s.seats[p]),
-                "position": base64.b64encode(s.seats[p].policy.position(s.env, p)).decode()}
+        out = {"seat": p, "step": s.step}
+        if hasattr(s.seats[p].policy, "position"):
+            return {**out, "ms": round(1000 * BROWSER_SECONDS), **self._brain(s.seats[p]),
+                    "position": base64.b64encode(s.seats[p].policy.position(s.env, p)).decode()}
+        if private:         # for the player's page only: a game's id is no secret
+            out["table"] = {"options": s.options, "seed": s.seed, "moves": s.moves, "chosen": s.chosen,
+                            "bots": [q for q in range(len(s.seats)) if self._elsewhere(s, q)]}
+        return out
+
+    def python(self, s: Session) -> dict | None:
+        """What the page loads to think for this game's bots with their own Python code, if
+        it may. One network for all of them."""
+        bots = {s.seats[p].bot for p in range(len(s.seats)) if self._in_python(s, p)}
+        if len(bots) != 1 or self.samples <= 0:
+            return None
+        rel = bots.pop()[len(AGENT_PREFIX):]
+        return {**web.needs(s.game, rel, self.agents.resolve(rel)), "samples": self.samples, "seconds": PYTHON_SECONDS}
 
     def _brain(self, seat: Seat) -> dict:
         rel = seat.bot[len(AGENT_PREFIX):]
@@ -850,8 +891,8 @@ class PlayManager:
                         else:
                             ahead.clear()
                     continue
-                if s.browser and hasattr(seat.policy, "position"):
-                    return          # until ``bot_move``
+                if self._elsewhere(s, p):
+                    continue        # until ``bot_move``
                 if seat.agent:
                     a, ann = seat.policy.act_annotated(env, p, seat.rng)
                     s.annotations.setdefault(s.step, {})[p] = ann
@@ -951,7 +992,8 @@ class PlayManager:
         return list(links.values())
 
     # ------------------------------------------------------------- reading
-    def status(self, s: Session) -> dict:
+    def status(self, s: Session, private: bool = False) -> dict:
+        """``private``: for the player's own page."""
         env = s.env
         pending = [] if env.done else env.to_act()
         return {
@@ -966,7 +1008,7 @@ class PlayManager:
             "log_path": s.log_path,
             "final": s.final,
             "reviewed": sorted(s.reviewed) if s.log_path else [],
-            **({"thinking": t} if (t := self._thinking_for(s)) else {}),
+            **({"thinking": t} if (t := self._thinking_for(s, private)) else {}),
         }
 
     def context(self, s: Session) -> dict:

@@ -176,6 +176,19 @@ def load_agent(data: bytes, name: str) -> tuple[Any, dict]:
         return own(z, name) if own else PolicyAgent(arrays_to_params(z), greedy=True, name=name), meta
 
 
+def thinking_ahead(agent: Any, game: str, samples: int, seconds: float) -> tuple[Any, Any]:
+    """``agent`` of :func:`load_agent`, thinking ahead if the game offers it (``ahead``, or a
+    ``LOOKAHEAD_FACTORY`` in its package), and what has its ``stats()`` (None: it doesn't)."""
+    if hasattr(agent, "ahead"):           # the game's own kind of player
+        deep = agent.ahead(samples, seconds)
+        return deep, deep
+    make = game_attr(game, "LOOKAHEAD_FACTORY")
+    if make is None:
+        return agent, None
+    look = make(agent.params, samples, seconds)
+    return PolicyAgent(agent.params, greedy=True, name=agent.name, think=look.think), look
+
+
 def label_of(path: str | Path) -> str:
     """Short name of a checkpoint file: ``ckpt_0050``, ``latest``."""
     return Path(path).stem

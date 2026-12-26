@@ -824,18 +824,19 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
         s = _play(play.new, str(body.get("game", "")), seats, None, options,
                   user=_player(request), browser=body.get("browser") is True)
         return {**_status(s), **_render_info(s.plugin), "context": play.context(s),
-                "brains": play.brains(s), "token": s.token}
+                "brains": play.brains(s), "python": play.python(s), "token": s.token}
 
-    def _status(s) -> dict:
-        st = play.status(s)
+    def _status(s, private: bool = True) -> dict:
+        st = play.status(s, private)
         if not st["done"]:
             st.pop("seed")   # the seed determines every hand: shown once the game is over
         return st
 
     @app.get("/api/play/{sid}")
-    def play_get(sid: str) -> dict:
+    def play_get(sid: str, x_play_token: str | None = Header(None)) -> dict:
         s = _play(play.get, sid)
-        return {**_status(s), **_render_info(s.plugin), "context": play.context(s), "brains": play.brains(s)}
+        return {**_status(s, play.has_token(s, x_play_token)), **_render_info(s.plugin), "context": play.context(s),
+                "brains": play.brains(s), "python": play.python(s)}
 
     @app.get("/api/play/{sid}/view")
     def play_view(sid: str, seat: int, since: int | None = None,
@@ -863,10 +864,10 @@ def create_app(logs_dir: str | Path = "logs", plugins: list[GamePlugin] | None =
                  x_play_token: str | None = Header(None)) -> dict:
         s = _play(play.get, sid)
         _play(play.check_token, s, x_play_token)
-        move = body.get("move")
-        if not _int(body.get("step")) or not (move is None or isinstance(move, dict)):
-            raise HTTPException(400, "step must be an integer and move an object or null")
-        _play(play.bot_move, s, body["step"], move)
+        moves = body.get("moves")
+        if not _int(body.get("step")) or not (moves is None or isinstance(moves, list) and all(isinstance(m, dict) for m in moves)):
+            raise HTTPException(400, "step must be an integer and moves a list of objects or null")
+        _play(play.bot_move, s, body["step"], moves)
         return _status(s)
 
     @app.get("/api/brains/{rel:path}", include_in_schema=False)

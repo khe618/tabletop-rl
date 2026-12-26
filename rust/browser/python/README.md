@@ -1,7 +1,7 @@
 # Python in the player's browser
 
-Reviews of finished games are worked out in the browser of whoever opens them, by the same Python code
-that the server has (`tabletop_rl/ui/browser.py`, `in_page.py`; `static/python.js`, `python_worker.js`).
+Bots think in the browser of a person who plays alone against them, and reviews of finished games are
+worked out in the browser of whoever opens them, by the same Python code that the server has (`tabletop_rl/ui/browser.py`, `in_page.py`; `static/python.js`, `python_worker.js`).
 What that needs lies in `tabletop_rl/ui/static/python`, committed so that neither the site nor its
 visitors depend on another host:
 
