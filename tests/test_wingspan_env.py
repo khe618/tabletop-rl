@@ -404,5 +404,11 @@ def test_a_two_player_network_plays_the_same_at_a_bigger_table(n):
     assert new["pi"][0].shape == (8, spec.action_dim) and (new["pi"][0][:, :two.action_dim] == net["pi"][0]).all()
     first = ACTIONS.index("opponent_first")
     assert all((new["pi"][0][:, a] == net["pi"][0][:, first]).all() for a in range(two.action_dim, spec.action_dim))
+    if n > 3:       # from three players: a part keeps its weights wherever it moves to
+        three = {**net, "trunk": [(w(env_spec(3).obs_dim, 8), w(8))]}
+        moved, at, was = convert(three, n)["trunk"][0][0], obs_layout(n), obs_layout(3)
+        for part in ("turn_of", "lead", "opp2_stats", "further_known"):
+            size = was[part].stop - was[part].start
+            assert np.array_equal(moved[at[part].start:at[part].start + size], three["trunk"][0][0][was[part]]), part
     a, b = params_to_arrays(state_dict_to_params(state_dict(new))), params_to_arrays(new)
     assert a.keys() == b.keys() and all(np.array_equal(a[k], b[k]) for k in a)

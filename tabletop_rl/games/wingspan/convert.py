@@ -2,9 +2,8 @@
 
     python -m tabletop_rl.games.wingspan.convert models/wingspan-v1/latest.npz --players 4 --out runs/w4/start.pt
 
-The first inputs mean the same at every count ("the opponent" is the seat to the
-left) and so do the first answers; the ones a bigger table adds come after them. New
-inputs start with weight 0, so the network plays as it did until training finds a use for
+Inputs and answers are matched by what they mean ("the opponent" is the seat to the left
+at every count). New inputs start with weight 0, so the network plays as it did until training finds a use for
 them. New answers (who goes first) start as copies of "my opponent goes first".
 Give the result to the trainer as ``init_from``.
 """
@@ -17,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from ...rl.agents import load_npz, npz_path, save_npz
-from .env import ACTIONS, PLAYER_COUNTS, env_spec
+from .env import ACTIONS, PLAYER_COUNTS, env_spec, obs_layout
 
 
 def convert(params: dict, players: int) -> dict:
@@ -25,8 +24,12 @@ def convert(params: dict, players: int) -> dict:
     spec = env_spec(players)
     (w, b), *deeper = params["trunk"]
     new = np.zeros((spec.obs_dim, w.shape[1]), w.dtype)
-    k = min(len(w), len(new))
-    new[:k] = w[:k]
+    made_for = next(n for n in PLAYER_COUNTS if env_spec(n).obs_dim == len(w))
+    old = obs_layout(made_for)
+    for name, at in obs_layout(players).items():      # a part per player is longer at a bigger table
+        if name in old:
+            k = min(at.stop - at.start, old[name].stop - old[name].start)
+            new[at.start:at.start + k] = w[old[name].start:old[name].start + k]
     like = ACTIONS.index("opponent_first")
     col = [a if a < params["pi"][1].size else like for a in range(spec.action_dim)]
     return {**params, "trunk": [(new, b), *deeper], "pi": (params["pi"][0][:, col], params["pi"][1][col])}
