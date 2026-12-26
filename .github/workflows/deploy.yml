@@ -25,6 +25,7 @@ jobs:
           timeout 300 python examples/play_vs_bot.py http://127.0.0.1:3200
           docker stats --no-stream
           docker image ls tabletop-rl-site
+          docker compose -p tabletop-rl -f deploy/docker-compose.yml logs -t --no-log-prefix 2>&1 | python3 -I deploy/public_log.py | grep 'Replay viewer'
           test "$(docker inspect -f '{{.RestartCount}} {{.State.OOMKilled}}' tabletop-rl-site-1)" = "0 false"
       - if: always()
         run: docker compose -p tabletop-rl -f deploy/docker-compose.yml logs --tail=50
@@ -38,20 +39,11 @@ jobs:
       group: deploy
       cancel-in-progress: false
     steps:
-      - name: Run the server's deploy script
+      - uses: actions/checkout@v4
+      - run: bash deploy/remote.sh deploy "$GITHUB_SHA"
         env:
           DROPLET_HOST: ${{ secrets.DROPLET_HOST }}
           DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
           DROPLET_KNOWN_HOSTS: ${{ secrets.DROPLET_KNOWN_HOSTS }}
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p ~/.ssh
-          printf '%s\n' "$DROPLET_SSH_KEY" > ~/.ssh/deploy_key
-          printf '%s\n' "$DROPLET_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          # the key can only run the deploy script, which reads the commit sent here
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-              -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
-              "root@${DROPLET_HOST}" "$GITHUB_SHA"
       - name: Check that the site answers
         run: curl -fsS --retry 12 --retry-delay 5 --retry-all-errors --max-time 15 -o /dev/null https://tabletoprl.com/robots.txt
