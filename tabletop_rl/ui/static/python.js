@@ -146,7 +146,10 @@ export async function review(path, job, { page = null, onStep = () => {}, alive 
       await showing;
       whole.done = true;
       keep(key, whole);
-      await offer(path, whole);
+    }
+    if (!whole.sent && await offer(path, whole)) {       // again if it didn't arrive the last time
+      whole.sent = true;
+      keep(key, whole);
     }
     await show(1);
     return true;
@@ -160,13 +163,15 @@ export async function review(path, job, { page = null, onStep = () => {}, alive 
 }
 
 // Give the server the result, for whoever opens the game later. It takes it from its players only.
+// True if it has answered, with a yes or a no.
 async function offer(path, { wins, moves }) {
   const claim = read(`review.claim.${path}`);
-  if (!claim && !(await account).user) return;
+  if (!claim && !(await account).user) return false;
   try {
-    await fetch(url(path), { method: "POST", headers: { "Content-Type": "application/json" },
+    const res = await fetch(url(path), { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ block: { wins, moves }, ...claim }) });
-  } catch { /* it is still shown here */ }
+    return res.status < 500;
+  } catch { return false; /* it is still shown here */ }
 }
 
 // Ask how far the analysis is; `job` in the answer means that it is ours to do.
