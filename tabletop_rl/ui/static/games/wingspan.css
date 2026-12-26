@@ -403,3 +403,18 @@
 :where(.game-wingspan) .slim .snd { flex: none; padding: 6px 0; }
 :where(.game-wingspan) .narrow .told { flex-direction: row; align-items: center; }
 @media (prefers-reduced-motion: reduce) { :where(.game-wingspan) :is(.mv-power, .mv-roll .die) { animation: none; } }
+
+/* the home page: the mats and the question, in a small frame */
+:where(.game-wingspan) .od { position: absolute; right: 4px; bottom: 4px; padding: 0 6px; border-radius: 9px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 600; font-style: normal; line-height: 18px; }
+:where(.game-wingspan).ws-demo :is(.ra, .pl.bird) { position: relative; }
+:where(.game-wingspan).ws-demo .ra .od { background: #fff; color: var(--ink); }
+:where(.game-wingspan).ws-demo .wide { grid-template-columns: minmax(0, 1fr); }
+:where(.game-wingspan).ws-demo .left { padding: 10px 12px 12px; overflow: hidden; }
+:where(.game-wingspan).ws-demo .own { min-height: 0; }
+:where(.game-wingspan).ws-demo .qs { min-height: 38px; align-content: center; overflow: hidden; }
+:where(.game-wingspan).ws-demo :is(.src, .taken) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.game-wingspan).ws-demo .wide .pl .pw { height: 5px; padding: 0; border: 0; font-size: 0; }
+:where(.game-wingspan).ws-demo .p-brown { background: var(--brown); }
+:where(.game-wingspan).ws-demo .p-pink { background: var(--pink); }
+:where(.game-wingspan).ws-demo .p-white { background: #a9b5af; }
+:where(.game-wingspan).ws-demo .src { background: none; }
