@@ -13,13 +13,29 @@ async function get(url) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-async function start({ game, engines, code, network, samples, seconds }) {
-  const [py, numpy, source, weights, ...modules] = await Promise.all([
-    loadPyodide({ indexURL: FILES }), get(`${FILES}numpy.zip`), get(code), get(network), ...engines.map((e) => get(`${FILES}${e}.wasm`))]);
+// What every game needs, once. dense_core has to be there before the first import: rl/npolicy.py
+// looks for it then, and makes do with numpy, which is several times slower, if it isn't.
+let base = null;
+async function boot(code) {
+  const [py, numpy, source, dense] = await Promise.all([
+    loadPyodide({ indexURL: FILES }), get(`${FILES}numpy.zip`), get(code), get(`${FILES}dense_core.wasm`)]);
   const home = py.runPython("import site; site.getsitepackages()[0]");
   for (const zip of [numpy, source]) py.unpackArchive(zip, "zip", { extractDir: home });
-  engines.forEach((e, i) => py.FS.writeFile(`${home}/${e}.abi3.so`, modules[i]));
+  py.FS.writeFile(`${home}/dense_core.abi3.so`, dense);
   page = py.pyimport("tabletop_rl.ui.in_page");
+  return { py, home };
+}
+
+// Makes `bot`. May be asked again, for another game: the last one counts.
+let last = 0;
+async function start({ game, engines, code, network, samples, seconds }) {
+  const turn = ++last;
+  base ??= boot(code);
+  const [{ py, home }, weights, ...modules] = await Promise.all([base, get(network), ...engines.map((e) => get(`${FILES}${e}.wasm`))]);
+  if (turn !== last) return;
+  engines.forEach((e, i) => { if (!py.FS.analyzePath(`${home}/${e}.abi3.so`).exists) py.FS.writeFile(`${home}/${e}.abi3.so`, modules[i]); });
+  py.runPython("import importlib; importlib.invalidate_caches()");
+  bot?.destroy();
   bot = page.Bot(game, weights);
   if (samples) bot.ahead(samples, seconds);
 }
@@ -40,6 +56,7 @@ const does = {
     steps.destroy();
   },
   playOn: ({ table }) => bot.play_on(table),
+  fast: () => page.fast(),
   shown: ({ log, rows, names, block }) => page.shown(log, rows, names, block),
 };
 

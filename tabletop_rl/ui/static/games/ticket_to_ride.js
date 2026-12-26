@@ -1,17 +1,21 @@
 // Ticket to Ride: the table for replays (render) and play (renderPlay). The views come
 // from tabletop_rl/games/ticket_to_ride/plugin.py; ctx is its static data (map, colors,
-// tickets, seats). Everything is drawn here as SVG, no image files.
+// tickets, seats). Everything is drawn here as SVG, no image files; the pictures on the
+// cards are in ticket_to_ride_art.js.
 //
 // A move is a click on the thing itself: a card, a pile, or a route (then on what to
 // pay with). Only moves in view.legal can be clicked. Cities on the seat's open
-// tickets are lit.
+// tickets are lit. Colors are told by color alone, as on the published board, until color
+// blind mode is switched on: then every card and every space of a route has its shape too.
+
+import { backArt, trainArt } from "./ticket_to_ride_art.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 const LOCO = 8;
 
-// A shape for every card, so that no colour is told by its colour alone (24 x 24, drawn in currentColor).
+// Color blind mode: a shape for every color (24 x 24, drawn in currentColor).
 const ICONS = [
   `<path d="M12 3 22 20H2z"/>`,                                                                          // red: triangle
   `<path d="m12 2 10 10-10 10L2 12z"/>`,                                                                 // orange: diamond
@@ -23,7 +27,16 @@ const ICONS = [
   `<path d="M3 3h18v18H3z"/>`,                                                                            // black: square
   `<path fill-rule="evenodd" d="M5 3h3v5h4V6h9v2h-1v8h1v2h-1.200a3 3 0 0 1-5.600 0h-1.400a3 3 0 0 1-5.600 0H3v-2l1-8h1zm10 6v4h3V9z"/>`,   // locomotive
 ];
-const icon = (c, cls = "") => `<svg class="ttr-i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[c]}</svg>`;
+const icon = (c) => `<svg class="ttr-i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[c]}</svg>`;
+
+// The choice is kept in this browser, under a name other games can use too.
+const BLIND = "colorblind.on";
+let blind = false;
+try { blind = localStorage.getItem(BLIND) === "1"; } catch { /* no storage: off */ }
+function setBlind(on) {
+  blind = on;
+  try { if (on) localStorage.setItem(BLIND, "1"); else localStorage.removeItem(BLIND); } catch { /* for this page only */ }
+}
 
 const ui = { box: null, ctx: null, view: null, me: 0, play: false, spectator: false, onAct: null, legal: [], picked: null, allPays: false, keep: new Set(), step: null, opts: {} };
 
@@ -66,7 +79,7 @@ function routeSvg(ctx, view, i, { open, next }) {
   const f = (x) => x.toFixed(1);
   const slots = Array.from({ length: t.length }, (_, k) => {
     const u = (pad + k * (w + gap) + w / 2) / len, [x, y] = at(u), [dx, dy] = along(u), turn = Math.atan2(dy, dx) * 180 / Math.PI;
-    const mark = owner < 0 && t.color != null ? `<g transform="rotate(${f(-turn)}) scale(.34) translate(-12 -12)" class="ttr-slot-i">${ICONS[t.color]}</g>` : "";
+    const mark = blind && owner < 0 && t.color != null ? `<g transform="rotate(${f(-turn)}) scale(.34) translate(-12 -12)" class="ttr-slot-i">${ICONS[t.color]}</g>` : "";
     return `<g transform="translate(${f(x)} ${f(y)}) rotate(${f(turn)})"><rect class="ttr-slot" x="${f(-w / 2)}" y="${-h / 2}" width="${f(w)}" height="${h}" rx="2.5"/>${mark}</g>`;
   }).join("");
   const line = "M" + Array.from({ length: 13 }, (_, k) => at((pad - 2 + (room + 4) * k / 12) / len).map(f)).join("L");
@@ -95,13 +108,20 @@ function mapSvg(ctx, view, me, canBuild, next) {
 }
 
 // ------------------------------------------------------------------ cards and seats
-const card = (ctx, c, { n = null, tag = "div", attrs = "", cls = "" } = {}) =>
-  `<${tag} class="ttr-card ttr-c${c} ${cls}" title="${n == null ? "" : `${n} `}${esc(ctx.cards[c])}" ${attrs}>${icon(c)}<span>${c === LOCO ? "Loco" : esc(cap(ctx.cards[c]))}</span>${n == null ? "" : `<b>${n}</b>`}</${tag}>`;
+const nameOf = (ctx, c) => (c === LOCO ? "Loco" : cap(ctx.cards[c]));
+const shape = (ctx, c, named = true) => (blind ? `<span class="ttr-shape">${icon(c)}${named ? `<span>${esc(nameOf(ctx, c))}</span>` : ""}</span>` : "");
+function card(ctx, c, { n = null, act = null, cls = "" } = {}) {
+  const tag = act == null ? "div" : "button", what = `${n == null ? "" : `${n} `}${ctx.cards[c]}`;
+  return `<${tag} class="ttr-card ttr-c${c}${n > 1 ? " ttr-stack" : ""} ${cls}" title="${esc(cap(what))}" ${act == null ? `role="img" aria-label="${esc(what)}"` : `type="button" data-act="${act}" aria-label="Take ${esc(what)}"`}>${trainArt(c)}${shape(ctx, c)}${n == null ? "" : `<b>${n}</b>`}</${tag}>`;
+}
+const mini = (ctx, c) => `<span class="ttr-mini ttr-c${c}">${trainArt(c)}${shape(ctx, c, false)}</span>`;
 
 function ticketHtml(ctx, c, { pick = null, on = false } = {}) {
   const k = ctx.tickets[c.id];
   const state = c.left === 0 ? "Done" : c.left == null ? "Out of reach" : `${many(c.left, "train")} to go`;
-  const inner = `<span class="ttr-ct">${esc(ctx.cities[k.a].name)}<i>to</i>${esc(ctx.cities[k.b].name)}</span><span class="ttr-cs">${state}</span><b>${k.points}</b>`;
+  const a = ctx.cities[k.a], b = ctx.cities[k.b];
+  const inner = `<svg viewBox="-10 0 1070 720" aria-hidden="true"><path class="tk-land" d="${LAND}"/><path class="tk-way" d="M${a.x} ${a.y}L${b.x} ${b.y}"/><circle class="tk-end" cx="${a.x}" cy="${a.y}" r="58"/><circle class="tk-end" cx="${b.x}" cy="${b.y}" r="58"/></svg>
+    <span><span class="ttr-ct">${esc(a.name)}<i>to</i>${esc(b.name)}</span><span class="ttr-cs">${state}</span></span><b title="${many(k.points, "point")}">${k.points}</b>`;
   const cls = `ttr-ticket${c.left === 0 ? " ttr-done" : c.left == null ? " ttr-lost" : ""}${on ? " ttr-on" : ""}`;
   return pick == null ? `<li class="${cls}" tabindex="0" data-ends="${k.a},${k.b}">${inner}</li>`
     : `<li><button type="button" class="${cls}" aria-pressed="${on}" data-keep="${pick}" data-ends="${k.a},${k.b}">${inner}</button></li>`;
@@ -140,7 +160,10 @@ function promptHtml(ctx, view, legal, me) {
     const t = ctx.routes[ui.picked];
     const pays = paysFor(ctx, legal, ui.picked), short = pays.filter((m) => m.locos === Math.min(...pays.filter((x) => x.color === m.color).map((x) => x.locos)));
     return `<span>Claim ${esc(ctx.cities[t.a].name)} to ${esc(ctx.cities[t.b].name)} for ${many(t.points, "point")}. Pay with</span>
-      ${(ui.allPays ? pays : short).map((m) => `<button type="button" class="ttr-pay ttr-c${m.color}" data-act="${m.index}">${[m.real ? `${icon(m.color)}${m.real} ${esc(ctx.cards[m.color])}` : "", m.locos ? `${icon(LOCO, "ttr-wild")}${many(m.locos, "locomotive")}` : ""].filter(Boolean).join(" + ")}</button>`).join("")}
+      ${(ui.allPays ? pays : short).map((m) => {
+        const what = [m.real ? `${m.real} ${ctx.cards[m.color]}` : "", m.locos ? many(m.locos, "locomotive") : ""].filter(Boolean).join(" and ");
+        return `<button type="button" class="ttr-pay" data-act="${m.index}" aria-label="Pay ${esc(what)}" title="${esc(cap(what))}">${[m.real ? `${m.real} ${mini(ctx, m.color)}` : "", m.locos ? `${m.locos} ${mini(ctx, LOCO)}` : ""].filter(Boolean).join(" + ")}</button>`;
+      }).join("")}
       ${!ui.allPays && short.length < pays.length ? `<button type="button" class="ttr-quiet" data-more>Use more locomotives</button>` : ""}
       <button type="button" class="ttr-quiet" data-cancel>Cancel</button>`;
   }
@@ -175,11 +198,11 @@ function draw() {
     const next = !marked && nextIs("open", c);
     marked ||= next;
     const cls = next ? "ttr-next" : "";
-    return m ? card(ctx, c, { tag: "button", cls, attrs: `type="button" data-act="${m.index}" aria-label="Take ${esc(ctx.cards[c])}"` }) : card(ctx, c, { cls });
+    return card(ctx, c, { cls, act: m?.index });
   }).join("");
   const pile = (kind, label, n) => {
     const m = by(kind), tag = m ? "button" : "div";
-    return `<${tag} class="ttr-pile ttr-p-${kind}${nextIs(kind) ? " ttr-next" : ""}"${m ? ` type="button" data-act="${m.index}"` : ""}><span>${label}</span><b>${n}</b></${tag}>`;
+    return `<${tag} class="ttr-pile ttr-p-${kind}${nextIs(kind) ? " ttr-next" : ""}"${m ? ` type="button" data-act="${m.index}"` : ""}>${backArt(kind)}<span>${label}<b>${n}</b></span></${tag}>`;
   };
   const hand = me?.hand ? me.hand.map((n, c) => (n ? card(ctx, c, { n }) : "")).join("") || `<p class="ttr-none">No cards</p>` : "";
   const tickets = me?.tickets?.length ? `<ul>${me.tickets.map((c) => ticketHtml(ctx, c)).join("")}</ul>` : `<p class="ttr-none">None yet</p>`;
@@ -194,7 +217,8 @@ function draw() {
     <div class="ttr-map">${mapSvg(ctx, view, me, canBuild, nextRoutes)}</div>
     <div class="ttr-prompt${legal.length ? " ttr-yours" : ""}" aria-live="polite">${promptHtml(ctx, view, legal, me)}</div>
     <div class="ttr-seats${view.players.length > 3 ? " ttr-many" : ""}">${view.players.map((_, p) => seatHtml(ctx, view, p, meSeat)).join("")}</div>
-    <section class="ttr-table" aria-label="Cards on the table"><h3>On the table</h3><div class="ttr-row">${market}${pile("deck", "Deck", view.deck)}${pile("tickets", "Tickets", view.ticket_deck)}</div></section>
+    <section class="ttr-table" aria-label="Cards on the table"><h3>On the table</h3><div class="ttr-row">${market}${pile("deck", "Deck", view.deck)}${pile("tickets", "Tickets", view.ticket_deck)}
+      ${demo ? "" : `<button type="button" class="ttr-blind" role="switch" aria-checked="${blind}" data-blind><i></i>Color blind mode</button>`}</div></section>
     ${me ? `<section class="ttr-hand"><h3>${ui.play ? "Your cards" : `Cards: ${esc(ctx.seats[meSeat].name)}`}</h3><div class="ttr-row">${hand}</div></section>
     ${offer || `<section class="ttr-tickets"><h3>${ui.play ? "Your tickets" : "Tickets"}</h3>${tickets}</section>`}` : ""}
   </div>`;
@@ -250,7 +274,7 @@ function pick(route) {
 function click(e) {
   const near = nearest(e);
   if (near != null) { pick(near); return; }
-  const el = e.target.closest("[data-act], [data-keep], [data-more], [data-cancel], [data-seat], [data-route][role=button]");
+  const el = e.target.closest("[data-act], [data-keep], [data-more], [data-cancel], [data-blind], [data-seat], [data-route][role=button]");
   if (!el) return;
   if (el.dataset.act != null) {
     const act = ui.onAct;
@@ -266,7 +290,11 @@ function click(e) {
     draw();
     ui.box.querySelector(".ttr-prompt [data-act]")?.focus();
   } else if (el.dataset.cancel != null) { ui.picked = null; draw(); }
-  else if (el.dataset.seat != null) { ui.me = +el.dataset.seat; draw(); }
+  else if (el.dataset.blind != null) {
+    setBlind(!blind);
+    draw();
+    ui.box.querySelector("[data-blind]")?.focus();
+  } else if (el.dataset.seat != null) { ui.me = +el.dataset.seat; draw(); }
   else pick(+el.dataset.route);
 }
 

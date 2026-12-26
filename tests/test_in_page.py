@@ -108,7 +108,7 @@ def test_a_review_made_by_two_workers(site):
     url = f"/api/analysis/{s.log_path}"
     got = c.get(url, params={"here": 1}).json()
     job = got["job"]
-    assert got["state"] == "yours" and job["engines"] == ["wonders_core", "dense_core"]
+    assert got["state"] == "yours" and job["engines"] == ["wonders_core"]
     network, code = c.get(job["network"]), c.get(job["code"])
     assert network.status_code == code.status_code == 200 and "immutable" in network.headers["cache-control"]
 
@@ -229,3 +229,73 @@ def test_which_games_think_in_the_page(tmp_path):
     assert play.python(table_for(play, "seven_wonders", [make_env("seven_wonders").scripted_names[0], bot]))
     assert play.python(table_for(play, "wingspan")) is None          # doesn't think ahead
     assert play.python(table_for(play, "patchwork")) is None         # has its own engine for pages
+
+
+def test_what_a_page_loads_before_the_game(tmp_path):
+    """The same as the game will ask for: then the page has it already."""
+    app = create_app(tmp_path, runs_dir=ROOT / "models")
+    c, play = TestClient(app), app.state.play
+    for game in ("splendor", "patchwork", "wingspan"):
+        s = table_for(play, game)
+        got = c.get("/api/play/ahead", params={"game": game, "bot": play.bots(game)[0]["id"], "players": len(s.seats)}).json()
+        assert got["python"] == play.python(s) and got["brains"] == play.brains(s)[:1]
+        assert bool(got["python"]) == (game == "splendor") and bool(got["brains"]) == (game == "patchwork")
+    assert c.get("/api/play/ahead", params={"game": "splendor", "bot": "agent:nobody/latest.npz"}).status_code == 400
+
+
+def test_a_slow_start_costs_a_page_one_move():
+    bot = Bot("splendor", browser.network(ROOT / "models/splendor-v2/latest.npz")[0])
+    bot.ahead(1, 0.0)
+    env, look, rests = make_env("splendor"), bot.look, []
+    env.reset(3)
+    p, = env.to_act()
+    for _ in range(12):
+        look._rest = 0
+        assert look.think(env, p, np.zeros(env.spec.action_dim, np.float32), random.Random(1)) is None
+        rests.append(look._rest)
+    assert rests[:6] == [1, 2, 4, 8, 16, 20] and rests[-1] == 20
+    look.seconds, look._rest = 30.0, 0
+    assert look.think(env, p, np.zeros(env.spec.action_dim, np.float32), random.Random(1)) is not None and look._again == 0
+
+
+@pytest.mark.parametrize("game, n", [("seven_wonders", 4), ("splendor", 2), ("carcassonne", 5)])
+def test_a_table_of_another_size(tmp_path, monkeypatch, game, n):
+    play = create_app(tmp_path, runs_dir=ROOT / "models").state.play
+    s = play.new(game, [{"kind": "human"}] + [{"kind": "bot", "bot": play.bots(game, n)[0]["id"]}] * (n - 1), seed=5)
+    if 0 not in s.env.to_act():
+        pytest.skip("a bot goes first")
+    while "thinking" not in play.status(s):
+        play.act(s, 0, int(np.flatnonzero(s.env.legal_mask(0))[0]), browser=True)
+    needs = play.python(s)
+    bot = Bot(game, browser.network(play.agents.resolve(needs["network"].split("/network/")[1].split("?")[0]))[0])
+    bot.ahead(1, 5.0)
+    for table in (s, play.restore(json.loads(json.dumps({**play.dump(s), "options": {}})))):
+        t = play.status(table, private=True)["thinking"]
+        play.bot_move(table, t["step"], json.loads(bot.play_on(json.dumps(t["table"]))))
+        assert "thinking" not in play.status(table) and table.moves == bot.moves
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_worker_runs_networks_fast(tmp_path):
+    """static/python_worker.js (only Node wants a path where pages have a URL), for one game and then another."""
+    (tmp_path / "code.zip").write_bytes(browser.code()[0])
+    asks = []
+    for game, model in (("splendor", "splendor-v2"), ("azul", "azul-v2")):
+        (tmp_path / model).write_bytes(browser.network(ROOT / f"models/{model}/latest.npz")[0])
+        env = make_env(game)
+        table = {"options": {}, "seed": 5, "moves": [], "chosen": {}, "bots": list(range(env.spec.n_players))}
+        asks += [("start", {"game": game, "engines": [browser.engine(game)], "code": str(tmp_path / "code.zip"),
+                            "network": str(tmp_path / model), "samples": 1, "seconds": 9}),
+                 ("fast", None), ("playOn", {"table": json.dumps(table)})]
+    (tmp_path / "asks.json").write_text(json.dumps(asks))
+    (tmp_path / "python").symlink_to(browser.FILES)
+    code = (browser.FILES.parent / "python_worker.js").read_text(encoding="utf-8")
+    assert "indexURL: FILES" in code
+    (tmp_path / "worker.mjs").write_text(code.replace("indexURL: FILES", f"indexURL: {json.dumps(str(browser.FILES) + '/')}"), encoding="utf-8")
+    out = subprocess.run(["node", ROOT / "tests/worker.mjs", tmp_path / "worker.mjs", tmp_path / "asks.json"],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr[-3000:]
+    replies = json.loads(out.stdout)
+    assert not [r["error"] for r in replies if "error" in r]
+    assert replies[1]["reply"] is replies[4]["reply"] is True
+    assert json.loads(replies[2]["reply"]) and json.loads(replies[5]["reply"])
