@@ -15,12 +15,13 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from tabletop_rl.games.carcassonne import PLUGIN, agent as ag, analysis  # noqa: E402
-from tabletop_rl.games.carcassonne.env import KINDS, OBS_DIM  # noqa: E402
+from tabletop_rl.games.carcassonne.env import KINDS, OBS_DIM, PLAYER_COUNTS, CarcassonneEnv  # noqa: E402
 from tabletop_rl.rl.env import GameEnv, make_env, random_rollout  # noqa: E402
 from tabletop_rl.ui.app import create_app  # noqa: E402
 
 GAME = "carcassonne"
-MODEL = Path(__file__).resolve().parents[1] / "models/carcassonne-v1/latest.npz"
+MODELS = Path(__file__).resolve().parents[1] / "models"
+BOTS = {n: MODELS / f"carcassonne{'' if n == 3 else f'-{n}p'}-v1/latest.npz" for n in PLAYER_COUNTS}
 
 
 def layers(seed: int = 0) -> list[tuple[np.ndarray, np.ndarray]]:
@@ -29,8 +30,8 @@ def layers(seed: int = 0) -> list[tuple[np.ndarray, np.ndarray]]:
     return [(rng.normal(0, .3, d).astype(np.float32), np.zeros(d[1], np.float32)) for d in dims]
 
 
-def played(seed: int = 3, bot: str = "planner"):
-    env, rng = make_env(GAME), random.Random(seed)
+def played(seed: int = 3, bot: str = "planner", players: int = 3):
+    env, rng = CarcassonneEnv(n_players=players), random.Random(seed)
     env.reset(seed)
     policy = env.scripted(bot)
     while not env.done:
@@ -40,26 +41,28 @@ def played(seed: int = 3, bot: str = "planner"):
 
 
 # ------------------------------------------------------------------ game reviews
-def test_futures_can_be_played_to_the_end():
-    env, net = played(5), tc.Net(layers())
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_futures_can_be_played_to_the_end(n):
+    env, net = played(5, players=n), tc.Net(layers())
     actions = [a for _, a in env.history]
     env.reset(5)
     for a in actions[:-40]:
         env.step({env.to_act()[0]: a})
     first = env.game.legal()[:2]
     x = net.outlook(env.game, first, 72, 3, 1)
-    assert x.shape == (2, 3, 3, 3) and (x[..., 2] == -1).all() and np.allclose(x[..., 0].sum(-1), 1)
+    assert x.shape == (2, 3, n, 3) and (x[..., 2] == -1).all() and np.allclose(x[..., 0].sum(-1), 1)
     assert (x == net.outlook(env.game, first, 72, 3, 1)).all()
-    x = net.outlook(env.game, [-1], 3, 3, 1)
+    x = net.outlook(env.game, [-1], n, 3, 1)
     left = env.view()["left"]
-    assert sorted(x[0, 0, :, 2]) == [left - 3, left - 2, left - 1]     # all three have moved
+    assert sorted(x[0, 0, :, 2]) == list(range(left - n, left))     # all have moved
     with pytest.raises(ValueError):
         net.outlook(env.game, [9999], 3, 1, 1)
 
 
-def test_reviews(monkeypatch):
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_reviews(monkeypatch, n):
     monkeypatch.setattr(analysis, "CHANCES", 2)
-    env = played(2)
+    env = played(2, players=n)
     log = env.export_log()
     legal = {}
     env.reset(2)
@@ -79,10 +82,11 @@ def test_reviews(monkeypatch):
         assert min(x[1] for x in worth.values()) == 0 and str(log["actions"][i][1]) in worth
 
 
-def test_win_chances_match_how_games_end():
-    """The site's network, on games ``FIT`` wasn't made from."""
-    rows = ag.load(MODEL).trace(100, 77)
-    p = 1 / (1 + np.exp(-analysis.features(*rows[:, :3].T.astype(float)) @ np.array(analysis.FIT[3])))
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_win_chances_match_how_games_end(n):
+    """The site's networks, on games ``FIT`` wasn't made from."""
+    rows = ag.load(BOTS[n]).trace(100, 77, n)
+    p = 1 / (1 + np.exp(-analysis.features(*rows[:, :3].T.astype(float)) @ np.array(analysis.FIT[n])))
     for lo, hi in ((0, .15), (.15, .5), (.5, .85), (.85, 1)):
         m = (p >= lo) & (p < hi)
         assert abs(p[m].mean() - rows[m, 3].mean()) < 0.1
@@ -100,25 +104,33 @@ def test_random_games_through_the_protocol():
         assert all(sum(s[k] for k in tc.CATEGORIES) == s["total"] for s in scores)
 
 
-def test_masks_and_observations():
-    env, rng = make_env(GAME), random.Random(0)
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_masks_and_observations(n):
+    env, rng = CarcassonneEnv(n_players=n), random.Random(0)
     env.reset(11)
     phases = set()
     while not env.done:
         (p,), v = env.to_act(), env.view()
         phases.add(v["phase"])
         mask = env.legal_mask(p)
-        assert not any(env.legal_mask(q).any() for q in range(3) if q != p)
+        assert not any(env.legal_mask(q).any() for q in range(n) if q != p)
         assert mask.sum() == (len(v["places"]) if v["phase"] == "lay" else 1 + len(v["parts"]))
-        for q in range(3):
+        for q in range(n):
             o = env.observe(q)
             assert o.shape == (OBS_DIM,) and o.dtype == np.float32 and np.isfinite(o).all()
         with pytest.raises(ValueError):
-            env.step({(p + 1) % 3: 0})
+            env.step({(p + 1) % n: 0})
         with pytest.raises(ValueError):
             env.step({p: tc.N_ACTIONS})
         env.step({p: int(rng.choice(np.flatnonzero(mask)))})
     assert phases == {"lay", "settle"}
+
+
+def test_only_two_to_five_players():
+    assert PLAYER_COUNTS == (2, 3, 4, 5)
+    for n in (1, 6):
+        with pytest.raises(ValueError):
+            CarcassonneEnv(n_players=n)
 
 
 def test_a_seed_and_the_actions_give_the_same_game():
@@ -139,15 +151,16 @@ def test_the_view_does_not_tell_the_draw_order():
 
 
 # ------------------------------------------------------------------ the bot
-def test_the_network_plays_as_torch_trains_it():
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_the_network_plays_as_torch_trains_it(n):
     torch = pytest.importorskip("torch")
     from tabletop_rl.games.carcassonne.train import Config, Games, Values, batch
     net = Values(Config(token=8, place=6, head=(12, 8)))
     torch.nn.init.normal_(net.head[2].weight)
-    env, rng, player = make_env(GAME), random.Random(0), tc.Net(net.layers())
+    env, rng, player = CarcassonneEnv(n_players=n), random.Random(0), tc.Net(net.layers())
     env.reset(2)
     while not env.done:
-        for p in range(3):
+        for p in range(n):
             g, t, h = env.game.features(p)
             row = Games((g[None], t, [len(t)], h, [len(h)], np.zeros((1, 2), np.float32)))
             row.rows[0].items, row.rows[1].items = t, h     # half precision is for training: compare in full
@@ -156,25 +169,35 @@ def test_the_network_plays_as_torch_trains_it():
         env.step({env.to_act()[0]: rng.choice(env.game.legal())})
 
 
-@pytest.mark.parametrize("ahead", [0.0, 0.2])
-def test_training_runs_and_resumes(tmp_path, ahead):
+@pytest.mark.parametrize("ahead,players", [(0.0, 3), (0.2, 3), (0.0, 2), (0.2, 5)])
+def test_training_runs_and_resumes(tmp_path, ahead, players):
     pytest.importorskip("torch")
     from tabletop_rl.games.carcassonne.train import Config, Run
-    c = Config(token=8, place=6, head=(12, 8), start_games=4, games=2, batch=64, test_every=1000, threads=2, ahead=ahead, sims=2, top=3)
+    c = Config(players=players, token=8, place=6, head=(12, 8), start_games=4, games=2, batch=64, test_every=1000, threads=2, ahead=ahead, sims=2, top=3)
     run = Run(tmp_path, c, resume=False)
     assert run.round()["games"] == 4
     m = run.round()
     assert m["games"] == 6 and ("loss_compared" in m) == (ahead > 0)
     again = Run(tmp_path, c, resume=True)
     assert again.round()["round"] == 3
-    r = ag.strength(ag.load(tmp_path / "latest.npz"), "random", 6)
+    r = ag.strength(ag.load(tmp_path / "latest.npz"), "random", 6, players=players)
     assert 0 <= r["first"] <= 100
     assert len((tmp_path / "metrics.jsonl").read_text().splitlines()) == 3
 
 
-@pytest.mark.parametrize("sims", [0, 2])
-def test_the_agent_chooses_legal_moves(sims):
-    env, rng = make_env(GAME), random.Random(1)
+def test_training_goes_on_from_another_bot(tmp_path):
+    pytest.importorskip("torch")
+    from tabletop_rl.games.carcassonne.train import Config, Run
+    ag.save(tmp_path / "bot.npz", layers(), 10)
+    run = Run(tmp_path / "r", Config(players=4, token=8, place=6, head=(12, 8), games=2, batch=64, threads=2), False, tmp_path / "bot.npz")
+    for (w, b), (v, c) in zip(run.net.layers(), layers()):
+        assert (w == v).all() and (b == c).all()
+    assert run.round()["games"] == 2                 # self-play at once, no planner games
+
+
+@pytest.mark.parametrize("sims,n", [(0, 3), (2, 3), (2, 2), (2, 4), (2, 5)])
+def test_the_agent_chooses_legal_moves(sims, n):
+    env, rng = CarcassonneEnv(n_players=n), random.Random(1)
     bot = ag.Agent(tc.Net(layers()), sims=sims)
     env.reset(8)
     for _ in range(12):
@@ -200,8 +223,9 @@ def test_wrong_weights_are_refused():
 
 
 # ------------------------------------------------------------------ the site
-def test_replay_views_and_words():
-    log = played().export_log(players=["A", "B", "C"])
+@pytest.mark.parametrize("n", PLAYER_COUNTS)
+def test_replay_views_and_words(n):
+    log = played(players=n).export_log(players=list("ABCDE"[:n]))
     log = json.loads(json.dumps(log))
     views = PLUGIN.views(log)
     assert len(views) == len(log["actions"]) + 1
@@ -209,7 +233,8 @@ def test_replay_views_and_words():
     final = PLUGIN.final(log)
     total = next(r for r in final["rows"] if r.get("total"))["values"]
     assert total == [s["total"] for s in log["final"]] == [p["score"] for p in views[-1]["players"]]
-    assert [sum(r["values"][p] for r in final["rows"] if not r.get("total")) for p in range(3)] == total
+    assert [sum(r["values"][p] for r in final["rows"] if not r.get("total")) for p in range(n)] == total
+    assert sorted(final["placing"]) == list(range(n)) and len(PLUGIN.context(log)["seats"]) == n
     assert total[final["placing"][0]] == max(total)
     assert "places" not in views[0] and all(v["title"] and v["events"] for v in views)
 
@@ -225,15 +250,18 @@ def test_every_choice_has_its_own_label():
             env.step({env.to_act()[0]: rng.choice(legal)})
 
 
-def test_a_game_on_the_site(tmp_path):
+@pytest.mark.parametrize("n", [2, 3, 5])
+def test_a_game_on_the_site(tmp_path, n):
     run = tmp_path / "runs" / "t"
     run.mkdir(parents=True)
-    ag.save(run / "latest.npz", layers(), 10)
+    ag.save(run / "latest.npz", layers(), 10, players=n)
     client = TestClient(create_app(tmp_path / "logs", runs_dir=tmp_path / "runs"))
-    bots = [b["id"] for b in client.get("/api/play/bots", params={"game": GAME}).json()]
+    bots = [b["id"] for b in client.get("/api/play/bots", params={"game": GAME, "players": n}).json()]
+    others = [b["id"] for b in client.get("/api/play/bots", params={"game": GAME, "players": 4}).json()]
+    assert others == list(tc.BOT_NAMES)
     assert bots == ["agent:t/latest.npz", *tc.BOT_NAMES]
     r = client.post("/api/play/new", json={"game": GAME, "seats": [
-        {"kind": "human", "name": "Ann"}, {"kind": "bot", "bot": bots[0]}, {"kind": "bot", "bot": "greedy"}]}).json()
+        {"kind": "human", "name": "Ann"}, {"kind": "bot", "bot": bots[0]}, *[{"kind": "bot", "bot": "greedy"}] * (n - 2)]}).json()
     sid, auth = r["id"], {"X-Play-Token": r["token"]}
     done = False
     while not done:
@@ -248,6 +276,16 @@ def test_a_game_on_the_site(tmp_path):
     rows = [r for rs in log["annotations"].values() for r in rs]
     assert {r["seat"] for r in rows} == {0, 1}
     assert all(sum(m["chosen"] for m in r["moves"]) == 1 for r in rows)
+
+
+def test_the_site_has_a_bot_for_every_count(tmp_path):
+    client = TestClient(create_app(tmp_path / "logs", runs_dir=MODELS))
+    for n in PLAYER_COUNTS:
+        first = client.get("/api/play/bots", params={"game": GAME, "players": n}).json()[0]
+        assert first["kind"] == "agent" and first["players"] == [n]
+        bot, env = client.app.state.play.agents.agent(first["id"].removeprefix("agent:"))[0], CarcassonneEnv(n_players=n)
+        env.reset(1)
+        assert env.legal_mask(0)[bot.act(env, 0, random.Random(0))]
 
 
 def test_kinds_cover_72_tiles():

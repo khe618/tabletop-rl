@@ -1,0 +1,17 @@
+{
+  "game": "dominion",
+  "env_kwargs": {"varied": 0.6},
+  "workers": 4,
+  "envs_per_worker": 128,
+  "games_per_iter": 512,
+  "items": [[52, 33, 71, [0, 33, 66]]],
+  "item_width": 64,
+  "hidden": [256, 256],
+  "lr": 0.001,
+  "minibatch": 4096,
+  "epochs": 2,
+  "ent_coef": 0.03,
+  "ent_coef_final": 0.012,
+  "ent_anneal_iters": 1500,
+  "ckpt_every": 100
+}

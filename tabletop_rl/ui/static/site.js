@@ -2,7 +2,7 @@
 // Everything about a game comes from /api/games, so a new game appears on
 // each page as soon as its plugin has an `about`.
 
-import { $, esc, fetchLogs, replayHref } from "./common.js";
+import { esc, fetchLogs, replayHref } from "./common.js";
 import { movesHtml } from "./chart.js";
 
 export async function getJSON(url) {
@@ -22,14 +22,14 @@ export const stepName = (view) => String(view.title || "").split(" · ").slice(0
 export const percent = (p) => (p > 0.99 && p < 1 ? "over 99%" : p < 0.01 ? "under 1%" : `${Math.round(p * 100)}%`);
 export const LOAD_ERROR = "The server may be waking up; reload in a few seconds.";
 
-// The listed games, the featured one first; also fills the footer's credits.
+// The listed games, the featured one first.
 export async function listedGames() {
   const games = (await getJSON("/api/games")).filter((g) => g.about);
   games.sort((x, y) => !!y.about.featured - !!x.about.featured);
-  if ($("credits")) $("credits").innerHTML = games.map((g) => creditHtml(g)).join("");
   return games;
 }
 
+// Who made a game, and its official rules: in the footer of the game's own page.
 export function creditHtml({ about }) {
   if (!about.credit) return "";
   return `<p>${esc(about.credit)}${about.official_rules ? ` <a href="${esc(about.official_rules)}" rel="noopener">Official rules</a>` : ""}</p>`;

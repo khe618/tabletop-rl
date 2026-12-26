@@ -10,12 +10,13 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 - `rust/ttr_core`: the Ticket to Ride rules in Rust, for the same two uses.
 - `tabletop_rl/games/splendor`: Splendor (base game), for 2 to 4 players: its rules, environment, scripted bots and UI plugin in Python.
 - `rust/splendor_core`: the same Splendor rules in Rust, for training and for the bots' thinking ahead.
-- `tabletop_rl/games/carcassonne`: Carcassonne, the base game with its original rules and our own artwork, for three players: its environment, bot, trainer and UI plugin. The rules are only in Rust, in `rust/carcassonne_core`.
+- `tabletop_rl/games/carcassonne`: Carcassonne, the base game with its original rules and our own artwork, for two to five players: its environment, bot, trainer and UI plugin. The rules are only in Rust, in `rust/carcassonne_core`.
 - `tabletop_rl/games/patchwork`: Patchwork, for two players: its environment, bot, trainer (on tree search) and UI plugin. The rules are only in Rust, in `rust/patchwork_core`.
 - `tabletop_rl/games/azul`: Azul (base game) for 2 to 4 players; its environment, UI plugin and a trainer that learns from tree search (`train.py`).
 - `tabletop_rl/games/catan`: Catan, the base game, for three or four players, with our own artwork: its environment, bot and UI plugin. The rules are only in Rust, in `rust/catan_core`.
 - `rust/azul_core`: the Azul rules for 2 to 4 players, scripted bots and tree search in Rust. There is no Python version.
-- `tabletop_rl/games/wingspan`: Wingspan (base game) for two: its environment, UI plugin and our own bird paintings. The rules are only in Rust, in `rust/wingspan_core`.
+- `tabletop_rl/games/dominion`: Dominion (the base game, second edition) for two to four players, with our own artwork: its environment, bot and UI plugin. The rules are only in Rust, in `rust/dominion_core`.
+- `tabletop_rl/games/wingspan`: Wingspan (base game) for two to five: its environment, UI plugin and our own bird paintings. The rules are only in Rust, in `rust/wingspan_core`.
 - `tabletop_rl/games/toy`: a tiny test game that proves the pipeline is game-agnostic.
 
 ## Common commands (from the repo root, with `.venv`)
@@ -27,7 +28,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 | Train Ticket to Ride | `python -m tabletop_rl.games.ticket_to_ride.clone --out runs/ttr_clone.pt`, then `python -m tabletop_rl.rl.train --game ticket_to_ride --run-dir runs/ttr3 --minutes 112 --workers 4 --envs-per-worker 64 --games-per-iter 1024 --set init_from='"runs/ttr_clone.pt"' --set epochs=3 --set minibatch=8192 --set ent_coef=0.006 --set ent_coef_final=0.002 --set ent_anneal_iters=300 --set eval_every=10` (add `--resume` to go on; ttr3 ran six such stretches, with `--set lr=0.0002` from the third and `0.0001` from the fifth) |
 | Train Ticket to Ride for 2, 4 or 5 players from the 3-player bot | `python -m tabletop_rl.games.ticket_to_ride.convert models/ttr3/latest.npz 4 runs/ttr4.pt`, then `python -m tabletop_rl.rl.train --game ticket_to_ride --run-dir runs/ttr3-4p --minutes 25 --workers 4 --envs-per-worker 64 --games-per-iter 2048 --set env_kwargs='{"n_players": 4}' --set init_from='"runs/ttr4.pt"' --set epochs=1 --set lr=0.0002 --set ent_coef=0.003 --set max_opp_seats=3` |
 | Head start from a scripted bot | `python -m tabletop_rl.rl.clone --game splendor --bot planner --out runs/splendor_clone.pt`, then train with `--set init_from='"runs/splendor_clone.pt"'` |
-| Train Carcassonne's bot, which has its own trainer | `python -m tabletop_rl.games.carcassonne.train --run-dir runs/carcassonne --minutes 60 [--resume]` |
+| Train Carcassonne's bot, which has its own trainer | `python -m tabletop_rl.games.carcassonne.train --run-dir runs/carcassonne --minutes 60 [--resume]`; for 4 players, add `--set players=4 --start models/carcassonne-v1/latest.npz` |
 | Train Patchwork's bot, which has its own trainer | `python -m tabletop_rl.games.patchwork.train --run-dir runs/patchwork --minutes 60` (run it again to go on) |
 | Train Azul on its look-ahead | `python -m tabletop_rl.games.azul.train --run-dir runs/azul --minutes 60` (run it again to go on) |
 | Start another table size of 7 Wonders from a trained bot | `python -m tabletop_rl.games.seven_wonders.convert models/v2/latest.npz 4 runs/w4/start.pt`, then `rl.train` with `--set 'env_kwargs={"n_players":4}'` and `--set 'init_from="runs/w4/start.pt"'` (and the same `hidden` and `blocks`) |
@@ -36,7 +37,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 | Training curves | `python -m tabletop_rl.rl.curves runs/v1` writes `runs/v1/curves.html` |
 | Site, viewer + play | `python -m tabletop_rl.ui --port 8077`, then open http://127.0.0.1:8077/ (games are played at `/play`, replays open from `/watch`) |
 
-The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`. For Splendor it is `-m rust/splendor_core/Cargo.toml`, for Ticket to Ride `-m rust/ttr_core/Cargo.toml`. Carcassonne, Patchwork, Azul, Catan and Wingspan need their own, `rust/carcassonne_core`, `rust/patchwork_core`, `rust/azul_core`, `rust/catan_core` and `rust/wingspan_core`, to be there at all.
+The Rust engine is built with `maturin develop --release -m rust/wonders_core/Cargo.toml`; see `rust/wonders_core/README.md`. For Splendor it is `-m rust/splendor_core/Cargo.toml`, for Ticket to Ride `-m rust/ttr_core/Cargo.toml`. Carcassonne, Patchwork, Azul, Catan, Dominion and Wingspan need their own, `rust/carcassonne_core`, `rust/patchwork_core`, `rust/azul_core`, `rust/catan_core`, `rust/dominion_core` and `rust/wingspan_core`, to be there at all.
 
 ## Playing from code, adding a game
 

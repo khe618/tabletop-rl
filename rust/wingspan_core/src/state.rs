@@ -6,17 +6,21 @@
 //!
 //! | Cards | Seen by |
 //! |---|---|
-//! | tray, `discard`, birds on mats, `tucked_seen` | both |
-//! | `hand[p]`, `tucked_hand[p]` | p; the other seat only those also in `shown[p]` |
+//! | tray, `discard`, birds on mats, `tucked_seen` | all |
+//! | `hand[p]`, `tucked_hand[p]` | p; the other seats only those also in `shown[p]` |
 //! | `tucked_deck[p]`, the deck | nobody |
-//! | `draft` | the player choosing; the other seat only those in `draft_seen` |
-//! | `dealt`, `dealt_bonus`, `setup`, and in setup also `hand`, `food`, `bonus` | that player alone, until both have finished |
+//! | `draft` | the active player and those who have picked or are picking; the others only those in `draft_seen` |
+//! | `dealt`, `dealt_bonus`, `setup`, and in setup also `hand`, `food`, `bonus` | that player alone, until all have finished |
 //! | `bonus[p]`, `bonus_seen[p]` | p |
 //!
-//! `unseen_by(p)` puts these together. `shown[p]` holds cards the other seat
-//! knows went to p's hand and hasn't seen again: after a hidden tuck they may
-//! be in the hand or under a bird. `flow[p]` is what the other seat saw of the
+//! `unseen_by(p)` puts these together. `shown[p]` holds cards the other seats
+//! know went to p's hand and haven't seen again: after a hidden tuck they may
+//! be in the hand or under a bird. `flow[p]` is what the other seats saw of the
 //! order of draws and tucks, which limits where they can be (`redeal.rs`).
+//!
+//! With three or more players a card can be known to some of the others only: one
+//! picked from a draft that those who picked before saw lying there. It counts as
+//! unseen for all of them, so a bot forgets that much, and never knows too much.
 
 use crate::answer::Mask;
 use crate::data::{bird, data, Bird, BirdSet, Color, Effect, Power, N_BIRDS, N_BONUS, N_FOODS, OPTIONAL};
@@ -30,8 +34,11 @@ pub const COLUMNS: u8 = 5;
 pub const EGG_COST: [u8; 5] = [0, 1, 1, 2, 2];
 /// Turns per player in each round.
 pub const TURNS: [u8; 4] = [8, 7, 6, 5];
-/// The deepest any game gets is 5: powers follow one another, they don't nest.
-pub const MAX_STACK: usize = 8;
+pub const MIN_PLAYERS: usize = 2;
+pub const MAX_PLAYERS: usize = 5;
+/// The deepest a game gets is 5 with two players and 9 with five, each of whom
+/// may have to react or pick: powers follow one another, they don't nest.
+pub const MAX_STACK: usize = 12;
 
 /// One place of a mat. Cached food is a number: each caching bird takes one type.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,7 +122,7 @@ pub enum Step {
     GainFood { p: u8, slot: u8, foods: u8, n: u8 },
     GiveFood { p: u8, slot: u8, may: bool },
     DiscardEgg { p: u8, slot: u8, may: bool },
-    DraftPick { p: u8, slot: u8, first: bool },
+    DraftPick { p: u8, slot: u8 },
     KeepBonus { p: u8, slot: u8, n: u8 },
     PlayAnother { p: u8, slot: u8, h: u8 },
     Repeat { p: u8, slot: u8, may: bool },
@@ -123,7 +130,7 @@ pub enum Step {
     DiscardCard { p: u8, n: u8 },
 }
 
-/// Entries of `State::flow` that aren't a card's id: a card the other seat didn't
+/// Entries of `State::flow` that aren't a card's id: a card the other seats didn't
 /// see came to the hand, one was tucked unseen, and one of the unseen was shown.
 pub const FLOW_CARD: u8 = 200;
 pub const FLOW_TUCK: u8 = 201;
@@ -137,6 +144,8 @@ pub const SET_UP: u8 = 3;
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
     pub rng: Rng,
+    /// Players, 2 to 5. Seats from here on hold nothing in the arrays below.
+    pub n: u8,
     pub strong_birds: bool,
     /// 0 to 3; 4 when the game is over.
     pub round: u8,
@@ -144,28 +153,28 @@ pub struct State {
     /// Whose turn it is.
     pub active: u8,
     /// Turns each player has left this round.
-    pub cubes: [u8; 2],
+    pub cubes: [u8; MAX_PLAYERS],
     /// 0 choosing birds, 1 food, 2 a bonus card, `SET_UP`.
-    pub setup: [u8; 2],
-    pub dealt: [BirdSet; 2],
-    pub dealt_bonus: [u32; 2],
+    pub setup: [u8; MAX_PLAYERS],
+    pub dealt: [BirdSet; MAX_PLAYERS],
+    pub dealt_bonus: [u32; MAX_PLAYERS],
     /// Food still to discard in setup.
-    pub owed: [u8; 2],
+    pub owed: [u8; MAX_PLAYERS],
 
-    pub hand: [BirdSet; 2],
-    pub shown: [BirdSet; 2],
-    /// Each hand as the other seat follows it: cards in (by id if seen), and tucks.
+    pub hand: [BirdSet; MAX_PLAYERS],
+    pub shown: [BirdSet; MAX_PLAYERS],
+    /// Each hand as the other seats follow it: cards in (by id if seen), and tucks.
     /// Without a hidden tuck it is just the cards now in the hand.
-    pub flow: [[u8; MAX_FLOW]; 2],
-    pub flow_len: [u8; 2],
-    pub food: [[u8; N_FOODS]; 2],
-    pub board: [[Place; N_PLACES]; 2],
+    pub flow: [[u8; MAX_FLOW]; MAX_PLAYERS],
+    pub flow_len: [u8; MAX_PLAYERS],
+    pub food: [[u8; N_FOODS]; MAX_PLAYERS],
+    pub board: [[Place; N_PLACES]; MAX_PLAYERS],
     /// Birds in each habitat.
-    pub count: [[u8; 3]; 2],
-    /// Tucked cards both players saw (hunting), from the hand, unseen from the deck.
-    pub tucked_seen: [BirdSet; 2],
-    pub tucked_hand: [BirdSet; 2],
-    pub tucked_deck: [BirdSet; 2],
+    pub count: [[u8; 3]; MAX_PLAYERS],
+    /// Tucked cards all players saw (hunting), from the hand, unseen from the deck.
+    pub tucked_seen: [BirdSet; MAX_PLAYERS],
+    pub tucked_hand: [BirdSet; MAX_PLAYERS],
+    pub tucked_deck: [BirdSet; MAX_PLAYERS],
 
     /// The top card is `deck[deck_len - 1]`; places past the end hold `NONE`.
     pub deck: [u8; N_BIRDS],
@@ -177,19 +186,19 @@ pub struct State {
     pub draft: BirdSet,
     pub draft_seen: BirdSet,
 
-    pub bonus: [u32; 2],
+    pub bonus: [u32; MAX_PLAYERS],
     pub bonus_deck: [u8; N_BONUS],
     pub bonus_len: u8,
     pub bonus_discard: u32,
     /// Drawn with a power, one to be kept.
     pub bonus_offer: u32,
     /// Every bonus card the player has ever held or been offered.
-    pub bonus_seen: [u32; 2],
+    pub bonus_seen: [u32; MAX_PLAYERS],
 
     /// Dice in the birdfeeder by face; the others are outside.
     pub dice: [u8; 6],
     pub goals: [u8; 4],
-    pub goal_points: [[u8; 4]; 2],
+    pub goal_points: [[u8; 4]; MAX_PLAYERS],
 
     /// Cards to discard when this turn ends.
     pub discards_due: u8,
@@ -216,8 +225,8 @@ pub fn strong_by_seed(seed: u64) -> bool {
 }
 
 impl State {
-    pub fn new(seed: u64, strong_birds: bool) -> Self {
-        let mut s = State::blank(seed, strong_birds);
+    pub fn new(n: u8, seed: u64, strong_birds: bool) -> Self {
+        let mut s = State::blank(n, seed, strong_birds);
         let mut cards: Vec<u8> = (0..N_BIRDS as u8).filter(|&b| strong_birds || bird(b).tags & OPTIONAL == 0).collect();
         (0..N_BIRDS as u8).filter(|b| !cards.contains(b)).for_each(|b| s.out.add(b));
         s.rng.shuffle(&mut cards);
@@ -235,7 +244,7 @@ impl State {
         }
         s.roll_feeder();
         s.fill_tray();
-        for p in 0..2 {
+        for p in 0..n as usize {
             for _ in 0..5 {
                 let b = s.pop_deck().expect("a full deck");
                 s.dealt[p].add(b);
@@ -251,29 +260,31 @@ impl State {
     }
 
     /// Empty mats and decks, before setup.
-    pub(crate) fn blank(seed: u64, strong_birds: bool) -> Self {
+    pub(crate) fn blank(n: u8, seed: u64, strong_birds: bool) -> Self {
+        assert!((MIN_PLAYERS..=MAX_PLAYERS).contains(&(n as usize)), "{n} players");
         let none = BirdSet::default();
         State {
             rng: Rng::new(seed),
+            n,
             strong_birds,
             round: 0,
             first: 0,
             active: 0,
-            cubes: [TURNS[0]; 2],
-            setup: [0; 2],
-            dealt: [none; 2],
-            dealt_bonus: [0; 2],
-            owed: [0; 2],
-            hand: [none; 2],
-            shown: [none; 2],
-            flow: [[0; MAX_FLOW]; 2],
-            flow_len: [0; 2],
-            food: [[0; N_FOODS]; 2],
-            board: [[EMPTY; N_PLACES]; 2],
-            count: [[0; 3]; 2],
-            tucked_seen: [none; 2],
-            tucked_hand: [none; 2],
-            tucked_deck: [none; 2],
+            cubes: std::array::from_fn(|p| if p < n as usize { TURNS[0] } else { 0 }),
+            setup: std::array::from_fn(|p| if p < n as usize { 0 } else { SET_UP }),
+            dealt: [none; MAX_PLAYERS],
+            dealt_bonus: [0; MAX_PLAYERS],
+            owed: [0; MAX_PLAYERS],
+            hand: [none; MAX_PLAYERS],
+            shown: [none; MAX_PLAYERS],
+            flow: [[0; MAX_FLOW]; MAX_PLAYERS],
+            flow_len: [0; MAX_PLAYERS],
+            food: [[0; N_FOODS]; MAX_PLAYERS],
+            board: [[EMPTY; N_PLACES]; MAX_PLAYERS],
+            count: [[0; 3]; MAX_PLAYERS],
+            tucked_seen: [none; MAX_PLAYERS],
+            tucked_hand: [none; MAX_PLAYERS],
+            tucked_deck: [none; MAX_PLAYERS],
             deck: [NONE; N_BIRDS],
             deck_len: 0,
             tray: [NONE; 3],
@@ -281,15 +292,15 @@ impl State {
             out: none,
             draft: none,
             draft_seen: none,
-            bonus: [0; 2],
+            bonus: [0; MAX_PLAYERS],
             bonus_deck: std::array::from_fn(|i| i as u8),
             bonus_len: 0,
             bonus_discard: 0,
             bonus_offer: 0,
-            bonus_seen: [0; 2],
+            bonus_seen: [0; MAX_PLAYERS],
             dice: [0; 6],
             goals: [0; 4],
-            goal_points: [[0; 4]; 2],
+            goal_points: [[0; 4]; MAX_PLAYERS],
             discards_due: 0,
             rodent: false,
             stack: [Step::Nop; MAX_STACK],
@@ -300,6 +311,32 @@ impl State {
             last_roll: [0; 6],
             last_hunt: NONE,
         }
+    }
+
+    // ---- seats ----
+
+    pub fn seats(&self) -> std::ops::Range<u8> {
+        0..self.n
+    }
+
+    /// The seat to the left of `p`, whose turn comes next.
+    #[inline]
+    pub fn next(&self, p: u8) -> u8 {
+        if p + 1 == self.n { 0 } else { p + 1 }
+    }
+
+    /// Everyone from `p` on, clockwise.
+    #[inline]
+    pub fn clockwise(&self, p: u8) -> impl DoubleEndedIterator<Item = u8> {
+        let n = self.n;
+        (0..n).map(move |k| if p + k < n { p + k } else { p + k - n })
+    }
+
+    /// The others, clockwise from `p`'s left.
+    #[inline]
+    pub fn others(&self, p: u8) -> impl DoubleEndedIterator<Item = u8> {
+        let n = self.n;
+        (1..n).map(move |k| if p + k < n { p + k } else { p + k - n })
     }
 
     // ---- cards ----
@@ -372,7 +409,7 @@ impl State {
         }
     }
 
-    /// A card comes to the hand; `seen`: the other seat knows which.
+    /// A card comes to the hand; `seen`: the other seats know which.
     pub(crate) fn to_hand(&mut self, p: u8, b: u8, seen: bool) {
         self.hand[p as usize].add(b);
         if seen {
@@ -381,7 +418,7 @@ impl State {
         self.flow_push(p, if seen { b } else { FLOW_CARD });
     }
 
-    /// A card leaves the hand for a place both players see.
+    /// A card leaves the hand for a place all players see.
     pub(crate) fn from_hand(&mut self, p: u8, b: u8) {
         let known = self.shown[p as usize].has(b);
         self.hand[p as usize].del(b);
@@ -398,7 +435,7 @@ impl State {
     }
 
     /// A card goes from the hand under a bird, unseen. `shown` keeps it if it was
-    /// there: the opponent can't see which one was tucked.
+    /// there: the opponents can't see which one was tucked.
     pub(crate) fn tuck_hidden(&mut self, p: u8, b: u8) {
         self.hand[p as usize].del(b);
         self.tucked_hand[p as usize].add(b);
@@ -421,8 +458,8 @@ impl State {
         true
     }
 
-    /// Start the history over once no card the other seat has seen can have been
-    /// tucked: which of the unseen ones were makes no difference to it.
+    /// Start the history over once no card the other seats have seen can have been
+    /// tucked: which of the unseen ones were makes no difference to them.
     fn flow_settle(&mut self, p: u8) {
         let flow = self.flow_of(p);
         let Some(last) = flow.iter().rposition(|&x| x == FLOW_TUCK) else { return };
@@ -459,23 +496,28 @@ impl State {
     }
 
     /// Cards whose place `p` can't know: the deck, unseen tucked cards and the
-    /// other player's hidden cards. (After a reshuffle `p` could tell a little
-    /// more: the new deck is made of cards both have seen.)
+    /// other players' hidden cards. (After a reshuffle `p` could tell a little
+    /// more: the new deck is made of cards all have seen.)
     pub fn unseen_by(&self, p: u8) -> BirdSet {
-        let o = 1 - p as usize;
-        let mut s = self.tucked_deck[0].union(&self.tucked_deck[1]);
+        let mut s = BirdSet::default();
         self.deck[..self.deck_len as usize].iter().for_each(|&b| s.add(b));
-        s = s.union(&self.dealt[o]).union(&self.hand[o].union(&self.tucked_hand[o]).minus(&self.shown[o]));
-        if self.active == o as u8 && self.draft_hidden() {
+        for i in self.seats().map(usize::from) {
+            s = s.union(&self.tucked_deck[i]);
+            if i != p as usize {
+                s = s.union(&self.dealt[i]).union(&self.hand[i].union(&self.tucked_hand[i]).minus(&self.shown[i]));
+            }
+        }
+        if self.draft_hidden(p) {
             s = s.union(&self.draft.minus(&self.draft_seen));
         }
         s
     }
 
-    /// The active player hasn't yet picked from the draft, so its cards from
-    /// the deck are still theirs alone to see.
-    pub fn draft_hidden(&self) -> bool {
-        self.stack[..self.depth as usize].iter().any(|s| matches!(s, Step::DraftPick { first: true, .. }))
+    /// `p`'s turn to pick from the draft is still to come, so its cards from the
+    /// deck are hidden from `p`. (The active player drew them.)
+    pub fn draft_hidden(&self, p: u8) -> bool {
+        let waiting = &self.stack[..(self.depth as usize).saturating_sub(1)];
+        p != self.active && waiting.iter().any(|s| matches!(s, Step::DraftPick { p: q, .. } if *q == p))
     }
 
     // ---- dice ----
@@ -576,7 +618,7 @@ impl State {
     }
 
     pub fn in_setup(&self) -> bool {
-        self.setup != [SET_UP; 2]
+        self.setup != [SET_UP; MAX_PLAYERS]
     }
 
     pub(crate) fn push(&mut self, s: Step) {

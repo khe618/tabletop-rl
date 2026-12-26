@@ -11,8 +11,8 @@ const many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 const f1 = (v) => +v.toFixed(1);
 const S = 100;                      // a tile's side
 const MEEPLES = 7;
-const COLORS = ["#d9483b", "#2f6fc0", "#f2c230", "#7a4bb0", "#2b2b33"];
-const EDGES = ["#7c1f17", "#16396a", "#7d5c00", "#3f2263", "#000"];
+const COLORS = ["#d9483b", "#2f6fc0", "#f2c230", "#7a4bb0", "#16171c"];
+const EDGES = ["#7c1f17", "#16396a", "#7d5c00", "#3f2263", "#c3cbd1"];
 
 // ------------------------------------------------------------------ the drawing of a tile
 // Sides 0 to 3 are north, east, south, west; corner s is where side s begins, clockwise.
@@ -267,7 +267,7 @@ function seatHtml(p) {
   const { view, ctx, me } = ui, q = view.players[p], on = view.to_act.includes(p);
   return `<section class="cc-seat${on ? " cc-on" : ""}" style="--p:${COLORS[p]}">
     <h3><span>${esc(ctx.seats[p].name)}${ui.play && p === me && ctx.seats[p].name !== "You" ? " (you)" : ""}</span><b>${q.score}</b></h3>
-    <p class="cc-hand" aria-label="${many(q.supply, "meeple")} in hand">${Array.from({ length: MEEPLES }, (_, i) => icon(p, i < q.supply ? "" : "cc-out")).join("")}</p>
+    <p class="cc-hand" data-n="${q.supply}" aria-label="${many(q.supply, "meeple")} in hand">${Array.from({ length: MEEPLES }, (_, i) => icon(p, i < q.supply ? "" : "cc-out")).join("")}</p>
     <p class="cc-by">${["cities", "roads", "monasteries", "fields"].map((k) => `<span>${cap(k)} <b>${q.by[k]}</b></span>`).join("")}</p>
     <p class="cc-recent">${q.recent.length ? esc(cap(q.recent.join(", "))) : ""}</p></section>`;
 }
@@ -281,7 +281,7 @@ function leftHtml() {
 function draw() {
   const { box, view, opts } = ui;
   const root = document.createElement("div");
-  root.className = `game-carcassonne cc${opts.demo ? " cc-demo" : ""}`;
+  root.className = `game-carcassonne cc cc-n${view.players.length}${opts.demo ? " cc-demo" : ""}`;
   root.innerHTML = `<div class="cc-land">${mapSvg()}${opts.demo ? "" : `<div class="cc-zoom"><button type="button" data-zoom="0.75" aria-label="Closer">+</button><button type="button" data-zoom="1.34" aria-label="Further away">−</button><button type="button" data-zoom="0" ${ui.zoom ? "" : "disabled"}>Whole map</button></div>`}</div>
     <div class="cc-side"><div class="cc-prompt${ui.legal.length ? " cc-yours" : ""}" aria-live="polite">${promptHtml()}</div>${view.players.map((_, p) => seatHtml(p)).join("")}${leftHtml()}</div>`;
   const old = box.querySelector(":scope > .game-carcassonne"), scroll = old?.querySelector(".cc-side")?.scrollTop || 0;

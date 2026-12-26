@@ -2,7 +2,8 @@
 //!
 //! `from_json` sets up a position at the start of a turn. Everything may be left
 //! out: `{"players": [{"hand": ["mallard"], "food": {"seed": 1}, "board":
-//! {"forest": [{"bird": "blue_jay", "eggs": 2}]}}]}` is enough. Cards named
+//! {"forest": [{"bird": "blue_jay", "eggs": 2}]}}]}` is enough. There are as many
+//! players as listed, but at least two. Cards named
 //! nowhere go under the named ones in the deck, or where `"rest"` says:
 //! "deck", "discard" or "out" (of the game). Lists of the deck start at the top.
 
@@ -29,7 +30,7 @@ fn counts(keys: &[&str], n: &[u8]) -> Value {
 
 pub fn to_json(s: &State) -> Value {
     let card = |b: u8| if b == NONE { Value::Null } else { json!(bird(b).id) };
-    let players: Vec<Value> = (0..2)
+    let players: Vec<Value> = (0..s.n as usize)
         .map(|p| {
             let row = |h: usize| -> Vec<Value> {
                 (s.board[p][h * 5..][..s.count[p][h] as usize].iter())
@@ -110,15 +111,20 @@ pub fn from_json(v: &Value) -> Res<State> {
     ])?;
     let d = data();
     let seed = top.get("seed").and_then(Value::as_u64).unwrap_or(0);
-    let mut s = State::blank(seed, top.get("strong_birds").and_then(Value::as_bool).unwrap_or(false));
+    let listed = top.get("players").and_then(Value::as_array).map_or(0, Vec::len);
+    if listed > MAX_PLAYERS {
+        return Err(format!("{listed} players, the most is {MAX_PLAYERS}"));
+    }
+    let n = listed.max(MIN_PLAYERS);
+    let mut s = State::blank(n as u8, seed, top.get("strong_birds").and_then(Value::as_bool).unwrap_or(false));
     if let Some(r) = top.get("rng") {
         let r: Vec<u64> = r.as_array().into_iter().flatten().filter_map(Value::as_u64).collect();
         s.rng.s = r.try_into().map_err(|_| "rng is not four numbers")?;
     }
     s.round = number(top.get("round"), 1, 4)?.checked_sub(1).ok_or("rounds count from 1")?;
-    s.active = number(top.get("active"), 0, 1)?;
-    s.first = number(top.get("first"), s.active, 1)?;
-    s.setup = [SET_UP; 2];
+    s.active = number(top.get("active"), 0, n as u8 - 1)?;
+    s.first = number(top.get("first"), s.active, n as u8 - 1)?;
+    s.setup = [SET_UP; MAX_PLAYERS];
 
     // Each card may be named once.
     let mut free = BirdSet::default();
@@ -148,9 +154,9 @@ pub fn from_json(v: &Value) -> Res<State> {
     }
 
     let empty = json!({});
-    let mut tucks = [0usize; 2];
+    let mut tucks = [0usize; MAX_PLAYERS];
     let turns = TURNS[s.round as usize];
-    for p in 0..2 {
+    for p in 0..n {
         let v = top.get("players").and_then(|x| x.get(p)).unwrap_or(&empty);
         let m = fields(v, "player", &[
             "hand", "shown", "food", "board", "tucked_seen", "tucked_hand", "tucked_deck", "flow", "bonus",
@@ -229,7 +235,7 @@ pub fn from_json(v: &Value) -> Res<State> {
         free = free.minus(&s.out);
     }
     // Tucked cards not named are some of the rest, unseen.
-    for p in 0..2 {
+    for p in 0..n {
         let named = s.tucked_seen[p].len() + s.tucked_hand[p].len() + s.tucked_deck[p].len();
         for _ in 0..tucks[p].checked_sub(named).ok_or("more tucked cards named than the birds have")? {
             let b = free.iter().next().ok_or("no cards left to tuck")?;
