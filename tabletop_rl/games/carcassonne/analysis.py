@@ -7,7 +7,7 @@ table, and the network then says how each seat stands: its expected placing and 
 turns that into the chance to finish first. It comes from what happened in games the network
 played against itself, and is checked on others:
 
-    python -m tabletop_rl.games.carcassonne.analysis models/carcassonne-v1/latest.npz
+    python -m tabletop_rl.games.carcassonne.analysis models/carcassonne-4p-v1/latest.npz --players 4
 
 Close to the end the futures are played out and the wins counted. Moves compared at a decision
 meet the same futures: ``loss`` is how much less often a move wins than the best of them, and
@@ -25,8 +25,10 @@ from .agent import load
 from .env import KINDS, CarcassonneEnv
 
 TILES = sum(k["count"] for k in KINDS)
-# by number of players: the weights of ``features``; run this module for another network
-FIT = {3: (-0.30, 0.58, 3.61, -0.26, 0.32)}
+# by number of players: the weights of ``features`` for the site's bot at that table; run this
+# module again when that bot changes
+FIT = {2: (0.11, 0.86, 1.85, -1.04, 1.82), 3: (-0.30, 0.58, 3.61, -0.26, 0.32),
+       4: (-0.20, 0.35, 4.48, -0.48, 0.12), 5: (-0.37, 0.42, 4.50, -0.45, 0.52)}
 LATE = 12                # tiles left from which games are played to the end
 CHANCES = 16             # futures for the win chances at a step
 TOP, MIN_PROB = 4, 0.02
@@ -73,7 +75,7 @@ class Analyst:
                        "moves": {i: dict(m) for i, m in (known.get("moves") or {}).items()}}
         review = {(int(i), int(p)) for p, at in ((raw.get("review") or {}).get("steps") or {}).items() for i in at}
         notes = raw.get("annotations") or {}
-        env = CarcassonneEnv()
+        env = CarcassonneEnv(n_players=self.seats)
         env.reset(raw["seed"])
         for i, (p, a) in enumerate(raw["actions"]):
             at, seat, view = str(i), str(p), env.view()
@@ -123,13 +125,14 @@ def fit(rows: np.ndarray) -> np.ndarray:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description="Fit the win chances of a network and check them on other games.")
     ap.add_argument("agent")
+    ap.add_argument("--players", type=int, default=3)
     ap.add_argument("--games", type=int, default=1000, help="to fit on; half as many more to check")
     ap.add_argument("--seed", type=int, default=5_000_000)
     a = ap.parse_args(argv)
     net = load(a.agent)
-    w = fit(net.trace(a.games, a.seed))
+    w = fit(net.trace(a.games, a.seed, a.players))
     print("weights:", tuple(w.round(2).tolist()))
-    test = net.trace(a.games // 2, a.seed + a.games)
+    test = net.trace(a.games // 2, a.seed + a.games, a.players)
     p, y, left = 1 / (1 + np.exp(-features(*test[:, :3].T.astype(np.float64)) @ w)), test[:, 3], test[:, 2]
     for lo, hi in ((48, TILES), (24, 48), (0, 24)):
         print(f"{lo} to {hi} tiles left: said, and what came of it (turns)")

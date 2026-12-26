@@ -7,6 +7,7 @@ psycopg[binary]>=3.2
 # the Rust engines, for the bots' thinking ahead (see rust/wonders_core/README.md)
 ./rust/wheels/wonders_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
 ./rust/wheels/splendor_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
+./rust/wheels/ttr_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
 # Carcassonne: its rules are only in Rust (see rust/carcassonne_core/README.md)
 ./rust/wheels/carcassonne_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
 # Patchwork: its rules are only in Rust (see rust/patchwork_core/README.md)
@@ -15,5 +16,7 @@ psycopg[binary]>=3.2
 ./rust/wheels/azul_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
 # Catan: its rules are only in Rust (see rust/catan_core/README.md)
 ./rust/wheels/catan_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
+# Dominion: its rules are only in Rust (see rust/dominion_core/README.md)
+./rust/wheels/dominion_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
 # Wingspan: its rules are only in Rust (see rust/wingspan_core/README.md)
 ./rust/wheels/wingspan_core-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux"

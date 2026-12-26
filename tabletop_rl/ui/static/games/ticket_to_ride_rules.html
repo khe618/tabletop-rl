@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to play Ticket to Ride · tabletop-rl</title>
+  <meta name="description" content="The rules of Ticket to Ride with the USA map: collect train cards, claim routes and join the cities on your destination tickets.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700&display=swap">
+  <style>
+    body { margin: 0; background: #f4f5ec; color: #14272c; font: 400 17px/1.55 "Overpass", "Segoe UI", system-ui, sans-serif; }
+    header { background: #1d4450; color: #eef4ee; padding: 20px 24px 36px; }
+    header { padding-inline: max(24px, calc(50% - 360px)); }
+    main { max-width: 720px; margin: 0 auto; }
+    header a { color: inherit; }
+    h1 { font-size: clamp(32px, 5vw, 46px); line-height: 1.1; margin: 28px 0 0; }
+    h2 { font-size: 23px; line-height: 1.25; margin: 36px 0 8px; }
+    main { padding: 4px 24px 64px; }
+    p { margin: 0 0 12px; }
+    header p { margin: 12px 0 0; }
+    li { margin-bottom: 8px; }
+    table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { padding: 6px 18px 6px 0; border-bottom: 1px solid #c6ccb8; text-align: left; }
+    :focus-visible { outline: 3px solid #8a5a00; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/games/ticket_to_ride">Back to Ticket to Ride</a>
+    <h1>How to play Ticket to Ride</h1>
+    <p>Claim railway routes across North America and join the cities on your destination tickets. The rules are those of the base game, with its USA map.</p>
+  </header>
+  <main>
+    <h2>Setup</h2>
+    <p>Everyone has 45 trains and 4 train cards. Five cards lie face up. You are dealt 3 secret destination tickets and keep at least 2.</p>
+    <p>There are 110 train cards: 12 each of red, orange, yellow, green, blue, pink, white and black, and 14 locomotives. A locomotive stands in for any colour.</p>
+
+    <h2>Your turn</h2>
+    <p>Do one of these:</p>
+    <ul>
+      <li><b>Take train cards.</b> Take two, each from the deck or from the five face up. A face-up locomotive is the only card you take that turn, and you can't take one as your second card. A locomotive from the deck is just one card.</li>
+      <li><b>Claim a route.</b> A route of 3 needs 3 trains and 3 cards of its colour. A grey route takes cards of any one colour. Locomotives can stand in for some or all of the cards.</li>
+      <li><b>Draw destination tickets.</b> Take 3 and keep at least 1. The rest go under the pile.</li>
+    </ul>
+    <p>Whenever three of the five face-up cards are locomotives, all five are discarded and replaced. When the deck runs out, the discards are shuffled into a new one.</p>
+    <p>Some cities are joined by a double route. With 2 or 3 players only one of its tracks can be used: once it is claimed, the other is closed. With 4 or 5 players both can be, but not by the same player.</p>
+
+    <h2>The end</h2>
+    <p>When someone finishes a turn with 2 trains or fewer, everyone has one more turn, that player last.</p>
+
+    <h2>Points</h2>
+    <table>
+      <thead><tr><th>Route length</th><th>Points</th></tr></thead>
+      <tbody><tr><td>1</td><td>1</td></tr><tr><td>2</td><td>2</td></tr><tr><td>3</td><td>4</td></tr><tr><td>4</td><td>7</td></tr><tr><td>5</td><td>10</td></tr><tr><td>6</td><td>15</td></tr></tbody>
+    </table>
+    <ul style="margin-top:16px">
+      <li><b>Destination tickets:</b> if your own routes join the two cities you earn the ticket's points. If not, you lose as many.</li>
+      <li><b>Longest path:</b> 10 points for the longest continuous path of your trains. It can pass the same city again, but uses no route twice. Players who tie all get them.</li>
+    </ul>
+    <p>If two players have the same total, the one with more finished tickets wins, then the one with the longest path.</p>
+
+    <h2>On this site</h2>
+    <p>Games here have three players, and the first seat starts. In the rare case that you can do nothing at all, you pass, and the game ends if everyone passes in a row.</p>
+    <p>Cities glow while a ticket of yours still needs them. On your turn, routes you can pay for are outlined in gold; click one to choose how to pay. Every colour has its own shape too.</p>
+    <p>Ticket to Ride is a game by Alan R. Moon, published by Days of Wonder. This is an unofficial fan version with its own artwork.</p>
+  </main>
+</body>
+</html>

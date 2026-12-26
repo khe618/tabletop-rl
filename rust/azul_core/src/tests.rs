@@ -2,7 +2,7 @@ use crate::bots::{act, Bot};
 use crate::net::{Layer, Net, Scratch};
 use crate::obs::{obs_dim, observe};
 use crate::rng::Rng;
-use crate::search::{Search, Settings};
+use crate::search::{n_values, Search, Settings};
 use crate::state::*;
 
 fn wall(rows: [&str; 5]) -> Wall {
@@ -168,20 +168,20 @@ fn an_empty_bag_is_refilled_from_the_lid() {
     assert_eq!((s.bag, s.lid), ([0; 5], [0; 5]));
 }
 
-fn small_net(seed: u64) -> Net {
+fn small_net(players: usize, seed: u64) -> Net {
     let mut rng = Rng(seed);
     let mut layer = |i: usize, o: usize| {
         let w = (0..i * o).map(|_| (rng.unit() - 0.5) / (i as f32).sqrt()).collect();
         Layer::new(w, vec![0.01; o]).unwrap()
     };
-    let (a, b) = (layer(obs_dim(2), 32), layer(32, 32));
-    let (pi, v) = (layer(32, n_actions(2)), layer(32, 1));
+    let (a, b) = (layer(obs_dim(players), 32), layer(32, 32));
+    let (pi, v) = (layer(32, n_actions(players)), layer(32, n_values(players)));
     Net::new(vec![a, b], pi, v).unwrap()
 }
 
 #[test]
 fn the_net_adds_up() {
-    let net = small_net(3);
+    let net = small_net(2, 3);
     let mut x = vec![0.0; obs_dim(2)];
     observe(&State::new(2, 5), 0, &mut x);
     let run = |l: &Layer, x: &[f32]| -> Vec<f32> {
@@ -193,8 +193,8 @@ fn the_net_adds_up() {
         h = run(l, &h).into_iter().map(|v| v.max(0.0)).collect();
     }
     let mut s = Scratch::default();
-    let v = net.eval(&x, &mut s, true);
-    assert!((v - run(&net.v, &h)[0]).abs() < 1e-5);
+    net.eval(&x, &mut s, true);
+    assert!((s.values[0] - run(&net.v, &h)[0]).abs() < 1e-5);
     assert!(s.logits.iter().zip(run(&net.pi, &h)).all(|(a, b)| (a - b).abs() < 1e-5));
 }
 
@@ -209,10 +209,32 @@ fn the_search_finds_a_win_at_the_end_whatever_the_net_says() {
         s.seats[1].score = 21;
         s.sources[CENTER] = [0, 0, 0, 0, 1];
         s.marker = false;
-        let net = small_net(seed);
+        let net = small_net(2, seed);
         let out = Search::new(&net, Settings { sims: 200, top: 32, ..Default::default() }).run(&s, &mut Rng(1));
         assert_eq!(out.action, action(CENTER, 4, 0));
-        assert!(out.value > 0.5, "{}", out.value);
+        assert!(out.values[0] > 0.5, "{:?}", out.values);
         assert_eq!(out.moves.len(), 6);
+    }
+}
+
+#[test]
+fn with_more_players_everyone_plays_for_themselves() {
+    // Seat 0 can end the game at once as the winner, as above; it is worth to each seat what the
+    // rules then give it.
+    for players in [3, 4] {
+        for seed in 0..3 {
+            let mut s = empty(players);
+            s.seats[0].wall = wall(["####.", ".....", ".....", ".....", "....."]);
+            for (q, points) in s.seats.iter_mut().zip([20, 21, 5, 1]) {
+                q.score = points;
+            }
+            s.sources[CENTER] = [0, 0, 0, 0, 1];
+            s.marker = false;
+            let net = small_net(players, seed);
+            let out = Search::new(&net, Settings { sims: 200, top: 32, ..Default::default() }).run(&s, &mut Rng(1));
+            assert_eq!(out.action, action(CENTER, 4, 0));
+            let v = &out.values[..players];
+            assert!(v[0] > 0.5 && v[players - 1] < -0.5 && v.windows(2).all(|w| w[0] > w[1]), "{v:?}");
+        }
     }
 }

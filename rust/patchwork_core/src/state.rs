@@ -103,6 +103,34 @@ impl State {
         }
     }
 
+    /// For `from_bytes`: each field in order, the lowest byte first.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out: Vec<u8> = self.filled.iter().flat_map(|x| x.to_le_bytes()).collect();
+        out.extend(self.buttons.iter().flat_map(|x| x.to_le_bytes()));
+        out.extend(self.income);
+        out.extend(self.time);
+        out.extend([self.turn, self.hand, self.square, self.first, self.leathers, self.on_circle]);
+        out.extend(self.circle);
+        out
+    }
+
+    /// None if that can't be a position.
+    pub fn from_bytes(x: &[u8]) -> Option<Self> {
+        let x: &[u8; 46 + PATCHES] = x.try_into().ok()?;
+        let cells = |i: usize| u128::from_le_bytes(std::array::from_fn(|k| x[16 * i + k]));
+        let buttons = |i: usize| i16::from_le_bytes([x[32 + 2 * i], x[33 + 2 * i]]);
+        let s = State {
+            filled: [cells(0), cells(1)], buttons: [buttons(0), buttons(1)], income: [x[36], x[37]],
+            time: [x[38], x[39]], turn: x[40], hand: x[41], square: x[42], first: x[43], leathers: x[44],
+            on_circle: x[45], circle: std::array::from_fn(|i| x[46 + i]),
+        };
+        let fine = s.filled.iter().all(|f| f & !QUILT == !QUILT) && s.time.iter().all(|&t| t <= END) && s.turn < 2
+            && (s.hand == NOTHING || PIECES.get(s.hand as usize).is_some_and(|_| s.fits(s.seat(), s.hand as usize)))
+            && s.square <= NOBODY && s.first <= NOBODY && s.leathers as usize <= LEATHERS.len()
+            && s.on_circle as usize <= PATCHES && s.circle.iter().all(|&k| (k as usize) < PATCHES);
+        fine.then_some(s)
+    }
+
     pub fn circle(&self) -> &[u8] {
         &self.circle[..self.on_circle as usize]
     }

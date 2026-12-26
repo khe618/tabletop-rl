@@ -1,0 +1,6 @@
+[package]
+name = "browser"
+version = "0.1.0"
+edition = "2021"
+description = "What a game's engine exports so that its bot can think in a web page"
+publish = false
