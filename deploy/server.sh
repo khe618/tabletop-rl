@@ -50,14 +50,13 @@ deploy() {
   # Build before stopping anything.
   docker tag "$IMAGE:latest" "$IMAGE:previous" 2>/dev/null || true
   $COMPOSE build
-  $COMPOSE up -d --no-build
-  if wait_until_up; then
+  if $COMPOSE up -d --no-build && wait_until_up; then
     docker image prune -f >/dev/null || true   # untagged only: :previous stays
     echo "deployed ${want:0:7}"
     exit 0
   fi
 
-  echo "the site did not answer within 90 s (see failed-log)" >&2
+  echo "the new version did not start, or did not answer within 90 s (see failed-log)" >&2
   $COMPOSE logs -t --no-log-prefix --tail=300 site > "$HOME_DIR/failed.log" 2>&1 || true
   if docker image inspect "$IMAGE:previous" >/dev/null 2>&1; then
     docker tag "$IMAGE:previous" "$IMAGE:latest"
