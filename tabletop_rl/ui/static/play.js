@@ -15,7 +15,7 @@
 // and moves need it (header X-Play-Token). It is kept in localStorage under
 // play.token.<id>, so only the browser that started a game can play it.
 
-import { $, afterMoment, BOT, botOptionsHtml, countPickerHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, playersText, reviewLink, SAVED_NOTE, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
+import { $, afterMoment, BOT, botOptionsHtml, countPickerHtml, esc, fetchJson, finalTableHtml, gameFactsHtml, gameInfos, loadGame, LOST_MOVE, PERSON, playersText, reviewLink, showOverDialog, toast, untilAnswered, waitingHtml } from "./common.js";
 import { accountName } from "./account.js";
 import { botsReady, canReview, played, playOn, prepareBots, reviewSoon } from "./python.js";
 import { createRoom, roomName } from "./room.js";
@@ -301,7 +301,6 @@ async function drawTable(L) {
     ${choicesHtml(game, L.options.get(game.name))}
     <button type="submit" class="primary lob-go"${seats ? "" : " disabled"}>${friends ? "Get the invite link" : "Start playing"}</button>
     ${friends ? `<p class="lob-hint">Send the link to your friends. Everyone plays on their own phone or computer.</p>` : ""}
-    <p class="lob-note">${SAVED_NOTE}</p>
   </form>`;
   const form = $("lob-form");
   if (at?.name) (form.querySelector(`[name="${at.name}"]:checked`) || form.querySelector(`[name="${at.name}"]`))?.focus();

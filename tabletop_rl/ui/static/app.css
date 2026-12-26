@@ -320,7 +320,6 @@ body.mode-setup :is(#btn-mode-play, #toggle-drawer, .step-title, .log-meta, .rul
 .lob-choice input { flex: none; width: 18px; height: 18px; margin: 0; translate: 0 3px; accent-color: var(--accent); }
 .lob-choice small { display: block; font-size: 14px; color: var(--muted); text-wrap: pretty; }
 .lob-room .lob-chosen { margin: -8px 0 18px; }
-.lob-note { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
 
 .lob-about img { display: block; width: 100%; margin-top: 28px; border-radius: 16px; }
 .lob-about .lob-tag { max-width: 54ch; margin-top: 16px; font-size: 19px; }
