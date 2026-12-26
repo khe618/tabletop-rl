@@ -218,7 +218,7 @@ class PatchworkPlugin:
             **{k: g[k] for k in ("circle", "hand", "leathers", "square", "first")},
             "players": [{**{k: x for k, x in q.items() if k != "filled"}, "sewn": s, "recent": r, "fresh": n}
                         for q, s, r, n in zip(g["players"], sewn, recent, fresh)],
-            "events": PatchworkPlugin._events(env),
+            "events": PatchworkPlugin._events(env), "happened": env.events[-1] if env.events else [],
         }
 
     @staticmethod
@@ -268,22 +268,25 @@ class PatchworkPlugin:
         return out
 
     # ------------------------------------------------------------- play mode
-    def play_snapshot(self, env: PatchworkEnv) -> int:
-        return len(env.history)                  # what a step did is in ``env.events``
+    def play_snapshot(self, env: PatchworkEnv) -> dict[str, Any]:
+        return self._view(env, len(env.history))         # nothing is hidden: everybody's view
 
     def play_context(self, env: PatchworkEnv, names: list[str]) -> dict[str, Any]:
         return self._context(names)
 
-    def play_events(self, prev: int | None, env: PatchworkEnv, seat: int | None) -> list[str]:
+    def play_events(self, prev: dict | None, env: PatchworkEnv, seat: int | None) -> list[str]:
         return self._events(env)
 
-    def play_view(self, env: PatchworkEnv, seat: int | None, prev: int | None, step: int) -> dict[str, Any]:
+    def play_view(self, env: PatchworkEnv, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
         v = self._view(env, step)
         v["you"] = seat
         if seat is not None and seat in env.to_act():
             g = env.game.view()
             v["legal"] = [self._move(env, a, g) for a in env.game.legal()]
         return v
+
+    def play_past_view(self, snap: dict, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        return {**snap, "step": step, "you": seat}
 
 
 PLUGIN = PatchworkPlugin()

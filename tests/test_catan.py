@@ -4,6 +4,7 @@ The rules themselves are tested in Rust (``rust/catan_core/src/tests.rs``)."""
 from __future__ import annotations
 
 import json
+import pickle
 import random
 from pathlib import Path
 
@@ -266,8 +267,10 @@ def test_a_player_sees_only_their_own_cards():
     while not env.done:
         p, = env.to_act()
         env.step({p: act(env, p, rng)})
-        for what, q, a, b, _ in env.events[-1]:
+        for i, (what, q, a, b, _) in enumerate(env.events[-1]):
             for seat in (0, 1, 2, 3, None):
+                shown = PLUGIN.play_view(env, seat, None, 0)["happened"][i][2]
+                assert shown == (None if (what == "steal" and seat not in (q, b)) or (what == "buy" and seat != q) else a)
                 text = " ".join(PLUGIN.play_events(None, env, seat))
                 if what == "steal":
                     stolen += 1
@@ -286,6 +289,21 @@ def test_a_player_sees_only_their_own_cards():
                 assert own or not any(w in " ".join(x["news"]) for w in ("Bought Knight", "Bought Victory", "Bought Mono"))
             assert isinstance(v["deck"], int) and "sure" not in v
     assert stolen and bought
+
+
+def test_a_past_view_is_the_view_it_was():
+    env = CatanEnv()
+    env.reset(5)
+    rng, act, seen = random.Random(5), env.scripted("trader"), []
+    while not env.done:
+        for seat in (1, None):
+            v = PLUGIN.play_view(env, seat, None, len(seen))
+            v.pop("legal", None)
+            seen.append((seat, pickle.dumps(PLUGIN.play_snapshot(env)), v))
+        p, = env.to_act()
+        env.step({p: act(env, p, rng)})
+    for i, (seat, snap, v) in enumerate(seen):
+        assert PLUGIN.play_past_view(pickle.loads(snap), seat, None, i) == v
 
 
 def test_moves_in_the_renderers_terms():

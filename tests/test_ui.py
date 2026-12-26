@@ -397,3 +397,9 @@ def test_static_files_are_revalidated(client):
         r = client.get(url)
         assert r.status_code == 200
         assert r.headers.get("cache-control") == "no-cache"
+
+
+def test_every_sound_has_its_recording():
+    games = ROOT / "tabletop_rl/ui/static/games"
+    lists = [re.search(r"^export const SOUNDS = \[(.*?)\];", f.read_text(encoding="utf-8"), re.S | re.M) for f in games.glob("*.js")]
+    assert {name for m in lists if m for name in re.findall(r'"(\w+)"', m[1])} == {f.stem for f in (games / "sounds").iterdir()}
