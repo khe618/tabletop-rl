@@ -13,13 +13,26 @@ async function get(url) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-async function start({ game, engines, code, network, samples, seconds }) {
-  const [py, numpy, source, weights, ...modules] = await Promise.all([
-    loadPyodide({ indexURL: FILES }), get(`${FILES}numpy.zip`), get(code), get(network), ...engines.map((e) => get(`${FILES}${e}.wasm`))]);
+// What every game needs, once.
+let base = null;
+async function boot(code) {
+  const [py, numpy, source] = await Promise.all([loadPyodide({ indexURL: FILES }), get(`${FILES}numpy.zip`), get(code)]);
   const home = py.runPython("import site; site.getsitepackages()[0]");
   for (const zip of [numpy, source]) py.unpackArchive(zip, "zip", { extractDir: home });
-  engines.forEach((e, i) => py.FS.writeFile(`${home}/${e}.abi3.so`, modules[i]));
   page = py.pyimport("tabletop_rl.ui.in_page");
+  return { py, home };
+}
+
+// Makes `bot`. May be asked again, for another game: the last one counts.
+let last = 0;
+async function start({ game, engines, code, network, samples, seconds }) {
+  const turn = ++last;
+  base ??= boot(code);
+  const [{ py, home }, weights, ...modules] = await Promise.all([base, get(network), ...engines.map((e) => get(`${FILES}${e}.wasm`))]);
+  if (turn !== last) return;
+  engines.forEach((e, i) => { if (!py.FS.analyzePath(`${home}/${e}.abi3.so`).exists) py.FS.writeFile(`${home}/${e}.abi3.so`, modules[i]); });
+  py.runPython("import importlib; importlib.invalidate_caches()");
+  bot?.destroy();
   bot = page.Bot(game, weights);
   if (samples) bot.ahead(samples, seconds);
 }

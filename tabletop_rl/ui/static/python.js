@@ -32,8 +32,14 @@ class Helper {
       if (data.error) a.fail(new Error(data.error)); else a.done(data.reply);
     };
     this.worker.onerror = (e) => { e.preventDefault(); this.stop(e.message || "the worker failed"); };
-    this.ready = this.ask("start", needs).then(() => { this.loaded = true; });
-    this.ready.catch(() => {});
+    this.load(needs);
+  }
+  // Another bot in its place, without loading again what every game needs.
+  load(needs) {
+    const ready = this.ask("start", needs).then(() => { if (this.ready === ready) this.loaded = true; });
+    this.loaded = false;
+    this.ready = ready;
+    ready.catch(() => {});
   }
   ask(ask, body, tell) {
     if (this.over) return Promise.reject(this.over);
@@ -55,16 +61,24 @@ class Helper {
 const PATIENCE = 20000;     // ms for a few moves, which take a second or so
 let player = null;          // {key, helper} for the game being played
 
-// A game begins (`needs`: from the server, null if its bots can't think here), or is over (null).
+// A game begins, or somebody is choosing one (`needs`: from the server, null if its bots
+// can't think here), or it is over (null).
 export function prepareBots(needs) {
   const key = needs && JSON.stringify(needs);
   if (player?.key === key) return;
-  player?.helper.stop();
-  player = null;
-  if (!needs || !able) return;
-  const helper = new Helper(needs);
-  player = { key, helper };
-  helper.ready.catch((e) => { if (player?.helper === helper) giveUp(e.message); });
+  if (!needs || !able) {
+    player?.helper.stop();
+    player = null;
+    return;
+  }
+  if (player && !player.helper.over && player.code === needs.code) player.helper.load(needs);
+  else {
+    player?.helper.stop();
+    player = { helper: new Helper(needs) };
+  }
+  Object.assign(player, { key, code: needs.code });
+  const { helper } = player, { ready } = helper;
+  ready.catch((e) => { if (player?.helper === helper && helper.ready === ready) giveUp(e.message); });
 }
 
 // Can the bots of this game think here from now on?

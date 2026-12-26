@@ -229,3 +229,30 @@ def test_which_games_think_in_the_page(tmp_path):
     assert play.python(table_for(play, "seven_wonders", [make_env("seven_wonders").scripted_names[0], bot]))
     assert play.python(table_for(play, "wingspan")) is None          # doesn't think ahead
     assert play.python(table_for(play, "patchwork")) is None         # has its own engine for pages
+
+
+def test_what_a_page_loads_before_the_game(tmp_path):
+    """The same as the game will ask for: then the page has it already."""
+    app = create_app(tmp_path, runs_dir=ROOT / "models")
+    c, play = TestClient(app), app.state.play
+    for game in ("splendor", "patchwork", "wingspan"):
+        s = table_for(play, game)
+        got = c.get("/api/play/ahead", params={"game": game, "bot": play.bots(game)[0]["id"], "players": len(s.seats)}).json()
+        assert got["python"] == play.python(s) and got["brains"] == play.brains(s)[:1]
+        assert bool(got["python"]) == (game == "splendor") and bool(got["brains"]) == (game == "patchwork")
+    assert c.get("/api/play/ahead", params={"game": "splendor", "bot": "agent:nobody/latest.npz"}).status_code == 400
+
+
+def test_a_slow_start_costs_a_page_one_move():
+    bot = Bot("splendor", browser.network(ROOT / "models/splendor-v2/latest.npz")[0])
+    bot.ahead(1, 0.0)
+    env, look, rests = make_env("splendor"), bot.look, []
+    env.reset(3)
+    p, = env.to_act()
+    for _ in range(12):
+        look._rest = 0
+        assert look.think(env, p, np.zeros(env.spec.action_dim, np.float32), random.Random(1)) is None
+        rests.append(look._rest)
+    assert rests[:6] == [1, 2, 4, 8, 16, 20] and rests[-1] == 20
+    look.seconds, look._rest = 30.0, 0
+    assert look.think(env, p, np.zeros(env.spec.action_dim, np.float32), random.Random(1)) is not None and look._again == 0
