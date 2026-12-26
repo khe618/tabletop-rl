@@ -56,9 +56,9 @@ def road_text(g: dict, e: int) -> str:
     return f"between {corner_text(g, a)} and {corner_text(g, b)}"
 
 
-def event_texts(events: list[tuple], g: dict, seat: int | None) -> list[str]:
+def event_texts(events: list[tuple], g: dict, seat: int | None, where: bool = False) -> list[str]:
     """What happened, for whoever sits in ``seat`` (None for a spectator, ``ALL`` for a replay);
-    ``g``: the game afterwards."""
+    ``g``: the game afterwards; ``where``: with the corners, for the game log, which has no board."""
     out: list[str] = []
     got: dict[int, Counter] = {}
     for what, p, a, _, n in events:
@@ -74,8 +74,8 @@ def event_texts(events: list[tuple], g: dict, seat: int | None) -> list[str]:
         out += {
             "roll": lambda: [f"{who} rolled {n}"],
             "short": lambda: [f"The bank doesn’t have enough {RESOURCES[a].lower()}"],
-            "house": lambda: [f"{who} built a settlement at {corner_text(g, a)}"],
-            "city": lambda: [f"{who} built a city at {corner_text(g, a)}"],
+            "house": lambda: [f"{who} built a settlement" + (f" at {corner_text(g, a)}" if where else "")],
+            "city": lambda: [f"{who} built a city" + (f" at {corner_text(g, a)}" if where else "")],
             "road": lambda: [f"{who} built a road"],
             "robber": lambda: [f"{who} moved the robber to {hex_text(g, a)}"],
             "steal": lambda: [f"{who} stole {one(a) if seat in (ALL, p, b) else 'a card'} from {seat_label(b)}"],
@@ -262,13 +262,20 @@ class CatanPlugin:
 
     @staticmethod
     def _news(at: dict, p: int, seat: int | None) -> list[str]:
-        """What seat ``p`` did in its latest turn, so far or as a whole."""
-        out: list[str] = []
-        for (what, _, a, b, n), offer in at["turns"][p]:
+        """What seat ``p`` did in its latest turn, so far or as a whole. Nothing for the setup: the
+        board shows it."""
+        turn, out = at["turns"][p], []
+        if not turn or turn[0][0][0] != "roll":
+            return []
+        built = Counter(e[0] for e, _ in turn)
+        for (what, _, a, b, n), offer in turn:
             if what == "roll":
                 out.append(f"Rolled {n}")
             elif what == "deal":
                 out.append(f"Swapped {offer_text(offer)} with {seat_label(a)}")
+            elif what in BUILT:
+                if k := built.pop(what, 0):          # all of a kind at once
+                    out.append(f"Built {'a ' + BUILT[what][0] if k == 1 else f'{k} {BUILT[what][1]}'}")
             else:
                 out.append(NEWS[what](at["game"], a, b, n, seat in (ALL, p, b if what == "steal" else p)))
         return out
@@ -287,15 +294,15 @@ class CatanPlugin:
                     out[p] = [(e, None)]
                 elif what == "deal":
                     out[p].append((e, offer))
-                elif what in NEWS:
+                elif what in NEWS or what in BUILT:
                     out[p].append((e, None))
         return out
 
     @staticmethod
-    def _events(events: list[tuple] | None, g: dict, over: bool, seat: int | None) -> list[str]:
+    def _events(events: list[tuple] | None, g: dict, over: bool, seat: int | None, where: bool = False) -> list[str]:
         if events is None:
             return [f"{len(g['seats'])} players reach the island"]
-        return event_texts(events, g, seat) + (["Game over"] if over else [])
+        return event_texts(events, g, seat, where) + (["Game over"] if over else [])
 
     # ------------------------------------------------------------- the bot's odds
     @staticmethod
@@ -355,7 +362,7 @@ class CatanPlugin:
         return self._context(names)
 
     def play_events(self, prev: dict | None, env: CatanEnv, seat: int | None) -> list[str]:
-        return self._events(env.events[-1] if env.events else None, env.game.view(0), env.done, seat)
+        return self._events(env.events[-1] if env.events else None, env.game.view(0), env.done, seat, where=True)
 
     def play_view(self, env: CatanEnv, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
         v = self._view(self.play_snapshot(env), step, seat)
@@ -374,11 +381,10 @@ KINDS = ((QUICK, "quick", None), (END, "end", None), (PICK, "pick", "seat"), (NO
          (BUY, "buy", None), (ROLL, "roll", None), (RES, "res", "res"), (STEAL, "steal", "seat"), (ROBBER, "robber", "hex"),
          (ROAD, "road", "edge"), (CITY, "city", "node"), (HOUSE, "house", "node"))
 
+BUILT = {"house": ("settlement", "settlements"), "city": ("city", "cities"), "road": ("road", "roads")}
+
 # (view, a, b, n, whether the cards may be named)
 NEWS = {
-    "house": lambda g, a, b, n, own: f"Settlement at {corner_text(g, a)}",
-    "city": lambda g, a, b, n, own: f"City at {corner_text(g, a)}",
-    "road": lambda g, a, b, n, own: "Road",
     "steal": lambda g, a, b, n, own: f"Stole {one(a) if own else 'a card'} from {seat_label(b)}",
     "buy": lambda g, a, b, n, own: f"Bought {DEVS[a] if own else 'a development card'}",
     "play": lambda g, a, b, n, own: f"Played {DEVS[a]}",

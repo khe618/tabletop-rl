@@ -1,7 +1,7 @@
 // What happens between two views of Catan's table, shown with motion.js: `view.happened` has the
 // step's events, [what, seat, a, b, n] (rust/catan_core), and places are the data-at names in catan.js.
 
-import { cardIcon, die, icon, robber, seatIcon } from "./catan_art.js";
+import { cardIcon, die, icon, robber, seatIcon, strip } from "./catan_art.js";
 import { stage } from "./motion.js";
 
 export const SOUNDS = ["dice", "card", "tuck", "spend", "place", "build", "road", "robber", "offer", "yes", "no", "deal", "power", "round", "turn", "won", "lost"];
@@ -16,6 +16,15 @@ function sources(a, b, ctx, p, r) {
     if (!roll || b.tokens[h] !== roll[4] || b.robber === h) return [];
     return ctx.hex_nodes[h].flatMap((i) => (b.houses[i] === p ? Array(b.cities[i] ? 2 : 1).fill(`hex-${h}`) : []));
   });
+}
+
+// A road as it will lie on the island: at its angle and in its size all the way there.
+function roadPiece(p, g) {
+  const line = g?.querySelector("path"), m = line?.getScreenCTM();
+  if (!m) return seatIcon(p, "road");
+  const [a, b] = [0, line.getTotalLength()].map((d) => line.getPointAtLength(d).matrixTransform(m));
+  const x = (b.x - a.x) / 2, y = (b.y - a.y) / 2, k = Math.hypot(m.a, m.b), r = Math.hypot(x, y) + 10 * k;
+  return `<svg class="ct-mv-strip" viewBox="${-r} ${-r} ${2 * r} ${2 * r}" width="${2 * r}" height="${2 * r}">${strip(p, `M${-x} ${-y}L${x} ${y}`, k)}</svg>`;
 }
 
 // `quick`: for a replay, which goes on by itself. `seat`: whose place the table is seen from, null for
@@ -46,7 +55,7 @@ export function motion(a, b, was, root, { ctx, seat, quick = false }) {
     }
     if (what === "house" || what === "city" || what === "road") {
       const at = `${what === "road" ? "edge" : "node"}-${x}`;
-      const lands = s.fly(seatIcon(p, what === "city" ? "town" : what), "ct-mv-piece", `seat-${p}`, at, t);
+      const lands = s.fly(what === "road" ? roadPiece(p, s.el(at)) : seatIcon(p, what === "city" ? "town" : what), "ct-mv-piece", `seat-${p}`, at, t);
       s.land(at, lands - 40);
       s.play(what === "road" ? "road" : "build", lands - 60);
       t = s.until(lands + 120);
