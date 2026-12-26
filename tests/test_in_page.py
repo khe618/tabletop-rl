@@ -237,9 +237,26 @@ def test_what_a_page_loads_before_the_game(tmp_path):
     for game in ("splendor", "patchwork", "wingspan"):
         s = table_for(play, game)
         got = c.get("/api/play/ahead", params={"game": game, "bot": play.bots(game)[0]["id"], "players": len(s.seats)}).json()
+        assert got["table"]["renderer"].endswith(f"/{game}.js")
         assert got["python"] == play.python(s) and got["brains"] == play.brains(s)[:1]
         assert bool(got["python"]) == (game != "patchwork") and bool(got["brains"]) == (game == "patchwork")
     assert c.get("/api/play/ahead", params={"game": "splendor", "bot": "agent:nobody/latest.npz"}).status_code == 400
+
+
+def test_the_files_of_every_page_are_small_and_kept(site):
+    c, _ = site
+    base = browser.needs("splendor", "splendor-v2/latest.npz", ROOT / "models/splendor-v2/latest.npz")["files"]
+    for name, kind in (("pyodide.asm.wasm", "application/wasm"), ("pyodide.asm.mjs", "text/javascript"), ("numpy.zip", "application/octet-stream")):
+        whole = (browser.FILES / name).read_bytes()
+        plain = c.get(base + name, headers={"Accept-Encoding": "identity"})
+        assert plain.content == whole and "content-encoding" not in plain.headers
+        got = c.get(base + name, headers={"Accept-Encoding": "gzip"})
+        assert got.content == whole and got.headers["content-type"].split(";")[0] == kind
+        assert "immutable" in got.headers["cache-control"] and got.headers["vary"] == "Accept-Encoding"
+        if not name.endswith(".zip"):
+            assert got.headers["content-encoding"] == "gzip" and int(got.headers["content-length"]) < len(whole) / 2
+    assert c.get("/api/python/files/older/numpy.zip").headers["cache-control"] == "no-cache"
+    assert c.get(base + "nothing.wasm").status_code == c.get(base + "..%2Fpython.js").status_code == 404
 
 
 def test_a_slow_start_costs_a_page_one_move():
@@ -283,14 +300,14 @@ def test_the_worker_runs_networks_fast(tmp_path):
         (tmp_path / model).write_bytes(browser.network(ROOT / f"models/{model}/latest.npz")[0])
         env = make_env(game)
         table = {"options": {}, "seed": 5, "moves": [], "chosen": {}, "bots": list(range(env.spec.n_players))}
-        asks += [("start", {"game": game, "engines": [browser.engine(game)], "code": str(tmp_path / "code.zip"),
+        asks += [("start", {"game": game, "engines": [browser.engine(game)], "files": f"{browser.FILES}/", "code": str(tmp_path / "code.zip"),
                             "network": str(tmp_path / model), "samples": 1, "seconds": 9}),
                  ("fast", None), ("playOn", {"table": json.dumps(table)})]
     (tmp_path / "asks.json").write_text(json.dumps(asks))
-    (tmp_path / "python").symlink_to(browser.FILES)
     code = (browser.FILES.parent / "python_worker.js").read_text(encoding="utf-8")
-    assert "indexURL: FILES" in code
-    (tmp_path / "worker.mjs").write_text(code.replace("indexURL: FILES", f"indexURL: {json.dumps(str(browser.FILES) + '/')}"), encoding="utf-8")
+    whole = "new URL(files, self.location?.href).href"
+    assert whole in code
+    (tmp_path / "worker.mjs").write_text(code.replace(whole, "files"), encoding="utf-8")
     out = subprocess.run(["node", ROOT / "tests/worker.mjs", tmp_path / "worker.mjs", tmp_path / "asks.json"],
                          capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr[-3000:]
