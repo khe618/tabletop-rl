@@ -40,8 +40,9 @@ function layerOf(root, cls) {
 }
 export const clear = (box) => box?.querySelector(":scope > .mv-layer")?.remove();
 
-// `cls` is the class that the game's styles are written for.
-export function stage(root, was, cls) {
+// `cls` is the class that the game's styles are written for; `middle`, the place over which
+// things are held up, if not the whole table.
+export function stage(root, was, cls, middle = null) {
   const base = root.getBoundingClientRect(), layer = layerOf(root, cls), still = calm();
   const el = (at) => find(root, at);
   const now = (at) => boxOf(el(at), base);
@@ -81,7 +82,7 @@ export function stage(root, was, cls) {
 
     // Held up for everyone to see for `ms`, on its way from one place to another; when it is there.
     hold(html, kind, from, to, t, ms) {
-      const c = { x: base.width / 2, y: base.height * 0.42 }, p = old(from), q = now(to), all = ms + FLY;
+      const c = (middle && now(middle)) || { x: base.width / 2, y: base.height * 0.42 }, p = old(from), q = now(to), all = ms + FLY;
       s.until(t + all);
       const g = put(html, kind, c), far = (z) => (z ? `${mid} ${shift(z, c)} scale(.2)` : `${mid} scale(.6)`);
       run(g, still ? [{ opacity: 1 }, { opacity: 1 }] : [

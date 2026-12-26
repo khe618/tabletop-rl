@@ -245,7 +245,7 @@ function draw() {
   ui.wide = opts.demo ? true : (box.clientWidth || 1000) >= NARROW;
   const root = document.createElement("div");
   root.className = `game-catan ct${opts.demo ? " ct-demo" : ""}${ui.wide ? "" : " ct-tall"}`;
-  root.innerHTML = `<div class="ct-table">${barHtml()}${mapSvg()}</div>${opts.demo ? "" : deskHtml()}
+  root.innerHTML = `<div class="ct-table" data-at="map">${barHtml()}${mapSvg()}</div>${opts.demo ? "" : deskHtml()}
     <div class="ct-side">${promptHtml()}${order.map(seatHtml).join("")}</div>`;
   const old = box.querySelector(":scope > .game-catan");
   const scroll = [old?.scrollTop || 0, old?.querySelector(".ct-side")?.scrollTop || 0], focus = old?.contains(document.activeElement) ? document.activeElement.dataset : null;

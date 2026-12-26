@@ -21,7 +21,7 @@ function sources(a, b, ctx, p, r) {
 // `quick`: for a replay, which goes on by itself. `seat`: whose place the table is seen from, null for
 // a spectator. How long it takes, in ms.
 export function motion(a, b, was, root, { ctx, seat, quick = false }) {
-  const s = stage(root, was, "game-catan");
+  const s = stage(root, was, "game-catan", "map");
   const hand = (p, r) => (s.el(`hand-${p}-${r}`) ? `hand-${p}-${r}` : `hand-${p}`);
   const cards = (list, from, to, t) => {      // [kind or null, ...]: when the last one lands
     list.forEach((r, i) => s.fly(r == null ? cardIcon() : icon(r), "ct-mv-card", from(r, i), to(r), t + i * GAP));
