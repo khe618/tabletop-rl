@@ -34,7 +34,6 @@ def share(n_players: int) -> float:
 class Lookahead(lookahead.Lookahead):
     def __init__(self, params: dict, samples: int = 8, seconds: float = 1.5, top: int = 5, eta: float = 15.0):
         super().__init__(Searcher(params, sims=int(samples), top=top, eta=eta), seconds * share(players_of(params)))
-
         if players_of(params) == 3:
             self.MORE = 4       # with five players it won nothing (docs/experiments/deeper-thinking.md)
 
