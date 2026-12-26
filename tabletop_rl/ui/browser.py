@@ -11,9 +11,13 @@ the page, the server does the work, as it does for browsers that can't.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import importlib
 import io
+import shutil
+import tempfile
+import threading
 import zipfile
 from functools import lru_cache
 from pathlib import Path
@@ -24,11 +28,43 @@ from tabletop_rl.rl.env import GAMES_PACKAGE
 
 PACKAGE = Path(__file__).resolve().parents[1]
 FILES = PACKAGE / "ui/static/python"
+PACKED = {".zip"}        # compressed already
 UI = ("__init__.py", "plugins.py", "review.py", "in_page.py")        # of this folder; the rest is the server's
 
 
 def _version(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:16]
+
+
+@lru_cache(maxsize=1)
+def files() -> tuple[frozenset[str], str]:
+    """The names of the files that every page loads (``FILES``), and one version for them all."""
+    h, names = hashlib.sha256(), sorted(f.name for f in FILES.iterdir() if f.is_file())
+    for name in names:
+        with open(FILES / name, "rb") as f:
+            h.update(name.encode() + hashlib.file_digest(f, "sha256").digest())
+    return frozenset(names), h.hexdigest()[:16]
+
+
+_packing = threading.Lock()
+_folder: tempfile.TemporaryDirectory | None = None
+
+
+def packed(name: str) -> Path | None:
+    """The file of ``FILES`` compressed with gzip, made when first asked for and kept on the disk,
+    not in the small server's memory; None if that would not make it smaller."""
+    if Path(name).suffix in PACKED:
+        return None
+    global _folder
+    with _packing:          # several are asked for at once
+        _folder = _folder or tempfile.TemporaryDirectory(prefix="tabletop-rl-")
+        out = Path(_folder.name) / f"{name}.gz"
+        if not out.exists():
+            part = out.with_suffix(".part")
+            with open(FILES / name, "rb") as f, gzip.open(part, "wb", compresslevel=6) as z:
+                shutil.copyfileobj(f, z)
+            part.replace(out)
+    return out
 
 
 @lru_cache(maxsize=1)
@@ -72,5 +108,6 @@ def engine(game: str) -> str | None:
 def needs(game: str, rel: str, path: Path) -> dict | None:
     """What a page loads to run ``in_page.Bot`` for agent ``rel`` (at ``path``); None: it can't."""
     name = engine(game)
-    return name and {"game": game, "engines": [name], "code": f"/api/python/code.zip?v={code()[1]}",
+    return name and {"game": game, "engines": [name], "files": f"/api/python/files/{files()[1]}/",
+                     "code": f"/api/python/code.zip?v={code()[1]}",
                      "network": f"/api/python/network/{rel}?v={network(path)[1]}"}

@@ -10,7 +10,7 @@ import azul_core as _ac
 import numpy as np
 
 log = logging.getLogger(__name__)
-SIMS_PER_SAMPLE = 100       # ``samples`` is the site's setting for all games (8 by default)
+SIMS_PER_SAMPLE = 400       # ``samples`` is the site's setting for all games (8 by default)
 
 
 def rust_net(params: dict) -> _ac.Net:
