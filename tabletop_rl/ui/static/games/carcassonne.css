@@ -4,8 +4,10 @@
    what you can do now. Every selector starts with :where(.game-carcassonne), the class of
    the renderer's root element. */
 
-:where(.game-carcassonne).cc {
+:where(.game-carcassonne):is(.cc, .fly-layer) {
   --table: #1f3b40; --rail: #17303a; --ink: #22313a; --soft: #5b6b70; --paper: #f8f3e6; --on: #eef4ec; --on-soft: #a9c1bd; --mark: #ffd23f;
+}
+:where(.game-carcassonne).cc {
   position: absolute; inset: 0; display: grid; grid-template: "land side" minmax(0, 1fr) / minmax(0, 1fr) minmax(250px, 310px);
   background: var(--table); color: var(--on); font: 400 15px/1.35 "Nunito Sans", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
 }
@@ -99,3 +101,14 @@
   :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-hand::after { content: attr(data-n); }
   :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-icon:not(:first-child) { display: none; }
 }
+
+/* the others' turns, told step by step, and what carcassonne_motion.js moves over the table */
+:where(.game-carcassonne) .cc-told { display: grid; justify-items: start; gap: 8px; }
+:where(.game-carcassonne) .cc-told button { min-height: 38px; padding: 4px 11px; border: 2px solid #8d9a94; border-radius: 8px; background: none; }
+:where(.game-carcassonne) .cc-mv-tile { filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .5)); }
+:where(.game-carcassonne) .cc-mv-tile .cc-tile { display: block; width: 100%; height: auto; }
+:where(.game-carcassonne) .cc-mv-aside { width: 92px; }
+:where(.game-carcassonne) .cc-mv-man .cc-icon { display: block; width: 100%; height: auto; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .5)); }
+:where(.game-carcassonne) .cc-shine { animation: cc-shine .5s ease-in-out infinite alternate; }
+@keyframes cc-shine { from { filter: brightness(1.02); } to { filter: brightness(1.2); } }
+@media (prefers-reduced-motion: reduce) { :where(.game-carcassonne) .cc-shine { animation: none; filter: brightness(1.15); } }

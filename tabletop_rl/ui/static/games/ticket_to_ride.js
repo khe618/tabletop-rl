@@ -7,8 +7,15 @@
 // pay with). Only moves in view.legal can be clicked. Cities on the seat's open
 // tickets are lit. Colors are told by color alone, as on the published board, until color
 // blind mode is switched on: then every card and every space of a route has its shape too.
+//
+// What happened between two tables is shown by ticket_to_ride_motion.js, the others' turns one step
+// at a time (film.js). Its flights go between the things that have a data-at name.
 
+import { makeTable, tellHtml } from "./film.js";
 import { backArt, trainArt } from "./ticket_to_ride_art.js";
+import { motion, SOUNDS } from "./ticket_to_ride_motion.js";
+
+export { SOUNDS };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
@@ -38,7 +45,7 @@ function setBlind(on) {
   try { if (on) localStorage.setItem(BLIND, "1"); else localStorage.removeItem(BLIND); } catch { /* for this page only */ }
 }
 
-const ui = { box: null, ctx: null, view: null, me: 0, play: false, spectator: false, onAct: null, legal: [], picked: null, allPays: false, keep: new Set(), step: null, opts: {} };
+const ui = { box: null, ctx: null, view: null, me: 0, play: false, spectator: false, onAct: null, told: false, legal: [], picked: null, allPays: false, keep: new Set(), step: null, opts: {} };
 
 // ------------------------------------------------------------------ the map
 // Our own drawing of the country: the coasts, the Great Lakes, some mountains.
@@ -80,7 +87,7 @@ function routeSvg(ctx, view, i, { open, next }) {
   const slots = Array.from({ length: t.length }, (_, k) => {
     const u = (pad + k * (w + gap) + w / 2) / len, [x, y] = at(u), [dx, dy] = along(u), turn = Math.atan2(dy, dx) * 180 / Math.PI;
     const mark = blind && owner < 0 && t.color != null ? `<g transform="rotate(${f(-turn)}) scale(.34) translate(-12 -12)" class="ttr-slot-i">${ICONS[t.color]}</g>` : "";
-    return `<g transform="translate(${f(x)} ${f(y)}) rotate(${f(turn)})"><rect class="ttr-slot" x="${f(-w / 2)}" y="${-h / 2}" width="${f(w)}" height="${h}" rx="2.5"/>${mark}</g>`;
+    return `<g data-car transform="translate(${f(x)} ${f(y)}) rotate(${f(turn)})"><rect data-pop class="ttr-slot" x="${f(-w / 2)}" y="${-h / 2}" width="${f(w)}" height="${h}" rx="2.5"/>${mark}</g>`;
   }).join("");
   const line = "M" + Array.from({ length: 13 }, (_, k) => at((pad - 2 + (room + 4) * k / 12) / len).map(f)).join("L");
   const closed = owner < 0 && t.twin >= 0 && view.players.length < 4 && view.owner[t.twin] >= 0;
@@ -110,9 +117,9 @@ function mapSvg(ctx, view, me, canBuild, next) {
 // ------------------------------------------------------------------ cards and seats
 const nameOf = (ctx, c) => (c === LOCO ? "Loco" : cap(ctx.cards[c]));
 const shape = (ctx, c, named = true) => (blind ? `<span class="ttr-shape">${icon(c)}${named ? `<span>${esc(nameOf(ctx, c))}</span>` : ""}</span>` : "");
-function card(ctx, c, { n = null, act = null, cls = "" } = {}) {
+function card(ctx, c, { n = null, act = null, cls = "", at = "" } = {}) {
   const tag = act == null ? "div" : "button", what = `${n == null ? "" : `${n} `}${ctx.cards[c]}`;
-  return `<${tag} class="ttr-card ttr-c${c}${n > 1 ? " ttr-stack" : ""} ${cls}" title="${esc(cap(what))}" ${act == null ? `role="img" aria-label="${esc(what)}"` : `type="button" data-act="${act}" aria-label="Take ${esc(what)}"`}>${trainArt(c)}${shape(ctx, c)}${n == null ? "" : `<b>${n}</b>`}</${tag}>`;
+  return `<${tag} class="ttr-card ttr-c${c}${n > 1 ? " ttr-stack" : ""} ${cls}"${at ? ` data-at="${at}"` : ""} title="${esc(cap(what))}" ${act == null ? `role="img" aria-label="${esc(what)}"` : `type="button" data-act="${act}" aria-label="Take ${esc(what)}"`}>${trainArt(c)}${shape(ctx, c)}${n == null ? "" : `<b>${n}</b>`}</${tag}>`;
 }
 const mini = (ctx, c) => `<span class="ttr-mini ttr-c${c}">${trainArt(c)}${shape(ctx, c, false)}</span>`;
 
@@ -130,8 +137,8 @@ function ticketHtml(ctx, c, { pick = null, on = false } = {}) {
 function seatHtml(ctx, view, p, meSeat) {
   const pl = view.players[p], acting = view.to_act.includes(p);
   const tag = ui.play ? "div" : "button", recent = pl.recent.length ? cap(pl.recent.join(", then ")) : "";
-  return `<${tag} class="ttr-seat ttr-s${p}${acting ? " ttr-acting" : ""}${p === meSeat ? " ttr-me" : ""}"${ui.play ? "" : ` type="button" data-seat="${p}" title="Look from this seat"`}>
-    <span class="ttr-name">${esc(ctx.seats[p].name)}</span><span class="ttr-pts"><b>${pl.total ?? pl.points}</b> ${pl.total != null ? "in all" : "points"}</span>
+  return `<${tag} class="ttr-seat ttr-s${p}${acting ? " ttr-acting" : ""}${p === meSeat ? " ttr-me" : ""}" data-at="seat-${p}"${ui.play ? "" : ` type="button" data-seat="${p}" title="Look from this seat"`}>
+    <span class="ttr-name">${esc(ctx.seats[p].name)}</span><span class="ttr-pts" data-at="points-${p}"><b>${pl.total ?? pl.points}</b> ${pl.total != null ? "in all" : "points"}</span>
     <span class="ttr-bar" title="${many(pl.trains, "train")} left"><i style="width:${(100 * pl.trains / ctx.trains).toFixed(1)}%"></i></span>
     <span class="ttr-facts">${many(pl.trains, "train")}, ${many(pl.cards, "card")}, ${many(pl.ticket_count, "ticket")}, <span class="ttr-longest">longest </span>path ${pl.path}</span>
     <span class="ttr-recent" title="${esc(recent)}">${esc(recent)}</span>
@@ -151,6 +158,7 @@ function paysFor(ctx, legal, route) {
 function promptHtml(ctx, view, legal, me) {
   const names = view.to_act.map((p) => ctx.seats[p].name);
   const last = view.last_turns ? `<em>Last call: ${many(view.last_turns, "turn")} left in the game.</em> ` : "";
+  if (ui.told) return tellHtml(view, ctx, "ttr-quiet");
   if (view.phase === "over") return "The game is over.";
   if (!legal.length) {
     const who = (ui.opts.waiting || view.to_act).filter((p) => p !== ui.opts.seat).map((p) => ctx.seats[p].name);
@@ -193,33 +201,33 @@ function draw() {
   const choosing = me?.offer?.length > 0;
 
   let marked = false;         // of equal cards only the first is marked as the one taken
-  const market = view.market.map((c) => {
+  const market = view.market.map((c, i) => {
     const m = legal.find((x) => x.kind === "open" && x.card === c);
     const next = !marked && nextIs("open", c);
     marked ||= next;
     const cls = next ? "ttr-next" : "";
-    return card(ctx, c, { cls, act: m?.index });
+    return card(ctx, c, { cls, act: m?.index, at: `market-${i}` });
   }).join("");
   const pile = (kind, label, n) => {
     const m = by(kind), tag = m ? "button" : "div";
-    return `<${tag} class="ttr-pile ttr-p-${kind}${nextIs(kind) ? " ttr-next" : ""}"${m ? ` type="button" data-act="${m.index}"` : ""}>${backArt(kind)}<span>${label}<b>${n}</b></span></${tag}>`;
+    return `<${tag} class="ttr-pile ttr-p-${kind}${nextIs(kind) ? " ttr-next" : ""}" data-at="${kind}"${m ? ` type="button" data-act="${m.index}"` : ""}>${backArt(kind)}<span>${label}<b>${n}</b></span></${tag}>`;
   };
-  const hand = me?.hand ? me.hand.map((n, c) => (n ? card(ctx, c, { n }) : "")).join("") || `<p class="ttr-none">No cards</p>` : "";
+  const hand = me?.hand ? me.hand.map((n, c) => (n ? card(ctx, c, { n, at: `hand-${c}` }) : "")).join("") || `<p class="ttr-none">No cards</p>` : "";
   const tickets = me?.tickets?.length ? `<ul>${me.tickets.map((c) => ticketHtml(ctx, c)).join("")}</ul>` : `<p class="ttr-none">None yet</p>`;
   // a choice already made stays marked while the others choose, and new tickets are chosen beside the ones held
-  const offer = choosing ? `<section class="ttr-offer" aria-label="Tickets to choose from"><h3>Tickets on offer</h3><ul>${me.offer.map((c, i) =>
+  const offer = choosing ? `<section class="ttr-offer" data-at="offer" aria-label="Tickets to choose from"><h3>Tickets on offer</h3><ul>${me.offer.map((c, i) =>
     ticketHtml(ctx, c, { pick: legal.length ? i : null, on: ui.play ? ui.keep.has(i) : !!(nextKeep >> i & 1) })).join("")}</ul>
     ${me.tickets?.length ? `<h3>${ui.play ? "Your tickets" : "Tickets"}</h3>${tickets.replace("<ul>", `<ul class="ttr-held">`)}` : ""}</section>` : "";
 
   const root = document.createElement("div");
   root.className = `game-ticket_to_ride ttr${ui.spectator ? " ttr-watching" : ""}${demo ? " ttr-demo" : ""}`;
   root.innerHTML = `<div class="ttr-grid">
-    <div class="ttr-map">${mapSvg(ctx, view, me, canBuild, nextRoutes)}</div>
-    <div class="ttr-prompt${legal.length ? " ttr-yours" : ""}" aria-live="polite">${promptHtml(ctx, view, legal, me)}</div>
+    <div class="ttr-map" data-at="map">${mapSvg(ctx, view, me, canBuild, nextRoutes)}</div>
+    <div class="ttr-prompt${legal.length ? " ttr-yours" : ""}${ui.told ? " told ttr-told" : ""}" aria-live="polite">${promptHtml(ctx, view, legal, me)}</div>
     <div class="ttr-seats${view.players.length > 3 ? " ttr-many" : ""}">${view.players.map((_, p) => seatHtml(ctx, view, p, meSeat)).join("")}</div>
     <section class="ttr-table" aria-label="Cards on the table"><h3>On the table</h3><div class="ttr-row">${market}${pile("deck", "Deck", view.deck)}${pile("tickets", "Tickets", view.ticket_deck)}
       ${demo ? "" : `<button type="button" class="ttr-blind" role="switch" aria-checked="${blind}" data-blind><i></i>Color blind mode</button>`}</div></section>
-    ${me ? `<section class="ttr-hand"><h3>${ui.play ? "Your cards" : `Cards: ${esc(ctx.seats[meSeat].name)}`}</h3><div class="ttr-row">${hand}</div></section>
+    ${me ? `<section class="ttr-hand" data-at="hand"><h3>${ui.play ? "Your cards" : `Cards: ${esc(ctx.seats[meSeat].name)}`}</h3><div class="ttr-row">${hand}</div></section>
     ${offer || `<section class="ttr-tickets"><h3>${ui.play ? "Your tickets" : "Tickets"}</h3>${tickets}</section>`}` : ""}
   </div>`;
   const old = box.querySelector(":scope > .game-ticket_to_ride");
@@ -304,13 +312,16 @@ function show(box, view, ctx, state) {
   draw();
 }
 
-// opts: {seat, odds, final} from the replay viewer, {demo: {odds, reveal}} from the home page.
-export function render(box, view, ctx, opts = {}) {
-  show(box, view, ctx, { play: false, spectator: false, me: opts.demo ? 0 : opts.seat ?? (ui.ctx === ctx ? ui.me : 0), legal: [], onAct: null, opts });
-}
-
-// seat null: a spectator, who sees the table and nobody's cards.
-export function renderPlay(box, view, ctx, opts = {}) {
-  const spectator = opts.seat == null;
-  show(box, view, ctx, { play: true, spectator, me: spectator ? 0 : opts.seat, legal: opts.locked || spectator ? [] : view.legal || [], onAct: opts.onAct, opts });
-}
+const { render, renderPlay, whenIdle } = makeTable({
+  cls: "game-ticket_to_ride", show,
+  motion: (a, b, was, root, o) => motion(a, b, was, root, { ...o, art: {
+    loco: LOCO, card: (c) => card(o.ctx, c), back: (kind) => `<div class="ttr-pile ttr-p-${kind}">${backArt(kind)}</div>` } }),
+  // the most points, then the most tickets done, then the longest path
+  winners(view) {
+    if (view.phase !== "over") return null;
+    const worth = view.players.map((q) => 1e4 * q.total + 100 * q.tickets.filter((c) => c.left === 0).length + q.path), best = Math.max(...worth);
+    return worth.flatMap((w, p) => (w === best ? [p] : []));
+  },
+  home: (ctx) => (ui.ctx === ctx ? ui.me : 0),
+});
+export { render, renderPlay, whenIdle };

@@ -1,5 +1,7 @@
 // Small helpers shared by the generic shell modules (replay and play).
 
+import { offerSound } from "./games/sound.js";
+
 export const $ = (id) => document.getElementById(id);
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
@@ -85,6 +87,7 @@ export async function loadGame({ renderer, stylesheet }) {
     if (link.getAttribute("href") !== stylesheet) link.href = stylesheet;
   }
   if (!loaded.has(renderer)) loaded.set(renderer, await import(renderer));
+  if ($("btn-sound")) offerSound($("btn-sound"), loaded.get(renderer).SOUNDS);
   return loaded.get(renderer);
 }
 

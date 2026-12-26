@@ -2,11 +2,18 @@
 // tabletop_rl/games/catan/plugin.py; ctx has the places on the island, the costs and the cards. The
 // drawings are in catan_art.js.
 //
+// What happened between two tables is shown by catan_motion.js, the others' turns one step at a
+// time (film.js).
+//
 // Building: click a marked corner or side, then confirm (or click it again). Trading: click what
 // you give and what you get, then the bank or the others. The engine takes an offer card by card,
 // so the clicks on "Offer" go out as a row of moves (ui.queue). Only moves in view.legal can be made.
 
-import { die, house, icon, INK, LAND, robber, scene, SEAT, seatIcon, thing, town } from "./catan_art.js";
+import { cardIcon, die, house, icon, INK, LAND, robber, scene, SEAT, seatIcon, thing, town } from "./catan_art.js";
+import { motion, SOUNDS } from "./catan_motion.js";
+import { makeTable, readTime } from "./film.js";
+
+export { SOUNDS };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
@@ -20,7 +27,7 @@ const SHOWN = .03;                 // odds below this aren't drawn
 const PIPS = (n) => 6 - Math.abs(7 - n);      // of the 36 ways two dice fall
 const dots = (n) => Array.from({ length: PIPS(n) }, (_, i) => `<circle cx="${f1((i - (PIPS(n) - 1) / 2) * 7.4)}" cy="12" r="2.8"/>`).join("");
 
-const ui = { box: null, view: null, ctx: null, opts: {}, play: false, me: null, legal: [], onAct: null, step: null, pick: null, give: none(), get: none(), queue: [], wide: true };
+const ui = { box: null, view: null, ctx: null, opts: {}, play: false, me: null, legal: [], onAct: null, step: null, pick: null, give: none(), get: none(), queue: [], wide: true, told: false };
 
 const at = (i) => [ui.ctx.nodes[i][0] * HALF, ui.ctx.nodes[i][1] * SIDE];
 const center = ([q, r]) => [(2 * q + r) * HALF, 3 * r * SIDE];
@@ -56,10 +63,10 @@ function mapSvg() {
   ctx.hexes.forEach((c, h) => {
     const t = view.terrain[h], n = view.tokens[h], [x, y] = center(c), can = marks.find((m) => m.hex === h), here = view.robber === h;
     const about = `${t < 5 ? ctx.resources[t] : "Desert"}${n ? `, on a ${n}: ${PIPS(n)} of 36 rolls` : ""}${here ? ", with the robber" : ""}`;
-    land += `<g class="ct-hex${state(can)}${next?.hex === h ? " ct-next" : ""}" ${choose(can) || `role="img"`} aria-label="${can ? "Move the robber here: " : ""}${about}"><title>${about}</title>
+    land += `<g class="ct-hex${state(can)}${next?.hex === h ? " ct-next" : ""}" data-at="hex-${h}" ${choose(can) || `role="img"`} aria-label="${can ? "Move the robber here: " : ""}${about}"><title>${about}</title>
       <path class="ct-land" d="${hexPath(h, .965)}" fill="${LAND[t]}"/><g transform="translate(${f1(x)} ${f1(y - 14)})">${scene(t)}</g>
       ${n ? `<g class="ct-token${n === 6 || n === 8 ? " ct-red" : ""}${n === sumNow && !here ? " ct-hit-now" : ""}" transform="translate(${f1(x)} ${f1(y + 25)})"><rect x="-22" y="-18" width="44" height="37" rx="8"/><text y="4">${n}</text>${dots(n)}</g>` : ""}
-      ${here ? `<g transform="translate(${f1(x + (n ? 38 : 0))} ${f1(y + (n ? 18 : 22))}) scale(1.150)">${robber()}</g>` : ""}</g>`;
+      ${here ? `<g data-at="robber" transform="translate(${f1(x + (n ? 38 : 0))} ${f1(y + (n ? 18 : 22))}) scale(1.150)"><g data-pop>${robber()}</g></g>` : ""}</g>`;
   });
   const coast = ctx.hexes.map((_, h) => `<path d="${hexPath(h, 1.150)}"/>`).join("");
   const docks = ctx.harbors.map((e, k) => {
@@ -71,7 +78,7 @@ function mapSvg() {
   ctx.edges.forEach(([a, b], e) => {
     const [p, q] = [at(a), at(b)], cut = (u, v) => `${f1(u[0] + (v[0] - u[0]) * .2)} ${f1(u[1] + (v[1] - u[1]) * .2)}`, d = `M${cut(p, q)}L${cut(q, p)}`;
     const owner = view.roads[e], can = marks.find((m) => m.edge === e);
-    if (owner != null) roads += `<g class="ct-road"><title>${nameOf(owner)}’s road</title><path d="${d}" stroke="${INK}" stroke-width="16"/><path d="${d}" stroke="#fff" stroke-width="12"/><path d="${d}" stroke="${SEAT[owner]}" stroke-width="${owner === 2 ? 12 : 8}"/></g>`;
+    if (owner != null) roads += `<g class="ct-road" data-at="edge-${e}" data-pop><title>${nameOf(owner)}’s road</title><path d="${d}" stroke="${INK}" stroke-width="16"/><path d="${d}" stroke="#fff" stroke-width="12"/><path d="${d}" stroke="${SEAT[owner]}" stroke-width="${owner === 2 ? 12 : 8}"/></g>`;
     if (can) roads += `<g class="ct-spot${state(can)}" ${choose(can)} aria-label="Build a road here"><path class="ct-hit" d="${d}"/><path class="ct-mark" d="${d}"/></g>`;
     if (next?.edge === e) roads += `<path class="ct-was" d="${d}"/>`;
   });
@@ -80,7 +87,7 @@ function mapSvg() {
     const put = `transform="translate(${f1(x)} ${f1(y)})"`;
     if (next?.node === i) built += `<circle class="ct-was" cx="${f1(x)}" cy="${f1(y)}" r="21"/>`;
     if (can) built += `<g class="ct-spot${state(can)}" ${put} ${choose(can)} aria-label="Build ${word(can)}"><circle class="ct-hit" r="22"/><circle class="ct-mark" r="${owner == null ? 11 : 24}"/></g>`;
-    if (owner != null) built += `<g class="ct-piece" transform="translate(${f1(x)} ${f1(y + 10)})"><title>${nameOf(owner)}’s ${view.cities[i] ? "city" : "settlement"}</title>${(view.cities[i] ? town : house)(owner)}</g>`;
+    if (owner != null) built += `<g class="ct-piece" data-at="node-${i}" transform="translate(${f1(x)} ${f1(y + 10)})"><title>${nameOf(owner)}’s ${view.cities[i] ? "city" : "settlement"}</title><g data-pop>${(view.cities[i] ? town : house)(owner)}</g></g>`;
   });
   for (const m of oddsNow().filter((o) => onMap(o) && o.p >= SHOWN)) {
     const [x, y] = m.node != null ? at(m.node) : m.hex != null ? center(ctx.hexes[m.hex]) : ctx.edges[m.edge].map(at).reduce((a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
@@ -93,17 +100,18 @@ function mapSvg() {
 function barHtml() {
   const { view, ctx } = ui;
   const dice = view.dice[0] ? `${view.dice.map(die).join("")}<b>${sum(view.dice)}</b>` : `<em>No roll yet</em>`;
-  return `<section class="ct-bar"><div class="ct-dice" aria-label="Last roll">${dice}</div><div class="ct-bank"><em>Bank</em>${view.bank.map((n, r) => `<span title="${n} ${resName(r)} left">${icon(r, resName(r))}${n}</span>`).join("")}<span title="${many(view.deck, "development card")} left">${cardIcon()}${view.deck}</span></div></section>`;
+  return `<section class="ct-bar"><div class="ct-dice" data-at="dice" aria-label="Last roll">${dice}</div><div class="ct-bank"><em>Bank</em>${view.bank.map((n, r) => `<span data-at="bank-${r}" title="${n} ${resName(r)} left">${icon(r, resName(r))}${n}</span>`).join("")}<span data-at="deck" title="${many(view.deck, "development card")} left">${cardIcon()}${view.deck}</span></div></section>`;
 }
-const cardIcon = () => `<svg class="ct-i" viewBox="-16 -16 32 32" role="img" aria-label="development cards"><rect x="-9" y="-13" width="18" height="26" rx="3" fill="#8a6fc4" stroke="${INK}" stroke-width="1.800"/><path d="M0-7l2 5 5 .500-4 3 1.500 5L0 3.500-4.500 6.500-3 1.500l-4-3 5-.500z" fill="#fff"/></svg>`;
 
 // ------------------------------------------------------------------ what now
+const told = (view) => view.events.map((e) => { const s = named(e).replace(/^you has /, "you have "); return `${s[0].toUpperCase()}${s.slice(1)}.`; }).join(" ");
 function promptHtml() {
   const { view, ctx, pick, me } = ui, mine = ui.legal.length > 0, who = called(view.turn);
   const when = view.turns ? `<em>Round ${view.round}</em>` : `<em>Setup</em>`;
-  const say = (words, more = "") => `<div class="ct-prompt${mine ? " ct-yours" : ""}" aria-live="polite">${when}<p>${words}</p>${more}${oddsHtml()}</div>`;
+  const say = (words, more = "") => `<div class="ct-prompt${mine ? " ct-yours" : ""}${ui.told ? " ct-told" : ""}" aria-live="polite">${when}<p>${words}</p>${more}${oddsHtml()}</div>`;
   const act = (m, label, cls = "") => (m ? `<button type="button" class="${cls}" data-act="${m.index}">${label}</button>` : "");
   const row = (inside) => `<p class="ct-go">${inside}</p>`;
+  if (ui.told) return say(told(view), row(`<button type="button" data-skip>Skip ahead</button>`));
   if (view.over) {
     const most = Math.max(...view.seats.map((q) => q.points));
     const best = view.seats[view.turn].points >= ctx.win ? [view.turn] : view.seats.flatMap((q, p) => (q.points === most ? [p] : []));
@@ -173,7 +181,7 @@ function buildHtml() {
 function seatHtml(p) {
   const { view, ctx, me } = ui, q = view.seats[p], on = view.to_act.includes(p);
   const said = view.phase === "pick" || view.phase === "answer" ? (view.yes[p] ? `<span class="ct-yes">Says yes</span>` : "") : "";
-  const hand = q.hand ? q.hand.map((n, r) => `<span class="${n ? "" : "ct-none"}" title="${n} ${resName(r)}">${icon(r, resName(r))}${n}</span>`).join("")
+  const hand = q.hand ? q.hand.map((n, r) => `<span class="${n ? "" : "ct-none"}" data-at="hand-${p}-${r}" title="${n} ${resName(r)}">${icon(r, resName(r))}${n}</span>`).join("")
     : `<span title="Resource cards in hand">${many(q.cards, "card")}</span>`;
   const devs = q.dev ? q.dev.map((n, k) => n + q.fresh[k]).map((n, k) => (n ? `${n > 1 ? `${n} ` : ""}${ctx.devs[k]}` : "")).filter(Boolean).join(", ") : "";
   const facts = [
@@ -182,9 +190,9 @@ function seatHtml(p) {
     `<span class="${view.longest === p ? "ct-best" : ""}" title="Longest road${view.longest === p ? " of all, 2 points" : ""}">Road ${q.road_len}</span>`,
   ].join("");
   const build = p === me ? buildHtml() : "";
-  return `<section class="ct-seat ct-b${p}${on ? " ct-on" : ""}${build ? " ct-mine" : ""}">
-    <h3><span>${nameOf(p)}${ui.play && p === me && !isYou(p) && ui.opts.seat != null ? " (you)" : ""}</span>${said}<b title="Points, of the ${ctx.win} it takes to win">${q.points}<small>/${ctx.win}</small></b></h3>
-    <p class="ct-hand${q.hand ? "" : " ct-shut"}">${hand}</p>${build}<p class="ct-facts">${facts}</p>
+  return `<section data-at="seat-${p}" class="ct-seat ct-b${p}${on ? " ct-on" : ""}${build ? " ct-mine" : ""}">
+    <h3><span>${nameOf(p)}${ui.play && p === me && !isYou(p) && ui.opts.seat != null ? " (you)" : ""}</span>${said}<b data-at="points-${p}" title="Points, of the ${ctx.win} it takes to win">${q.points}<small>/${ctx.win}</small></b></h3>
+    <p class="ct-hand${q.hand ? "" : " ct-shut"}" data-at="hand-${p}">${hand}</p>${build}<p class="ct-facts">${facts}</p>
     ${q.news.length ? `<p class="ct-news">${named(q.news.join(". "))}.</p>` : ""}</section>`;
 }
 
@@ -235,7 +243,7 @@ function draw() {
   ui.wide = opts.demo ? true : (box.clientWidth || 1000) >= NARROW;
   const root = document.createElement("div");
   root.className = `game-catan ct${opts.demo ? " ct-demo" : ""}${ui.wide ? "" : " ct-tall"}`;
-  root.innerHTML = `<div class="ct-table">${barHtml()}${mapSvg()}</div>${opts.demo ? "" : deskHtml()}
+  root.innerHTML = `<div class="ct-table" data-at="map">${barHtml()}${mapSvg()}</div>${opts.demo ? "" : deskHtml()}
     <div class="ct-side">${promptHtml()}${order.map(seatHtml).join("")}</div>`;
   const old = box.querySelector(":scope > .game-catan");
   const scroll = [old?.scrollTop || 0, old?.querySelector(".ct-side")?.scrollTop || 0], focus = old?.contains(document.activeElement) ? document.activeElement.dataset : null;
@@ -307,13 +315,12 @@ function show(box, view, ctx, opts, more) {
   if (!same && ui.queue.length && ui.legal.length && ui.onAct) sendNext();
 }
 
-// opts: {seat, odds, final} from the replay viewer, {demo: {odds, reveal}} from the home page.
-export function render(box, view, ctx, opts = {}) {
-  show(box, view, ctx, opts, { play: false, me: opts.seat ?? 0, legal: [], onAct: null });
-}
-
-// seat null: a spectator.
-export function renderPlay(box, view, ctx, opts = {}) {
-  const watching = opts.seat == null;
-  show(box, view, ctx, opts, { play: true, me: watching ? 0 : opts.seat, legal: opts.locked || watching ? [] : view.legal || [], onAct: opts.onAct });
-}
+const { render, renderPlay, whenIdle } = makeTable({
+  cls: "game-catan",
+  show: (box, view, ctx, { opts, spectator, ...state }) => show(box, view, ctx, opts, state),
+  motion: (a, b, was, root, { ctx, me, spectator, quick }) => motion(a, b, was, root, { ctx, seat: spectator ? null : me, quick }),
+  winners(view) { const e = view.happened.find(([what]) => what === "win"); return e ? [e[1]] : null; },
+  own: (e, seat) => e[1] === seat,
+  read: (view) => (view.happened.every(([what]) => what === "no") ? 700 : readTime(view)),
+});
+export { render, renderPlay, whenIdle };

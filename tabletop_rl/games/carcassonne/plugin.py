@@ -203,6 +203,7 @@ class CarcassonnePlugin:
         who = seat_label(s["turn"])
         v |= {
             "step": step, "to_act": env.to_act(), "events": self._events(env),
+            "happened": env.events[-1] if env.events else [],
             "title": "Game over" if env.done else f"{who} {'lays a tile' if s['phase'] == 'lay' else 'may place a meeple'}",
         }
         for p, q in enumerate(v["players"]):
@@ -246,21 +247,24 @@ class CarcassonnePlugin:
         return out
 
     # ------------------------------------------------------------- play mode
-    def play_snapshot(self, env: CarcassonneEnv) -> int:
-        return len(env.history)                  # what a step did is in ``env.events``
+    def play_snapshot(self, env: CarcassonneEnv) -> dict[str, Any]:
+        return self._view(env, len(env.history))         # nothing is hidden: everybody's view
 
     def play_context(self, env: CarcassonneEnv, names: list[str]) -> dict[str, Any]:
         return self._context(names)
 
-    def play_events(self, prev: int | None, env: CarcassonneEnv, seat: int | None) -> list[str]:
+    def play_events(self, prev: dict | None, env: CarcassonneEnv, seat: int | None) -> list[str]:
         return self._events(env)
 
-    def play_view(self, env: CarcassonneEnv, seat: int | None, prev: int | None, step: int) -> dict[str, Any]:
+    def play_view(self, env: CarcassonneEnv, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
         v = self._view(env, step)
         v["you"] = seat
         if seat is not None and seat in env.to_act():
             v["legal"] = [self._move(env.view(), a) for a in env.game.legal()]
         return v
+
+    def play_past_view(self, snap: dict, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        return {**snap, "step": step, "you": seat}
 
 
 PLUGIN = CarcassonnePlugin()

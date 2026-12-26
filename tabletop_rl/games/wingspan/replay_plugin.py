@@ -260,6 +260,7 @@ class WingspanPlugin:
         "image": "/static/games/wingspan.jpg",
         "tile": "/static/games/wingspan_tile.jpg",
         "sample": "@samples/wingspan/wingspan-v1-agent-selfplay_seed8.json",     # scripts/make_play_sample.py
+        "join": 146,     # round 3: lay eggs, or one of two birds
         "learned": ("It began knowing only the rules and played about a million games against itself. For the last "
                     "140,000 it also tried out moves by playing on from them, and learned from what worked. At the "
                     "table it tries its likeliest answers out up to four turns ahead, each time with other "
