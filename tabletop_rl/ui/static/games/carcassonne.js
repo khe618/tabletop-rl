@@ -4,6 +4,14 @@
 //
 // Laying a tile: click a marked place, turn the tile (click again, the button or R) and
 // confirm. Placing a meeple: click a spot on the new tile. Only moves in view.legal can be made.
+//
+// What happened between two tables is shown by carcassonne_motion.js, the others' turns one step at a
+// time (film.js). Its flights go between the things that have a data-at name.
+
+import { motion, SOUNDS } from "./carcassonne_motion.js";
+import { makeTable, tellHtml } from "./film.js";
+
+export { SOUNDS };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
@@ -168,10 +176,10 @@ const FIGURE = "M-11 0Q-13-3-10-7L-5-19Q-8-22-7-26Q-5-32 1-34Q0-31 5-29Q8-26 6-2
 const figure = (p, cls = "") => `<path class="cc-fig ${cls}" d="${FIGURE}" fill="${COLORS[p]}" stroke="${EDGES[p]}" stroke-width="2" stroke-linejoin="round"/><circle cx="0" cy="-24" r="3.6" fill="#fbe6cf" stroke="${EDGES[p]}"/>`;
 const icon = (p, cls = "") => `<svg class="cc-icon ${cls}" viewBox="-15 -36 30 40" aria-hidden="true">${figure(p)}</svg>`;
 
-const ui = { box: null, ctx: null, view: null, me: null, play: false, onAct: null, legal: [], step: null, opts: {}, pick: null, lit: null, zoom: null, drag: null };
+const ui = { box: null, ctx: null, view: null, me: null, play: false, onAct: null, told: false, legal: [], step: null, opts: {}, pick: null, lit: null, zoom: null, drag: null };
 
 // ------------------------------------------------------------------ the map
-const tileSvg = (d, x, y, turn, cls = "") => `<use href="#cc-k${d}-${turn}" class="${cls}" transform="translate(${x * S} ${y * S}) rotate(${turn * 90} 50 50)"/>`;
+const tileSvg = (d, x, y, turn, at = "") => `<g${at && ` data-at="${at}"`} transform="translate(${x * S} ${y * S})"><g data-pop><use href="#cc-k${d}-${turn}" transform="rotate(${turn * 90} 50 50)"/></g></g>`;
 const pct = (p) => (p >= .995 ? "100" : p < .01 ? "<1" : String(Math.round(100 * p)));
 
 // The map and the ring of places around it, so that it holds still from turn to turn.
@@ -197,7 +205,7 @@ function mapSvg() {
   const shown = [...odds.values()].filter((m) => m.p >= .03);
   const cells = new Map(lays.map((m) => [`${m.x},${m.y}`, m]));
 
-  let s = view.tiles.map(([x, y, k, t]) => tileSvg(k, x, y, t)).join("");
+  let s = view.tiles.map(([x, y, k, t], i) => tileSvg(k, x, y, t, `tile-${i}`)).join("");
   if (last > 0 && view.phase !== "over") s += `<rect class="cc-last" x="${lx * S + 1.5}" y="${ly * S + 1.5}" width="97" height="97" rx="4"/>`;
   if (ui.lit != null && view.held[ui.lit]) {
     const h = view.held[ui.lit];
@@ -217,11 +225,11 @@ function mapSvg() {
   if (next?.kind === "lay") s += `<g class="cc-ghost">${tileSvg(view.now, next.x, next.y, next.turn)}<rect x="${next.x * S}" y="${next.y * S}" width="100" height="100" rx="4"/></g>`;
   const owner = new Map();
   view.held.forEach((h, i) => h.parts.forEach(([a, b]) => owner.set(`${a},${b}`, i)));
-  s += view.meeples.map(([p, i, g]) => {
+  s += view.meeples.map(([p, i, g], m) => {
     const [x, y] = spot(i, g), n = owner.get(`${i},${g}`), h = view.held[n];
     const lies = h.kind === "field";           // meeples in a field lie down, as they stay to the end
     const label = `${ctx.seats[p].name}: ${h.kind}, ${h.kind === "field" ? "" : `${many(h.tiles, "tile")}, `}${many(h.worth, "point")} if the game ended now`;
-    return `<g class="cc-meeples" data-held="${n}" transform="translate(${f1(x)} ${f1(y)})"><title>${esc(label)}</title><g transform="${lies ? "rotate(-90) translate(0 17)" : "translate(0 16)"}">${figure(p)}</g></g>`;
+    return `<g class="cc-meeples" data-held="${n}" data-at="meeple-${m}" transform="translate(${f1(x)} ${f1(y)})"><title>${esc(label)}</title><g data-pop><g transform="${lies ? "rotate(-90) translate(0 17)" : "translate(0 16)"}">${figure(p)}</g></g></g>`;
   }).join("");
   s += settles.map((m) => settleSpot(m, spot(last, m.part))).join("");
   if (next?.kind === "settle" && next.part != null) {
@@ -247,6 +255,8 @@ const small = (k, turn = 0, over = "") => `<svg class="cc-tile${over ? " cc-big"
 
 function promptHtml() {
   const { view, ctx, legal, pick } = ui;
+  // while the others' turns are shown, the next tile waits here
+  if (ui.told) return `${view.now != null ? small(view.now) : ""}<div class="cc-told">${tellHtml(view, ctx)}</div>`;
   if (view.phase === "over") return `<p>The game is over.</p>`;
   const who = esc(ctx.seats[view.turn].name);
   if (!legal.length) {
@@ -267,7 +277,7 @@ function seatHtml(p) {
   const { view, ctx, me } = ui, q = view.players[p], on = view.to_act.includes(p);
   return `<section class="cc-seat${on ? " cc-on" : ""}" style="--p:${COLORS[p]}">
     <h3><span>${esc(ctx.seats[p].name)}${ui.play && p === me && ctx.seats[p].name !== "You" ? " (you)" : ""}</span><b>${q.score}</b></h3>
-    <p class="cc-hand" data-n="${q.supply}" aria-label="${many(q.supply, "meeple")} in hand">${Array.from({ length: MEEPLES }, (_, i) => icon(p, i < q.supply ? "" : "cc-out")).join("")}</p>
+    <p class="cc-hand" data-at="hand-${p}" data-n="${q.supply}" aria-label="${many(q.supply, "meeple")} in hand">${Array.from({ length: MEEPLES }, (_, i) => icon(p, i < q.supply ? "" : "cc-out")).join("")}</p>
     <p class="cc-by">${["cities", "roads", "monasteries", "fields"].map((k) => `<span>${cap(k)} <b>${q.by[k]}</b></span>`).join("")}</p>
     <p class="cc-recent">${q.recent.length ? esc(cap(q.recent.join(", "))) : ""}</p></section>`;
 }
@@ -282,8 +292,8 @@ function draw() {
   const { box, view, opts } = ui;
   const root = document.createElement("div");
   root.className = `game-carcassonne cc cc-n${view.players.length}${opts.demo ? " cc-demo" : ""}`;
-  root.innerHTML = `<div class="cc-land">${mapSvg()}${opts.demo ? "" : `<div class="cc-zoom"><button type="button" data-zoom="0.75" aria-label="Closer">+</button><button type="button" data-zoom="1.34" aria-label="Further away">−</button><button type="button" data-zoom="0" ${ui.zoom ? "" : "disabled"}>Whole map</button></div>`}</div>
-    <div class="cc-side"><div class="cc-prompt${ui.legal.length ? " cc-yours" : ""}" aria-live="polite">${promptHtml()}</div>${view.players.map((_, p) => seatHtml(p)).join("")}${leftHtml()}</div>`;
+  root.innerHTML = `<div class="cc-land" data-at="land">${mapSvg()}${opts.demo ? "" : `<div class="cc-zoom"><button type="button" data-zoom="0.75" aria-label="Closer">+</button><button type="button" data-zoom="1.34" aria-label="Further away">−</button><button type="button" data-zoom="0" ${ui.zoom ? "" : "disabled"}>Whole map</button></div>`}</div>
+    <div class="cc-side"><div data-at="now" class="cc-prompt${ui.legal.length ? " cc-yours" : ""}" aria-live="polite">${promptHtml()}</div>${view.players.map((_, p) => seatHtml(p)).join("")}${leftHtml()}</div>`;
   const old = box.querySelector(":scope > .game-carcassonne"), scroll = old?.querySelector(".cc-side")?.scrollTop || 0;
   if (old) old.replaceWith(root); else box.replaceChildren(root);
   root.querySelector(".cc-side").scrollTop = scroll;
@@ -404,13 +414,18 @@ function show(box, view, ctx, state) {
   draw();
 }
 
-// opts: {seat, odds, final} from the replay viewer, {demo: {odds, reveal}} from the home page.
-export function render(box, view, ctx, opts = {}) {
-  if (opts.demo) ui.zoom = null;
-  show(box, view, ctx, { play: false, me: opts.seat ?? null, legal: [], onAct: null, opts });
-}
-
-// seat null: a spectator, who sees the same table and can't move.
-export function renderPlay(box, view, ctx, opts = {}) {
-  show(box, view, ctx, { play: true, me: opts.seat, legal: opts.locked || opts.seat == null ? [] : view.legal || [], onAct: opts.onAct, opts });
-}
+const { render, renderPlay, whenIdle } = makeTable({
+  cls: "game-carcassonne",
+  show(box, view, ctx, state) {
+    if (state.opts.demo) ui.zoom = null;
+    show(box, view, ctx, { ...state, me: state.opts.seat ?? null });
+  },
+  motion: (a, b, was, root, o) => motion(a, b, was, root, { ...o, art: { tile: small, meeple: icon } }),
+  own: (e, seat) => e.seat === seat,
+  news: (view) => view.happened.length > 0,
+  winners(view) {
+    const best = Math.max(...view.players.map((q) => q.score));
+    return view.phase === "over" ? view.players.flatMap((q, p) => (q.score === best ? [p] : [])) : null;
+  },
+});
+export { render, renderPlay, whenIdle };

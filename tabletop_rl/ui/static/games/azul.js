@@ -4,6 +4,14 @@
 //
 // A move is two clicks: tiles of one color on a factory or in the center, then the line
 // they go to (or the floor). Only moves in view.legal can be made.
+//
+// What happened between two tables is shown by azul_motion.js, the others' turns one step at a
+// time (film.js). Its flights go between the things that have a data-at name.
+
+import { motion, SOUNDS } from "./azul_motion.js";
+import { makeTable, tellHtml } from "./film.js";
+
+export { SOUNDS };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
@@ -25,10 +33,11 @@ const ART = [
   turn("M12 12 10.300 6 12 2 13.700 6Z", 6, "#1f8f8d") + `<g stroke="#1f8f8d" stroke-width="1.400" fill="none"><path d="M1.500 6V1.500H6M18 1.500H22.500V6M22.500 18V22.500H18M6 22.500H1.500V18"/></g>`,
 ];
 const art = (c) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ART[c]}</svg>`;
-const tile = (c, cls = "") => `<i class="az-tile az-c${c} ${cls}">${art(c)}</i>`;
-const first = (cls = "") => `<i class="az-tile az-first ${cls}" title="Starts the next round"><b>1</b></i>`;
+const named = (at) => (at ? ` data-at="${at}"` : "");
+const tile = (c, cls = "", at = "") => `<i class="az-tile az-c${c} ${cls}"${named(at)}>${art(c)}</i>`;
+const first = (at = "") => `<i class="az-tile az-first"${named(at)} title="Starts the next round"><b>1</b></i>`;
 
-const ui = { box: null, ctx: null, view: null, me: 0, play: false, spectator: false, onAct: null, legal: [], pick: null, step: null, opts: {} };
+const ui = { box: null, ctx: null, view: null, me: 0, play: false, spectator: false, onAct: null, told: false, legal: [], pick: null, step: null, opts: {} };
 
 const placeName = (s) => (s === 0 ? "the center" : `factory ${s}`);
 const countAt = (view, s, c) => (s === 0 ? view.center : view.factories[s - 1])[c];
@@ -42,7 +51,7 @@ function group(view, s, c, next) {
   const sel = ui.pick?.source === s && ui.pick.color === c, going = next?.source === s && next.color === c;
   const cls = `az-group${sel ? " az-sel" : ""}${going ? " az-next" : ""}`;
   const label = `${n} ${ui.ctx.colors[c]} from ${placeName(s)}`;
-  const inside = range(n).map(() => tile(c)).join("");
+  const inside = range(n).map((i) => tile(c, "", i === n - 1 && `src-${s}-${c}`)).join("");
   return can ? `<button type="button" class="${cls}" data-pick="${s},${c}" aria-pressed="${sel}" aria-label="Take ${label}" title="Take ${label}">${inside}</button>`
     : `<span class="${cls}" role="img" aria-label="${label}">${inside}</span>`;
 }
@@ -50,7 +59,7 @@ function group(view, s, c, next) {
 function factoryHtml(view, s, next) {
   const empty = !range(SIDE).some((c) => countAt(view, s, c));
   return `<div class="az-factory${empty ? " az-empty" : ""}" aria-label="Factory ${s}${empty ? ", empty" : ""}" role="group">
-    <div class="az-plate">${range(SIDE).map((c) => group(view, s, c, next)).join("")}</div><small>${s}</small></div>`;
+    <div class="az-plate" data-at="factory-${s}">${range(SIDE).map((c) => group(view, s, c, next)).join("")}</div><small>${s}</small></div>`;
 }
 
 const wallColor = (r, c) => (c + SIDE - r) % SIDE;
@@ -67,8 +76,9 @@ function boardHtml(view, p, { mine, next }) {
     const [color, have] = q.lines[r], move = open.find((m) => m.line === r), to = next?.line === r;
     const adds = move || to ? Math.min(n, r + 1 - have) : 0, falls = move ? n - adds + marker : 0;
     const cells = range(r + 1).reverse().map((i) => {        // filled from the right
-      if (i < have) return tile(color);
-      return i < have + adds ? tile(from.color, "az-ghost") : `<i class="az-slot"></i>`;
+      const at = `line-${p}-${r}-${i}`;
+      if (i < have) return tile(color, "", at);
+      return i < have + adds ? tile(from.color, "az-ghost") : `<i class="az-slot" data-at="${at}"></i>`;
     }).join("");
     const label = move ? `Line ${r + 1}: ${have + adds} of ${r + 1} filled${falls ? `, ${falls} to the floor` : ""}` : `Line ${r + 1}, ${have} of ${r + 1}${have ? ` ${ctx.colors[color]}` : ""}`;
     const note = move && falls ? `<em class="az-falls">−${falls}</em>` : "";
@@ -76,7 +86,7 @@ function boardHtml(view, p, { mine, next }) {
       : `<div class="az-line${to ? " az-next" : ""}" role="img" aria-label="${label}">${cells}</div>`;
     const wall = q.wall[r].map((on, c) => {
       const k = wallColor(r, c);
-      return on ? tile(k, fresh.has(`${r},${c}`) ? "az-fresh" : "") : `<i class="az-tile az-want az-c${k}">${art(k)}</i>`;
+      return on ? tile(k, fresh.has(`${r},${c}`) ? "az-fresh" : "", `wall-${p}-${r}-${c}`) : `<i class="az-tile az-want az-c${k}">${art(k)}</i>`;
     }).join("");
     const full = have === r + 1;
     return `<div class="az-row">${line}<span class="az-arrow${full ? " az-on" : ""}" aria-hidden="true"></span><div class="az-wall" role="img" aria-label="Wall row ${r + 1}: ${q.wall[r].map((on, c) => on && ctx.colors[wallColor(r, c)]).filter(Boolean).join(", ") || "empty"}">${wall}</div></div>`;
@@ -84,15 +94,15 @@ function boardHtml(view, p, { mine, next }) {
   const down = open.find((m) => m.line === FLOOR);
   const cost = q.floor.reduce((a, _, i) => a + ctx.floor[i], 0);
   const floorCells = ctx.floor.map((x, i) => {
-    const t = q.floor[i];
-    return `<span class="az-drop"><small>−${x}</small>${t == null ? `<i class="az-slot"></i>` : t === ctx.marker ? first() : tile(t)}</span>`;
+    const t = q.floor[i], at = `floor-${p}-${i}`;
+    return `<span class="az-drop"><small>−${x}</small>${t == null ? `<i class="az-slot" data-at="${at}"></i>` : t === ctx.marker ? first(at) : tile(t, "", at)}</span>`;
   }).join("");
   const floorLabel = down ? `Put all ${n} on the floor` : `Floor line: ${many(q.floor.length, "tile")}, costs ${cost}`;
   const floor = down ? `<button type="button" class="az-floor az-can" data-act="${down.index}" aria-label="${floorLabel}" title="${floorLabel}">${floorCells}</button>`
     : `<div class="az-floor${next?.line === FLOOR ? " az-next" : ""}" role="img" aria-label="${floorLabel}" title="${floorLabel}">${floorCells}</div>`;
   const t = q.tally;
   const last = t ? `Last round: +${t.points}${t.floor ? ` and −${t.floor}` : ""}` : "";
-  const head = `<span class="az-name">${esc(seat.name)}</span>${view.starts_next === p && !view.over ? `<span class="az-starts">starts next round</span>` : ""}<span class="az-score"><b>${q.score}</b> ${q.score === 1 ? "point" : "points"}</span>`;
+  const head = `<span class="az-name">${esc(seat.name)}</span>${view.starts_next === p && !view.over ? `<span class="az-starts">starts next round</span>` : ""}<span class="az-score" data-at="score-${p}"><b>${q.score}</b> ${q.score === 1 ? "point" : "points"}</span>`;
   return `<section class="az-board${mine ? " az-mine" : ""}${acting ? " az-acting" : ""}" aria-label="${ui.play && mine ? "Your board" : `Board of ${esc(seat.name)}`}">
     <header>${head}</header>
     <div class="az-body">${rows}</div>
@@ -103,6 +113,8 @@ function boardHtml(view, p, { mine, next }) {
 
 function promptHtml(view) {
   const { ctx, legal, pick } = ui;
+  // the end of a round is shown tile by tile; in words it would be a dozen sentences
+  if (ui.told) return tellHtml({ events: view.happened.length > 1 ? [view.events[0], "The round is over: full lines move to the wall"] : view.events }, ctx, "az-quiet");
   if (view.over) return "The game is over.";
   if (!legal.length) {
     const who = view.to_act.map((p) => ctx.seats[p].name).join(" and ");
@@ -124,11 +136,11 @@ function draw() {
   root.className = `game-azul az${demo ? " az-demo" : ""}${n > 2 ? " az-many" : ""}`;
   const boards = seats.map((p, i) => boardHtml(view, p, { mine: i === 0 && !spectator, next: p === actor ? next : null }));
   root.innerHTML = `<div class="az-table">
-    <section class="az-offer" aria-label="Tiles to take">
+    <section class="az-offer" data-at="offer" aria-label="Tiles to take">
       <div class="az-factories">${view.factories.map((_, i) => factoryHtml(view, i + 1, next)).join("")}</div>
-      <div class="az-center" role="group" aria-label="Center">${view.marker_here ? first() : ""}${range(SIDE).map((c) => group(view, 0, c, next)).join("")}${loose || view.marker_here ? "" : `<span class="az-none">The center is empty</span>`}</div>
+      <div class="az-center" data-at="center" role="group" aria-label="Center">${view.marker_here ? first("first") : ""}${range(SIDE).map((c) => group(view, 0, c, next)).join("")}${loose || view.marker_here ? "" : `<span class="az-none">The center is empty</span>`}</div>
     </section>
-    <div class="az-prompt${ui.legal.length ? " az-yours" : ""}" aria-live="polite">${promptHtml(view)}</div>
+    <div class="az-prompt${ui.legal.length ? " az-yours" : ""}${ui.told ? " told az-told" : ""}" aria-live="polite">${promptHtml(view)}</div>
     <div class="az-boards">${boards[0]}${n > 2 ? `<div class="az-others">${boards.slice(1).join("")}</div>` : boards[1]}</div>
   </div>`;
   const old = box.querySelector(":scope > .game-azul"), scroll = old?.scrollTop || 0;
@@ -170,13 +182,13 @@ function show(box, view, ctx, state) {
   draw();
 }
 
-// opts: {seat, odds, final} from the replay viewer, {demo: {odds, reveal}} from the home page.
-export function render(box, view, ctx, opts = {}) {
-  show(box, view, ctx, { play: false, spectator: false, me: opts.demo ? 0 : opts.seat ?? 0, legal: [], onAct: null, opts });
-}
-
-// seat null: a spectator.
-export function renderPlay(box, view, ctx, opts = {}) {
-  const spectator = opts.seat == null;
-  show(box, view, ctx, { play: true, spectator, me: spectator ? 0 : opts.seat, legal: opts.locked || spectator ? [] : view.legal || [], onAct: opts.onAct, opts });
-}
+const { render, renderPlay, whenIdle } = makeTable({
+  cls: "game-azul", show,
+  motion: (a, b, was, root, o) => motion(a, b, was, root, { ...o, art: { tile, first } }),
+  // the most points, then the most full rows
+  winners(view) {
+    const worth = view.players.map((q) => 10 * q.score + q.wall.filter((row) => row.every(Boolean)).length), best = Math.max(...worth);
+    return view.over ? worth.flatMap((w, p) => (w === best ? [p] : [])) : null;
+  },
+});
+export { render, renderPlay, whenIdle };

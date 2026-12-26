@@ -376,6 +376,20 @@
   :where(.game-wingspan) .hand-l .fd { width: 20px; height: 20px; }
 }
 
+/* a phone on its side: the question and the tabs beside the table */
+@container (max-height: 450px) and (orientation: landscape) {
+  :where(.game-wingspan) .narrow:has(.tabs) { display: grid; grid-template: "body score" auto "body ask" minmax(0, 1fr) "body tabs" auto / minmax(0, 1fr) minmax(220px, 34%); }
+  :where(.game-wingspan) .narrow:has(.tabs) .slim { grid-area: score; flex-wrap: wrap; }
+  :where(.game-wingspan) .narrow:has(.tabs) .body { grid-area: body; }
+  :where(.game-wingspan) .narrow:has(.tabs) .qbox { grid-area: ask; border-left: 1px solid var(--line); overflow-y: auto; }
+  :where(.game-wingspan) .narrow:has(.tabs) .tabs { grid-area: tabs; grid-template-columns: 1fr 1fr; }
+  :where(.game-wingspan) .narrow:has(.tabs) .tabs [aria-current="true"] { background: var(--ground); }
+  :where(.game-wingspan) .narrow:has(.tabs) .bt { position: sticky; bottom: -8px; margin: auto -10px -8px; padding: 6px 10px 8px; background: #fff; }
+  :where(.game-wingspan) .narrow:has(.tabs) .told .bt { background: var(--ink); }
+  :where(.game-wingspan) .setup > * { flex: none; }
+  :where(.game-wingspan) .setup { scroll-padding-bottom: 72px; }
+}
+
 /* what is happening: a layer over the table (wingspan_motion.js) and the words for it */
 :where(.game-wingspan).ws-mv { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; }
 :where(.game-wingspan) .mv { position: absolute; transform: translate(-50%, -50%); will-change: transform; }
@@ -398,8 +412,20 @@
 :where(.game-wingspan) .qbox.told { background: var(--ink); border-color: var(--ink); color: #fff; }
 :where(.game-wingspan) .told button { background: none; border-color: #8ba399; color: #fff; }
 :where(.game-wingspan) .told button:hover { border-color: #fff; }
-:where(.game-wingspan) .side > .snd { align-self: flex-end; margin: -4px 0 -14px; }
-:where(.game-wingspan) .narrow .side .snd { display: none; }
-:where(.game-wingspan) .slim .snd { flex: none; padding: 6px 0; }
 :where(.game-wingspan) .narrow .told { flex-direction: row; align-items: center; }
 @media (prefers-reduced-motion: reduce) { :where(.game-wingspan) :is(.mv-power, .mv-roll .die) { animation: none; } }
+
+/* the home page: the mats and the question, in a small frame */
+:where(.game-wingspan) .od { position: absolute; right: 4px; bottom: 4px; padding: 0 6px; border-radius: 9px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 600; font-style: normal; line-height: 18px; }
+:where(.game-wingspan).ws-demo :is(.ra, .pl.bird) { position: relative; }
+:where(.game-wingspan).ws-demo .ra .od { background: #fff; color: var(--ink); }
+:where(.game-wingspan).ws-demo .wide { grid-template-columns: minmax(0, 1fr); }
+:where(.game-wingspan).ws-demo .left { padding: 10px 12px 12px; overflow: hidden; }
+:where(.game-wingspan).ws-demo .own { min-height: 0; }
+:where(.game-wingspan).ws-demo .qs { min-height: 38px; align-content: center; overflow: hidden; }
+:where(.game-wingspan).ws-demo :is(.src, .taken) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.game-wingspan).ws-demo .wide .pl .pw { height: 5px; padding: 0; border: 0; font-size: 0; }
+:where(.game-wingspan).ws-demo .p-brown { background: var(--brown); }
+:where(.game-wingspan).ws-demo .p-pink { background: var(--pink); }
+:where(.game-wingspan).ws-demo .p-white { background: #a9b5af; }
+:where(.game-wingspan).ws-demo .src { background: none; }

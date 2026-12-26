@@ -71,6 +71,12 @@
 // vertical layout (renderPhone, see "phone layout" below) for replay, play
 // and spectating alike; the switch follows the container's ResizeObserver.
 
+import { hush, sound } from "./sound.js";
+
+export const SOUNDS = ["card", "tuck", "build", "coin", "shuffle", "attack", "round", "turn", "won", "lost"];
+// a sound of the step being shown, `t` ms from now; the home page's table is silent
+const cue = (name, t) => { if (!ui.demo) sound(name, t); };
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -79,6 +85,7 @@ const STAGE_W = 1280;
 const STAGE_H = 760;
 const DEMO_PHONE_W = 560;
 const MIN_H = 720;      // the least height the rows fit in, in stage pixels
+const PHONE_H = 450;   // ... or below this height: the same with the hand beside the seats, for a phone on its side
 const PHONE_W = 820;   // below this container width: the vertical phone layout
 const COLOR_NAMES = {
   brown: "raw material", grey: "manufactured good", blue: "civilian", yellow: "commercial",
@@ -1370,7 +1377,9 @@ function fit(initial = false) {
   const w = c.clientWidth;
   const h = c.clientHeight;
   // phone layout below PHONE_W (a hidden container, width 0, keeps its mode)
-  const phone = w > 0 ? w < (ui.demo ? DEMO_PHONE_W : PHONE_W) : ui.phone;
+  const low = !ui.demo && w > h && h < PHONE_H;
+  const phone = w > 0 ? low || w < (ui.demo ? DEMO_PHONE_W : PHONE_W) : ui.phone;
+  if (w > 0) c.querySelector(".sw-viewport").classList.toggle("low", low);
   if (phone !== ui.phone || initial) {
     const changed = phone !== ui.phone;
     ui.phone = phone;
@@ -1600,7 +1609,8 @@ function startHold() {
 
 // Jump to the settled state: stop every timer and flight, undo every
 // temporary change, empty the fly layers, release a waiting render.
-function finishMotion() {
+function finishMotion(over = false) {
+  if (!over && busy()) hush();
   motion.gen++;
   for (const t of motion.timers) clearTimeout(t);
   motion.timers = [];
@@ -1771,7 +1781,15 @@ function choreograph(prev, view, ctx, sources) {
   if (passing) t = passPhase(view, Math.max(600, cardsEnd - 120, coinsEnd - 200), hands);
   if (ageEnd) t = militaryPhase(prev, view, ctx, t + 150);
   if (newAge) t = dealPhase(view, t + 60, hands);
-  later(t + 80, finishMotion);
+  endSounds(view, t);
+  later(t + 80, () => finishMotion(true));
+}
+
+// The last sound of a step: the end of the game, or in play that the next choice is yours.
+function endSounds(view, t) {
+  const mine = ui.mode === "play" && !ui.spectator;
+  if (view.decision.kind === "done") cue(!mine || ranks(view)[ui.viewAs] === 1 ? "won" : "lost", t + 200);
+  else if (mine && view.players[ui.viewAs].pending) cue("turn", t);
 }
 
 function captureSources(view) {
@@ -1836,6 +1854,7 @@ function flyCards(sources, view, ctx) {
     }
     const s0 = clamp(from.w / w, 0.2, 3);
     const restore = land ? hideEl(el) : null;
+    cue(city ? "card" : m.dst === "wonder" ? "build" : "tuck", delay + (city ? 0 : T.card - 60));
     end = Math.max(end, flight(html, from, to, {
       w, h, delay, s0, s1, fade: !land, cls: city ? "chipfly" : "",
       onLand: () => {
@@ -1882,6 +1901,7 @@ function coinPhase(view, start) {
     const at = start + i * T.coinGap;
     const from = rectIn(a === "bank" ? bankEl() : purseEl(a));
     const to = rectIn(b === "bank" ? bankEl() : purseEl(b));
+    cue("coin", at + T.coinDur - 40);
     if (a !== "bank") later(at, () => { shown[a] -= amt; setPurse(a, shown[a]); flash(purseEl(a), "sw-bump-down"); });
     end = Math.max(end, flight(`<span class="coin"><b>${amt}</b></span>`, from, to, {
       w: size, h: size, delay: at, dur: T.coinDur, arc: -40, cls: "coinfly",
@@ -1901,6 +1921,7 @@ function passPhase(view, start, hands) {
     onCleanup(() => arrow.classList.remove("passing"));
   }
   let end = start;
+  cue("tuck", start + 60);
   const { w, h } = stackSize();
   view.players.forEach((_, p) => {
     const q = (p + dir + n) % n;      // q receives what is left of p's hand
@@ -1919,6 +1940,8 @@ function passPhase(view, start, hands) {
 function dealPhase(view, start, hands) {
   const bank = rectIn(bankEl());
   later(start, () => flash(bankEl(), "sw-new"));
+  cue("round", start);
+  cue("shuffle", start + 150);
   let end = start;
   const { w, h } = stackSize();
   view.players.forEach((pl, p) => {
@@ -2009,6 +2032,7 @@ function militaryPhase(prev, view, ctx, start) {
     layer()?.appendChild(panel);
     skippable(panel);
   });
+  cue("attack", start);
   const tFly = start + T.hold;
   later(tFly, () => {
     const left = view.players.map(() => 0);
@@ -2040,7 +2064,7 @@ function staticMilitary(prev, view, ctx) {
   const panel = militaryPanel(prev, view, ctx, { still: true });
   layer()?.appendChild(panel);
   skippable(panel);
-  later(6000, finishMotion);
+  later(6000, () => finishMotion(true));
 }
 
 // ---------------------------------------------------------------- events

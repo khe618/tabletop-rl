@@ -5,6 +5,7 @@ and what the site shows. The rules themselves are tested in Rust
 from __future__ import annotations
 
 import json
+import pickle
 import random
 from pathlib import Path
 
@@ -132,6 +133,10 @@ def test_a_seat_never_sees_what_it_may_not_know():
             for q in (*range(n), None):
                 v = PLUGIN.play_view(env, q, None, 0)
                 json.dumps(v)
+                past = PLUGIN.play_past_view(pickle.loads(pickle.dumps(PLUGIN.play_snapshot(env))), q, None, 0)
+                assert past == {k: x for k, x in v.items() if k != "legal"}
+                if env.events:
+                    assert [k for *_, k, _ in v["happened"]] == [None if secret and who != q else k for _, who, k, _, secret in env.events[-1]]
                 for o in range(n):
                     known = v["seats"][o]["hand"] is not None
                     assert known == (o == q)

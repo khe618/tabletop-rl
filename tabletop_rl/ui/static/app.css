@@ -200,6 +200,25 @@ button.primary:disabled { opacity: .6; cursor: progress; }
 .rules-btn:hover { border-color: var(--accent); color: var(--accent-2); }
 @media (max-width: 720px) { .rules-btn { padding: 4px 9px; } .rules-txt { display: none; } }
 
+/* the sound button, for games that have sounds (games/sound.js) */
+.sound-btn { display: inline-flex; align-items: center; padding: 4px 8px; }
+.sound-btn[hidden], body.mode-setup .sound-btn { display: none !important; }
+.sound-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.sound-btn[aria-pressed="true"] .off, .sound-btn[aria-pressed="false"] .on { display: none; }
+
+/* what games/motion.js moves over a table */
+.fly-layer { position: absolute !important; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; background: none !important; }
+.fly { position: absolute; transform: translate(-50%, -50%); will-change: transform; }
+.fly-num { padding: 1px 10px; border-radius: 12px; background: #1d2a35; color: #fff; font-size: 18px; font-weight: 700; }
+.fly-num.less { background: #9b3322; }
+
+/* the prompt while the others' turns are shown (tellHtml in games/film.js): as high for every step, so
+   that nothing under it moves */
+.told.told { flex-wrap: nowrap; }
+.told > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.told > button { flex: none; margin-left: auto; }
+@media (max-width: 760px) { .told.told { padding-block: 3px; font-size: 14px; line-height: 1.2; text-align: left; } }
+
 /* ---------------------------------------------------------------- the bots' outlook (outlook.js) */
 .ol { position: relative; height: 90px; }
 .ol svg { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -478,6 +497,20 @@ body.mode-setup :is(#btn-mode-play, #toggle-drawer, .step-title, .log-meta, .rul
   .over-card { padding: 12px; }
   .over-actions .btn { flex: 1 1 auto; min-height: 44px; }
   .toast { left: 8px; right: 8px; transform: none; bottom: 12px; }
+}
+
+@media (max-width: 719.98px) and (orientation: portrait), (max-width: 719.98px) and (min-height: 500.02px) {
+  /* the rounds: a strip of buttons for fingers, no longer in line with the slider */
+  .timeline:not([hidden]) { display: flex; flex-direction: column; padding: 0 12px; }
+  .scrubber { height: 36px; }
+  .markers { order: 1; position: relative; left: auto; right: auto; height: auto; display: flex; gap: 6px; margin: 0 -12px; padding: 0 12px 6px; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+  .markers button { position: static; transform: none; flex: 1 0 auto; min-height: 40px; padding: 0 12px; border-radius: 6px; font-size: 14px; }
+}
+
+/* a phone on its side: the height goes to the table */
+@media (orientation: landscape) and (max-height: 500px) {
+  body:not(.mode-setup) { --bar-h: 42px; }
+  body:not(.mode-setup) .bar :is(.icon-btn, .transport button) { height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 }
 
 /* ---------------------------------------------------------------- game review */

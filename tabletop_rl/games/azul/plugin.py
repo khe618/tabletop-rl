@@ -190,7 +190,7 @@ class AzulPlugin:
             "center": g["center"], "factories": [g["factories"][i] for i in order], "marker_here": g["marker"],
             "bag": g["bag"], "lid": g["lid"], "starts_next": None if g["marker"] else g["next"],
             "players": [{**q, **x} for q, x in zip(g["players"], self._recent(env))],
-            "events": self._events(env),
+            "events": self._events(env), "happened": self._happened(env),
         }
 
     @staticmethod
@@ -225,6 +225,13 @@ class AzulPlugin:
         out = [f"{seat_label(e['p'])} {event_text(e, order)}" for e in step if e["kind"] != "deal"]
         return out + ([f"The factories are filled for round {now}"] if dealt else []) + (["Game over"] if env.done else [])
 
+    @staticmethod
+    def _happened(env: AzulEnv) -> list[dict[str, Any]]:
+        """The last step's events for the table to show; a source is a place as in ``_move``."""
+        step = env.events[-1] if env.events else []
+        order = _order(env, env.game.round - any(e["kind"] == "deal" for e in step))
+        return [{**e, "source": e["source"] and order.index(e["source"] - 1) + 1} if e["kind"] == "take" else e for e in step]
+
     # ------------------------------------------------------------- the bot's odds
     @staticmethod
     def action_label(env: AzulEnv, a: int) -> str:
@@ -258,22 +265,25 @@ class AzulPlugin:
         return out
 
     # ------------------------------------------------------------- play mode
-    def play_snapshot(self, env: AzulEnv) -> int:
-        return len(env.history)                  # what a step did is in ``env.events``
+    def play_snapshot(self, env: AzulEnv) -> dict[str, Any]:
+        return self._view(env, len(env.history))         # nothing is hidden: everybody's view
 
     def play_context(self, env: AzulEnv, names: list[str]) -> dict[str, Any]:
         return self._context(names)
 
-    def play_events(self, prev: int | None, env: AzulEnv, seat: int | None) -> list[str]:
+    def play_events(self, prev: dict | None, env: AzulEnv, seat: int | None) -> list[str]:
         return self._events(env)
 
-    def play_view(self, env: AzulEnv, seat: int | None, prev: int | None, step: int) -> dict[str, Any]:
+    def play_view(self, env: AzulEnv, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
         v = self._view(env, step)
         v["you"] = seat
         if seat is not None and seat in env.to_act():
             order = _order(env, v["round"])
             v["legal"] = [self._move(a, order) for a in env.game.legal()]
         return v
+
+    def play_past_view(self, snap: dict, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        return {**snap, "step": step, "you": seat}
 
 
 PLUGIN = AzulPlugin()

@@ -184,7 +184,7 @@ class CatanPlugin:
     def views(self, log: dict) -> list[dict[str, Any]]:
         out, marks = [], list(MARKED)
         for i, env in enumerate(self._replay(log)):
-            v = self._view(env, i, ALL)
+            v = self._view(self.play_snapshot(env), i, ALL)
             if i == 0:
                 v["marker"] = "Start"
             elif env.done:
@@ -238,44 +238,64 @@ class CatanPlugin:
         return f"{'Round ' + str(g['round']) if g['turns'] else 'Setup'} · {what}"
 
     @staticmethod
-    def _view(env: CatanEnv, step: int, seat: int | None) -> dict[str, Any]:
-        """The game as ``seat`` sees it (None for a spectator, ``ALL`` for a replay)."""
-        g = env.game.view(0)
-        n = len(g["seats"])
-        g["round"] = (g["turns"] + n - 1) // n
-        news = CatanPlugin._news(env, seat)
+    def _view(at: dict, step: int, seat: int | None) -> dict[str, Any]:
+        """A position (``play_snapshot``) as ``seat`` sees it (None for a spectator, ``ALL`` for a replay)."""
+        g, over = at["game"], at["over"]
+        n, seats = len(g["seats"]), []
         for p, q in enumerate(g["seats"]):
-            q["news"] = news[p]
-            q["cards"], q["devs"] = sum(q["hand"]), sum(q["dev"]) + sum(q["fresh"])
-            if not (seat in (ALL, p) or env.done):
-                q["hand"] = q["dev"] = q["fresh"] = None
-                q["points"] = q["open_points"]
-        return {**g, "step": step, "to_act": env.to_act(), "title": CatanPlugin._title(g, env.done),
-                "events": CatanPlugin._events(env, seat)}
+            seats.append({**q, "news": CatanPlugin._news(at, p, seat), "cards": sum(q["hand"]), "devs": sum(q["dev"]) + sum(q["fresh"])})
+            if not (seat in (ALL, p) or over):
+                seats[p] |= {"hand": None, "dev": None, "fresh": None, "points": q["open_points"]}
+        g = {**g, "seats": seats, "round": (g["turns"] + n - 1) // n}
+        return {**g, "step": step, "to_act": at["to_act"], "title": CatanPlugin._title(g, over),
+                "events": CatanPlugin._events(at["events"], g, over, seat), "happened": CatanPlugin._happened(at["events"], seat)}
 
     @staticmethod
-    def _news(env: CatanEnv, seat: int | None) -> list[list[str]]:
-        """What each seat did in its latest turn, so far or as a whole."""
-        g = env.game.view(0)
-        out: list[list[str]] = [[] for _ in g["seats"]]
-        offers = iter(env.offers)
-        for step in env.events:
-            for what, p, a, b, n in step:
-                if what == "roll":
-                    out[p] = [f"Rolled {n}"]
-                elif what == "offer":
-                    offer = next(offers)
-                elif what == "deal":
-                    out[p].append(f"Swapped {offer_text(offer)} with {seat_label(a)}")
-                elif what in NEWS:
-                    out[p].append(NEWS[what](g, a, b, n, seat in (ALL, p, b if what == "steal" else p)))
+    def _happened(events: list[tuple] | None, seat: int | None) -> list[list]:
+        """The last step's events for the table to show, ``[what, seat, a, b, n]``; ``a`` is
+        None for a card that ``seat`` doesn't know."""
+        out = []
+        for what, p, a, b, n in events or []:
+            hidden = (what == "steal" and seat not in (ALL, p, b)) or (what == "buy" and seat not in (ALL, p))
+            out.append([what, p, None if hidden else a, b, n])
         return out
 
     @staticmethod
-    def _events(env: CatanEnv, seat: int | None) -> list[str]:
-        if not env.events:
-            return [f"{env.spec.n_players} players reach the island"]
-        return event_texts(env.events[-1], env.game.view(0), seat) + (["Game over"] if env.done else [])
+    def _news(at: dict, p: int, seat: int | None) -> list[str]:
+        """What seat ``p`` did in its latest turn, so far or as a whole."""
+        out: list[str] = []
+        for (what, _, a, b, n), offer in at["turns"][p]:
+            if what == "roll":
+                out.append(f"Rolled {n}")
+            elif what == "deal":
+                out.append(f"Swapped {offer_text(offer)} with {seat_label(a)}")
+            else:
+                out.append(NEWS[what](at["game"], a, b, n, seat in (ALL, p, b if what == "steal" else p)))
+        return out
+
+    @staticmethod
+    def _turns(env: CatanEnv) -> list[list[tuple]]:
+        """Each seat's own events since its latest roll, those worth telling, with the offer a deal was for."""
+        out: list[list[tuple]] = [[] for _ in range(env.spec.n_players)]
+        offers, offer = iter(env.offers), None
+        for step in env.events:
+            for e in step:
+                what, p = e[:2]
+                if what == "offer":
+                    offer = next(offers)
+                elif what == "roll":
+                    out[p] = [(e, None)]
+                elif what == "deal":
+                    out[p].append((e, offer))
+                elif what in NEWS:
+                    out[p].append((e, None))
+        return out
+
+    @staticmethod
+    def _events(events: list[tuple] | None, g: dict, over: bool, seat: int | None) -> list[str]:
+        if events is None:
+            return [f"{len(g['seats'])} players reach the island"]
+        return event_texts(events, g, seat) + (["Game over"] if over else [])
 
     # ------------------------------------------------------------- the bot's odds
     @staticmethod
@@ -326,21 +346,26 @@ class CatanPlugin:
         return out
 
     # ------------------------------------------------------------- play mode
-    def play_snapshot(self, env: CatanEnv) -> int:
-        return len(env.history)                  # what a step did is in ``env.events``
+    def play_snapshot(self, env: CatanEnv) -> dict[str, Any]:
+        """All that a view shows; ``events`` is None before the first step."""
+        return {"game": env.game.view(0), "over": env.done, "to_act": env.to_act(),
+                "events": env.events[-1] if env.events else None, "turns": self._turns(env)}
 
     def play_context(self, env: CatanEnv, names: list[str]) -> dict[str, Any]:
         return self._context(names)
 
-    def play_events(self, prev: int | None, env: CatanEnv, seat: int | None) -> list[str]:
-        return self._events(env, seat)
+    def play_events(self, prev: dict | None, env: CatanEnv, seat: int | None) -> list[str]:
+        return self._events(env.events[-1] if env.events else None, env.game.view(0), env.done, seat)
 
-    def play_view(self, env: CatanEnv, seat: int | None, prev: int | None, step: int) -> dict[str, Any]:
-        v = self._view(env, step, seat)
+    def play_view(self, env: CatanEnv, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        v = self._view(self.play_snapshot(env), step, seat)
         v["you"] = seat
         if seat is not None and seat in env.to_act():
             v["legal"] = [self._move(a, seat, env.spec.n_players) for a in env.game.legal(0)]
         return v
+
+    def play_past_view(self, snap: dict, seat: int | None, prev: dict | None, step: int) -> dict[str, Any]:
+        return {**self._view(snap, step, seat), "you": seat}
 
 
 # where each kind of action starts, the last first, and what its number stands for

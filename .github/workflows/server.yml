@@ -1,0 +1,28 @@
+# Look after the site on its server without logging in to it. Started by hand
+# (or: gh workflow run server.yml -f action=logs). What it shows is public, so
+# private details are left out (deploy/public_log.py).
+name: Server
+run-name: "Server: ${{ inputs.action }}"
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [status, logs, failed-log, restart]
+        default: status
+permissions:
+  contents: read
+jobs:
+  server:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash deploy/remote.sh "$ACTION"
+        env:
+          ACTION: ${{ inputs.action }}
+          DROPLET_HOST: ${{ secrets.DROPLET_HOST }}
+          DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+          DROPLET_KNOWN_HOSTS: ${{ secrets.DROPLET_KNOWN_HOSTS }}

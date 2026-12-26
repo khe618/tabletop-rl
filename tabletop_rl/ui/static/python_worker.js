@@ -2,13 +2,10 @@
 // game's engine (tabletop_rl/ui/browser.py says what is what), then tabletop_rl/ui/in_page.py.
 // python.js talks to it.
 
-import { loadPyodide } from "./python/pyodide.mjs";
-
-const FILES = new URL("./python/", import.meta.url).href;
 let bot = null, page = null;       // in_page.Bot and in_page
 
 async function get(url) {
-  const res = await fetch(url);
+  const res = await fetch(url, { priority: "low" });      // after what the page itself needs
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 }
@@ -16,9 +13,10 @@ async function get(url) {
 // What every game needs, once. dense_core has to be there before the first import: rl/npolicy.py
 // looks for it then, and makes do with numpy, which is several times slower, if it isn't.
 let base = null;
-async function boot(code) {
+async function boot(files, code) {
+  const { loadPyodide } = await import(`${files}pyodide.mjs`);
   const [py, numpy, source, dense] = await Promise.all([
-    loadPyodide({ indexURL: FILES }), get(`${FILES}numpy.zip`), get(code), get(`${FILES}dense_core.wasm`)]);
+    loadPyodide({ indexURL: files }), get(`${files}numpy.zip`), get(code), get(`${files}dense_core.wasm`)]);
   const home = py.runPython("import site; site.getsitepackages()[0]");
   for (const zip of [numpy, source]) py.unpackArchive(zip, "zip", { extractDir: home });
   py.FS.writeFile(`${home}/dense_core.abi3.so`, dense);
@@ -28,10 +26,11 @@ async function boot(code) {
 
 // Makes `bot`. May be asked again, for another game: the last one counts.
 let last = 0;
-async function start({ game, engines, code, network, samples, seconds }) {
+async function start({ game, engines, files, code, network, samples, seconds }) {
   const turn = ++last;
-  base ??= boot(code);
-  const [{ py, home }, weights, ...modules] = await Promise.all([base, get(network), ...engines.map((e) => get(`${FILES}${e}.wasm`))]);
+  files = new URL(files, self.location?.href).href;      // Pyodide wants a whole address
+  base ??= boot(files, code);
+  const [{ py, home }, weights, ...modules] = await Promise.all([base, get(network), ...engines.map((e) => get(`${files}${e}.wasm`))]);
   if (turn !== last) return;
   engines.forEach((e, i) => { if (!py.FS.analyzePath(`${home}/${e}.abi3.so`).exists) py.FS.writeFile(`${home}/${e}.abi3.so`, modules[i]); });
   py.runPython("import importlib; importlib.invalidate_caches()");

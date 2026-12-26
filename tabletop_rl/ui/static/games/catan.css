@@ -134,6 +134,27 @@
 :where(.game-catan).ct-tall .ct-desk { order: 1; margin-top: 8px; }
 :where(.game-catan).ct-tall .ct-seat:not(.ct-mine) { order: 2; }
 
+:where(.game-catan).ct-tall .ct-told p:first-of-type { min-height: 2.6em; }
+:where(.game-catan).ct-tall .ct-told .ct-go { position: absolute; top: 5px; right: 8px; margin: 0; }
+:where(.game-catan).ct-tall .ct-told .ct-go button { min-height: 34px; padding: 2px 9px; }
+:where(.game-catan).ct-tall .ct-told em { display: block; line-height: 34px; }
+
+/* a phone on its side: the island as large as the height allows, all the rest in the panel */
+:where(.game-catan).ct-low { grid-template: "map side" minmax(0, 1fr) / minmax(0, 1fr) minmax(280px, 42%); }
+:where(.game-catan).ct-low .ct-bar { height: 34px; padding: 0 6px; gap: 4px; }
+:where(.game-catan).ct-low .ct-map { inset: 34px 0 0; height: calc(100% - 34px); }
+:where(.game-catan).ct-low .ct-die { width: 25px; height: 25px; }
+:where(.game-catan).ct-low .ct-dice b { font-size: 20px; }
+:where(.game-catan).ct-low .ct-bank { gap: 3px; }
+:where(.game-catan).ct-low .ct-bank em { display: none; }
+:where(.game-catan).ct-low .ct-bank span { padding: 1px 4px 1px 1px; gap: 1px; }
+:where(.game-catan).ct-low .ct-side { gap: 7px; padding: 0 7px 8px; }
+:where(.game-catan).ct-low .ct-prompt { position: sticky; top: 0; z-index: 3; min-height: 0; margin: 0 -7px; border-radius: 0; border-bottom: 3px solid var(--ink); box-shadow: none; padding: 6px 10px; }
+:where(.game-catan).ct-low .ct-yours { background: var(--mark); }
+:where(.game-catan).ct-low .ct-yours .ct-go button { background: #fff; }
+:where(.game-catan).ct-low .ct-go { margin-top: 5px; }
+:where(.game-catan).ct-low .ct-desk { flex: none; padding: 7px 2px; border: 0; }
+
 /* the home page's board: the island and the scores only */
 :where(.game-catan).ct-demo { grid-template: "map" minmax(0, 1fr) "side" auto / minmax(0, 1fr); overflow: hidden; }
 :where(.game-catan).ct-demo .ct-side { display: grid; grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)); gap: 5px; padding: 6px; border: 0; border-top: 3px solid var(--ink); }
@@ -145,3 +166,23 @@
 :where(.game-catan).ct-demo .ct-seat h3 b { font-size: 18px; }
 :where(.game-catan).ct-demo .ct-hand { flex-wrap: wrap; font-size: 12px; justify-content: flex-start; gap: 0 5px; }
 :where(.game-catan).ct-demo .ct-hand .ct-i { width: 13px; height: 13px; margin: 0; }
+
+/* what catan_motion.js moves over the table */
+:where(.game-catan) [data-pop] { transform-box: fill-box; transform-origin: center; }
+:where(.game-catan) .ct-hex.ct-lit .ct-land { stroke: #fff; stroke-width: 9; animation: ct-lit 1.3s ease-out; }
+@keyframes ct-lit { 0% { stroke-width: 2.5; } 20% { stroke-width: 13; } }
+:where(.game-catan) .ct-mv-card { display: grid; place-items: center; width: 38px; height: 50px; border: 2px solid #17274a; border-radius: 6px; background: #fffdf6; box-shadow: 0 5px 12px rgb(23 39 74 / .35); }
+:where(.game-catan) .ct-mv-card .ct-i { width: 30px; height: 30px; }
+:where(.game-catan) :is(.ct-mv-piece, .ct-mv-dev) .ct-i { display: block; width: 44px; height: 44px; filter: drop-shadow(0 6px 6px rgb(23 39 74 / .4)); }
+:where(.game-catan) .ct-mv-robber svg { display: block; width: 48px; height: 56px; filter: drop-shadow(0 8px 6px rgb(23 39 74 / .4)); }
+:where(.game-catan) .ct-mv-dice { display: flex; gap: 14px; }
+:where(.game-catan) .ct-mv-dice .ct-die { width: 78px; height: 78px; filter: drop-shadow(0 10px 12px rgb(23 39 74 / .45)); animation: ct-tumble .55s cubic-bezier(.2, .7, .3, 1); }
+:where(.game-catan) .ct-mv-dice .ct-die + .ct-die { animation-duration: .68s; }
+@keyframes ct-tumble { 0% { transform: translate(-60px, -50px) rotate(-420deg); } 60% { transform: translate(6px, 0) rotate(25deg); } }
+:where(.game-catan) .ct-mv-big { display: flex; align-items: center; gap: 12px; padding: 12px 24px 12px 16px; border: 3px solid #17274a; border-radius: 12px; background: #ffe14a; color: #17274a; font: 800 27px/1.1 "Alegreya Sans", system-ui, sans-serif; white-space: nowrap; box-shadow: 0 12px 28px rgb(23 39 74 / .4); }
+:where(.game-catan) .ct-mv-big .ct-i { width: 46px; height: 46px; }
+:where(.game-catan) .ct-mv-says { display: flex; align-items: center; gap: 4px; background: #fff; color: #17274a; border: 2px solid #17274a; white-space: nowrap; font-family: "Alegreya Sans", system-ui, sans-serif; }
+:where(.game-catan) .ct-mv-says .ct-i { width: 20px; height: 20px; vertical-align: 0; }
+:where(.game-catan) .ct-mv-yes { background: #ffe14a; }
+:where(.game-catan) .ct-mv-says i { margin: 0 5px; font: 500 15px "Alegreya Sans", system-ui, sans-serif; }
+@media (prefers-reduced-motion: reduce) { :where(.game-catan) :is(.ct-lit .ct-land, .ct-mv-dice .ct-die) { animation: none; } }
