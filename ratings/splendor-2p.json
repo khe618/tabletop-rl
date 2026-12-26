@@ -1,0 +1,55 @@
+{
+ "title": "Splendor, 2 players",
+ "game": "splendor",
+ "players": 2,
+ "anchor": "splendor-2p-v1",
+ "live": "splendor-2p-v1",
+ "bots": {
+  "splendor-2p-v1": {
+   "weights": "models/splendor-2p-v1/latest.npz",
+   "think": "site",
+   "about": "on the site"
+  },
+  "splendor-2p-v1, first thought": {
+   "weights": "models/splendor-2p-v1/latest.npz",
+   "think": null,
+   "about": "the same network without look-ahead"
+  },
+  "splendor-2p-v1, deeper": {
+   "weights": "models/splendor-2p-v1/latest.npz",
+   "think": {
+    "sims": 64,
+    "top": 10,
+    "min_prob": 0.003,
+    "eta": 40.0,
+    "horizon": 6
+   },
+   "about": "64 deals and 6 own moves (PR 66)"
+  },
+  "splendor-2p-v2": {
+   "weights": "splendor-2p-v2.npz",
+   "think": "site",
+   "about": "judges positions better (PR 68)"
+  },
+  "splendor-2p-v2, deeper": {
+   "weights": "splendor-2p-v2.npz",
+   "think": {
+    "sims": 64,
+    "top": 10,
+    "min_prob": 0.003,
+    "eta": 40.0,
+    "horizon": 6
+   },
+   "about": "PR 66 and PR 68 together"
+  },
+  "planner": {
+   "scripted": "planner",
+   "about": "fixed rules"
+  },
+  "shopper": {
+   "scripted": "shopper",
+   "about": "fixed rules"
+  }
+ },
+ "results": {}
+}

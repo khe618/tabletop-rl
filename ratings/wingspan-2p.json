@@ -1,0 +1,72 @@
+{
+ "title": "Wingspan, 2 players",
+ "game": "wingspan",
+ "players": 2,
+ "anchor": "round 765",
+ "bots": {
+  "round 765": {
+   "weights": "wingspan-2p-round-765.npz",
+   "think": "site",
+   "about": "the long training; the site's wingspan-v1 since 25 December 2026"
+  },
+  "round 765, first thought": {
+   "weights": "wingspan-2p-round-765.npz",
+   "think": null,
+   "about": "the same network playing its first thought"
+  },
+  "round 107": {
+   "weights": "wingspan-2p-round-107.npz",
+   "think": "site",
+   "about": "where the long training started"
+  },
+  "round 1715": {
+   "weights": "wingspan-2p-round-1715.npz",
+   "think": "site",
+   "about": "the long training"
+  },
+  "round 2174": {
+   "weights": "wingspan-2p-round-2174.npz",
+   "think": "site",
+   "about": "the long training"
+  },
+  "v2": {
+   "weights": "wingspan-2p-v2.npz",
+   "think": "site",
+   "about": "round 1715 and 606,000 plain games (PR 69)"
+  },
+  "ordinary": {
+   "weights": "wingspan-2p-ordinary.npz",
+   "think": "site",
+   "about": "trained by self-play alone, never by look-ahead"
+  },
+  "greedy": {
+   "scripted": "greedy",
+   "about": "fixed rules"
+  }
+ },
+ "results": {
+  "round 765:round 765, first thought": [
+   216,
+   160.0,
+   136.0,
+   1606.5,
+   23295.75
+  ],
+  "round 765:round 1715": [
+   880,
+   425.75,
+   281.8125,
+   -554.5,
+   39984.75
+  ],
+  "round 765:v2": [
+   880,
+   399.5,
+   255.875,
+   -1176.5,
+   42119.75
+  ]
+ },
+ "earlier": "results began with matches played before this file: experiments wingspan-04, 06 and 07 (docs/experiments)",
+ "live": "round 765"
+}

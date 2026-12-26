@@ -1,0 +1,28 @@
+{
+ "title": "Carcassonne, 3 players",
+ "game": "carcassonne",
+ "players": 3,
+ "anchor": "carcassonne-v1",
+ "live": "carcassonne-v1",
+ "bots": {
+  "carcassonne-v1": {
+   "weights": "models/carcassonne-v1/latest.npz",
+   "think": "site",
+   "about": "on the site"
+  },
+  "carcassonne-v1, first thought": {
+   "weights": "models/carcassonne-v1/latest.npz",
+   "think": null,
+   "about": "the same network without look-ahead"
+  },
+  "planner": {
+   "scripted": "planner",
+   "about": "fixed rules"
+  },
+  "greedy": {
+   "scripted": "greedy",
+   "about": "fixed rules"
+  }
+ },
+ "results": {}
+}

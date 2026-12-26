@@ -34,6 +34,7 @@ Self-play reinforcement learning for multiplayer tabletop games. 7 Wonders (2nd 
 | Start another table size of 7 Wonders from a trained bot | `python -m tabletop_rl.games.seven_wonders.convert models/v2/latest.npz 4 runs/w4/start.pt`, then `rl.train` with `--set 'env_kwargs={"n_players":4}'` and `--set 'init_from="runs/w4/start.pt"'` (and the same `hidden` and `blocks`) |
 | Evaluate | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --games 1200` |
 | Ladder | `python -m tabletop_rl.rl.evaluate --agent runs/v1/latest.npz --ladder runs/v1` |
+| Rate bots on one scale (the standard for "is it stronger?") | `python -m tabletop_rl.rl.ratings play ratings/splendor-2p.json --games 2000` adds games, `python -m tabletop_rl.rl.ratings show` prints every table ([docs/ratings.md](docs/ratings.md)) |
 | Training curves | `python -m tabletop_rl.rl.curves runs/v1` writes `runs/v1/curves.html` |
 | Site, viewer + play | `python -m tabletop_rl.ui --port 8077`, then open http://127.0.0.1:8077/ (games are played at `/play`, replays open from `/watch`) |
 

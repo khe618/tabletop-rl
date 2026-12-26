@@ -1,0 +1,44 @@
+{
+ "title": "Splendor, 3 players",
+ "game": "splendor",
+ "players": 3,
+ "anchor": "splendor-v2",
+ "live": "splendor-v2",
+ "bots": {
+  "splendor-v2": {
+   "weights": "models/splendor-v2/latest.npz",
+   "think": "site",
+   "about": "on the site"
+  },
+  "splendor-v2, first thought": {
+   "weights": "models/splendor-v2/latest.npz",
+   "think": null,
+   "about": "the same network without look-ahead"
+  },
+  "splendor-v2, deeper": {
+   "weights": "models/splendor-v2/latest.npz",
+   "think": {
+    "sims": 64,
+    "top": 10,
+    "min_prob": 0.003,
+    "eta": 40.0,
+    "horizon": 6
+   },
+   "about": "64 deals and 6 own moves (PR 66)"
+  },
+  "splendor-v1": {
+   "weights": "splendor-v1.npz",
+   "think": "site",
+   "about": "the site's bot before"
+  },
+  "planner": {
+   "scripted": "planner",
+   "about": "fixed rules"
+  },
+  "shopper": {
+   "scripted": "shopper",
+   "about": "fixed rules"
+  }
+ },
+ "results": {}
+}

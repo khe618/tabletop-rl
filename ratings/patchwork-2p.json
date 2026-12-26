@@ -1,0 +1,35 @@
+{
+ "title": "Patchwork, 2 players",
+ "game": "patchwork",
+ "players": 2,
+ "anchor": "patchwork-v1",
+ "live": "patchwork-v1",
+ "bots": {
+  "patchwork-v1": {
+   "weights": "models/patchwork-v1/latest.npz",
+   "think": "site",
+   "about": "on the site"
+  },
+  "patchwork-v1, first thought": {
+   "weights": "models/patchwork-v1/latest.npz",
+   "think": null,
+   "about": "the same network without look-ahead"
+  },
+  "patchwork-v1, quick look": {
+   "weights": "models/patchwork-v1/latest.npz",
+   "think": {
+    "sims": 1000
+   },
+   "about": "1,000 positions a move"
+  },
+  "planner": {
+   "scripted": "planner",
+   "about": "fixed rules"
+  },
+  "simple": {
+   "scripted": "simple",
+   "about": "fixed rules"
+  }
+ },
+ "results": {}
+}

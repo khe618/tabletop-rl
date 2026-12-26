@@ -1,0 +1,40 @@
+{
+ "title": "Azul, 2 players",
+ "game": "azul",
+ "players": 2,
+ "anchor": "azul-v2",
+ "live": "azul-v2",
+ "bots": {
+  "azul-v2": {
+   "weights": "models/azul-v2/latest.npz",
+   "think": "site",
+   "about": "on the site"
+  },
+  "azul-v2, first thought": {
+   "weights": "models/azul-v2/latest.npz",
+   "think": null,
+   "about": "the same network without look-ahead"
+  },
+  "azul-v2, deeper": {
+   "weights": "models/azul-v2/latest.npz",
+   "think": {
+    "sims": 3200
+   },
+   "about": "3,200 positions (PR 66)"
+  },
+  "azul-v1": {
+   "weights": "azul-v1.npz",
+   "think": "site",
+   "about": "the site's bot before"
+  },
+  "planner": {
+   "scripted": "planner",
+   "about": "fixed rules"
+  },
+  "simple": {
+   "scripted": "simple",
+   "about": "fixed rules"
+  }
+ },
+ "results": {}
+}

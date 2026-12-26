@@ -1,0 +1,33 @@
+{
+ "title": "Catan, 4 players",
+ "game": "catan",
+ "players": 4,
+ "anchor": "catan-v1",
+ "live": "catan-v1",
+ "bots": {
+  "catan-v1": {
+   "weights": "models/catan-v1/latest.npz",
+   "think": "site",
+   "about": "on the site"
+  },
+  "catan-v1, first thought": {
+   "weights": "models/catan-v1/latest.npz",
+   "think": null,
+   "about": "the same network without look-ahead"
+  },
+  "run 2": {
+   "weights": "catan-run2.npz",
+   "think": "site",
+   "about": "partway through its training"
+  },
+  "trader": {
+   "scripted": "trader",
+   "about": "fixed rules"
+  },
+  "builder": {
+   "scripted": "builder",
+   "about": "fixed rules"
+  }
+ },
+ "results": {}
+}

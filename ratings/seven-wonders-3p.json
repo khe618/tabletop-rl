@@ -1,0 +1,44 @@
+{
+ "title": "7 Wonders, 3 players",
+ "game": "seven_wonders",
+ "players": 3,
+ "anchor": "v2",
+ "live": "v2",
+ "bots": {
+  "v2": {
+   "weights": "models/v2/latest.npz",
+   "think": "site",
+   "about": "on the site"
+  },
+  "v2, first thought": {
+   "weights": "models/v2/latest.npz",
+   "think": null,
+   "about": "the same network without look-ahead"
+  },
+  "v2, deeper": {
+   "weights": "models/v2/latest.npz",
+   "think": {
+    "sims": 32,
+    "top": 5,
+    "min_prob": 0.02,
+    "eta": 15.0,
+    "horizon": null
+   },
+   "about": "32 deals (PR 66)"
+  },
+  "v1": {
+   "weights": "seven_wonders-v1.npz",
+   "think": "site",
+   "about": "the site's bot before"
+  },
+  "mixed": {
+   "scripted": "mixed",
+   "about": "fixed rules"
+  },
+  "science": {
+   "scripted": "science",
+   "about": "fixed rules"
+  }
+ },
+ "results": {}
+}

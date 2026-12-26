@@ -1,0 +1,33 @@
+{
+ "title": "Dominion, 2 players",
+ "game": "dominion",
+ "players": 2,
+ "anchor": "dominion-v1",
+ "live": "dominion-v1",
+ "bots": {
+  "dominion-v1": {
+   "weights": "models/dominion-v1/latest.npz",
+   "think": "site",
+   "about": "on the site"
+  },
+  "dominion-v1, first thought": {
+   "weights": "models/dominion-v1/latest.npz",
+   "think": null,
+   "about": "the same network without look-ahead"
+  },
+  "run 1": {
+   "weights": "dominion-run1.npz",
+   "think": "site",
+   "about": "an early training run"
+  },
+  "bigmoney": {
+   "scripted": "bigmoney",
+   "about": "fixed rules"
+  },
+  "steward": {
+   "scripted": "steward",
+   "about": "fixed rules"
+  }
+ },
+ "results": {}
+}

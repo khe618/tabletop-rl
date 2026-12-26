@@ -1,0 +1,33 @@
+{
+ "title": "Ticket to Ride, 3 players",
+ "game": "ticket_to_ride",
+ "players": 3,
+ "anchor": "ttr3",
+ "live": "ttr3",
+ "bots": {
+  "ttr3": {
+   "weights": "models/ttr3/latest.npz",
+   "think": "site",
+   "about": "on the site"
+  },
+  "ttr3, first thought": {
+   "weights": "models/ttr3/latest.npz",
+   "think": null,
+   "about": "the same network without look-ahead"
+  },
+  "ttr3, early": {
+   "weights": "ttr3-early.npz",
+   "think": "site",
+   "about": "partway through its training"
+  },
+  "sprinter": {
+   "scripted": "sprinter",
+   "about": "fixed rules"
+  },
+  "builder": {
+   "scripted": "builder",
+   "about": "fixed rules"
+  }
+ },
+ "results": {}
+}
