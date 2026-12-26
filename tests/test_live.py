@@ -70,11 +70,14 @@ def test_a_game_goes_on_after_a_restart(servers, pg):  # noqa: F811
     a = servers()
     sid, url, h = new_solo(a, moves=3)
     before = a.get(f"{url}/view?seat=0", headers=h).json()
+    watched = a.get(f"/api/live/{sid}").json()
     written(a)
     assert rows(pg) == [(f"game:{sid}",)]
     assert h["X-Play-Token"] not in str(a.db.take(f"game:{sid}"))
     b = servers()
+    assert b.get(f"/api/live/{sid}").status_code == 404      # watching doesn't fetch it, its player does
     assert b.get(f"{url}/view?seat=0", headers=h).json() == before
+    assert watched["history"] and b.get(f"/api/live/{sid}").json() == watched
     assert b.get(f"{url}/view?seat=0", headers={"X-Play-Token": "x"}).status_code == 403
     assert b.get("/api/play/0123456789ab").status_code == 404
     # a move meant for another moment of the game is refused
@@ -220,14 +223,14 @@ def test_every_game_comes_back_the_same(tmp_path, monkeypatch, game, players):
         play.act(s, 0, rng.choice([a for a, ok in enumerate(s.env.legal_mask(0)) if ok]))
         if turn % 4 == 3:
             d = json.loads(json.dumps(play.dump(s), default=float))
-            back = play.restore(d, spectators=True)
+            back = play.restore(d)
             for seat in (*range(n), None):
                 assert play.view(back, seat) == play.view(s, seat)
             assert json.loads(json.dumps(play._so_far(back))) == json.loads(json.dumps(play._so_far(s)))
             s = back
     # an update replaced the bot: the usual one plays on and goes over the moves so far
     old = {**d, "reviewer": "agent:gone/latest.npz", "seats": [{**x, "bot": x["bot"] and "agent:gone/latest.npz"} for x in d["seats"]]}
-    back = play.restore(old, spectators=True)
+    back = play.restore(old)
     assert [x.bot for x in back.seats] == [None] + [bot] * (n - 1)
     assert back.reviewed == s.reviewed and back.annotations.keys() == s.annotations.keys()
     with pytest.raises(PlayError) as e:

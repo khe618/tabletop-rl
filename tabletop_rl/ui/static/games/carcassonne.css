@@ -61,12 +61,24 @@
 :where(.game-carcassonne) .cc-left span { display: flex; align-items: center; gap: 5px; }
 :where(.game-carcassonne) .cc-left .cc-tile { width: 36px; height: 36px; }
 
+/* four or five players: every seat stays in sight, so each takes less room */
+:where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-side { gap: 7px; padding: 10px; }
+:where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-seat { padding: 5px 10px 6px; }
+:where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-seat h3 b { font-size: 22px; }
+:where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-hand { margin: 0 0 1px; }
+:where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-icon { width: 14px; height: 19px; }
+:where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-by { gap: 0 9px; font-size: 12px; }
+:where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-recent { min-height: 16px; margin-top: 0; font-size: 12px; line-height: 1.3; }
+
 /* the home page's board: the map and the scores only */
 :where(.game-carcassonne).cc-demo .cc-recent, :where(.game-carcassonne).cc-demo .cc-left { display: none; }
 
 @media (max-width: 760px) {
   :where(.game-carcassonne).cc { grid-template: "land" minmax(0, 1fr) "side" auto / minmax(0, 1fr); }
-  :where(.game-carcassonne) .cc-side { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; max-height: 46vh; padding: 8px; }
+  :where(.game-carcassonne) .cc-side { display: grid; grid-template-columns: repeat(var(--seats, 3), minmax(0, 1fr)); gap: 6px; max-height: 46vh; padding: 8px; }
+  :where(.game-carcassonne).cc-n2 { --seats: 2; }
+  :where(.game-carcassonne).cc-n4 { --seats: 4; }
+  :where(.game-carcassonne).cc-n5 { --seats: 5; }
   :where(.game-carcassonne) .cc-prompt, :where(.game-carcassonne) .cc-left { grid-column: 1 / -1; }
   :where(.game-carcassonne) .cc-prompt { min-height: 78px; padding: 8px; }
   :where(.game-carcassonne) .cc-prompt .cc-tile { width: 62px; height: 62px; }
@@ -77,4 +89,13 @@
   :where(.game-carcassonne) .cc-hand { gap: 0; }
   :where(.game-carcassonne) .cc-icon { width: 13px; height: 18px; }
   :where(.game-carcassonne) .cc-by, :where(.game-carcassonne) .cc-recent { display: none; }
+  /* no room for seven figures: one, and how many */
+  :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-side { gap: 5px; padding: 6px; }
+  :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-seat { padding: 4px 5px; }
+  :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-seat h3 { display: block; font-size: 12px; }
+  :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-seat h3 span { display: block; }
+  :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-seat h3 b { font-size: 18px; }
+  :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-hand { align-items: center; gap: 4px; font-size: 13px; }
+  :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-hand::after { content: attr(data-n); }
+  :where(.game-carcassonne):is(.cc-n4, .cc-n5) .cc-icon:not(:first-child) { display: none; }
 }

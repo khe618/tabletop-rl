@@ -253,3 +253,23 @@ fn placement_facts_by_hand() {
     place_facts(&Facts::of(almost), almost, &PIECES[LEATHER].places[1], &mut x);
     assert_eq!(x[1], 1.0);
 }
+
+#[test]
+fn positions_as_bytes() {
+    let mut rng = Rng(8);
+    for seed in 0..5 {
+        let mut s = State::new(seed);
+        while !s.is_over() {
+            assert_eq!(State::from_bytes(&s.to_bytes()), Some(s));
+            let legal = s.legal();
+            s.step(legal[rng.below(legal.len())], &mut |_| ());
+        }
+    }
+    let good = State::new(1).to_bytes();
+    for (i, x) in [(0, 0), (38, 54), (40, 2), (41, 40), (42, 3), (44, 6), (45, 34), (50, 33)] {
+        let mut bad = good.clone();
+        bad[i] = x;
+        assert_eq!(State::from_bytes(&bad).is_some(), good[i] == x, "byte {i}");
+    }
+    assert_eq!(State::from_bytes(&good[1..]), None);
+}

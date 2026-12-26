@@ -1,12 +1,14 @@
 """Train the Azul bot on its own look-ahead (AlphaZero's idea, on ordinary processors).
 
     python -m tabletop_rl.games.azul.train --run-dir runs/azul --minutes 60
+    python -m tabletop_rl.games.azul.train --run-dir runs/azul3 --players 3 --minutes 60
     python -m tabletop_rl.games.azul.train --match A.npz planner --sims 200 --games 1000
 
-Each round plays games between two copies of the network, both thinking ahead
+Each round plays games between copies of the network, all thinking ahead
 (``azul_core.Net.selfplay``), and then teaches the network what the search found: which moves
 it preferred, and how good the positions were (halfway between the search's estimate and who
-won). Started again with the same ``--run-dir``, it goes on; ``--start`` begins from the
+won). A network plays with one number of players (``--players``); with more than two it values
+the position for everyone, itself first. Started again with the same ``--run-dir``, it goes on; ``--start`` begins from the
 weights of another checkpoint, such as one of the ordinary trainer (``rl.train``).
 
 ``latest.npz`` is what the site and the other tools read.
@@ -23,37 +25,55 @@ import numpy as np
 
 from tabletop_rl.rl.agents import ckpt_meta, load_params, save_npz, state_dict_to_params
 
-from .env import BOTS, AzulEnv
+from .env import BOTS, N_PLAYERS, AzulEnv
 from .lookahead import rust_net
 
 
 def match(a: dict, b: dict | str, games: int, sims: int = 0, other_sims: int = 0, seed: int = 1, threads: int = 4,
           **kw) -> dict:
-    """``a`` against ``b`` (weights, or a scripted bot's name): wins in % with ties as half,
-    the 95% margin, and average points. 50 is even."""
-    x = rust_net(a).matches(b if isinstance(b, str) else rust_net(b), games, sims, other_sims, seed, threads, **kw)
-    pairs = x[: len(x) // 2 * 2, 0].reshape(-1, 2).mean(1)      # games of a pair share their tiles
-    return {"win": 100 * float(x[:, 0].mean()), "margin": 196 * float(pairs.std()) / len(pairs) ** 0.5,
+    """One seat for ``a``, the others for ``b`` (weights, or a scripted bot's name): wins in %
+    with ties split, the 95% margin, and average points. Even is 50 for two, 25 for four."""
+    net = rust_net(a)
+    n = net.n_players
+    x = net.matches(b if isinstance(b, str) else rust_net(b), games, sims, other_sims, seed, threads, **kw)
+    groups = x[: len(x) // n * n, 0].reshape(-1, n).mean(1)     # games of a group share their tiles
+    return {"win": 100 * float(x[:, 0].mean()), "margin": 196 * float(groups.std()) / len(groups) ** 0.5,
             "points": float(x[:, 1].mean()), "other": float(x[:, 2].mean()), "games": len(x)}
+
+
+def make_net(spec, hidden):
+    """The ordinary network; with more than two players its value head has a number for each."""
+    import torch
+
+    from tabletop_rl.rl.policy import PolicyNet
+    net = PolicyNet(spec.obs_dim, spec.action_dim, hidden)
+    if spec.n_players > 2:
+        net.v = torch.nn.Linear(net.v.in_features, spec.n_players)
+        torch.nn.init.orthogonal_(net.v.weight)
+        torch.nn.init.zeros_(net.v.bias)
+    return net
 
 
 def train(a: argparse.Namespace) -> None:
     import torch
 
-    from tabletop_rl.rl.policy import PolicyNet
     torch.set_num_threads(a.threads)
     run = Path(a.run_dir)
     run.mkdir(parents=True, exist_ok=True)
     latest = run / "latest.pt"
-    spec = AzulEnv().spec
-    ck = {"config": {"game": "azul", "env_kwargs": {}}, "iteration": 0, "total_games": 0,
-          "net": {"obs_dim": spec.obs_dim, "action_dim": spec.action_dim, "hidden": a.hidden, "blocks": 0}}
+    ck = {"config": {"game": "azul", "env_kwargs": {"n_players": a.players or N_PLAYERS}}, "iteration": 0, "total_games": 0,
+          "net": {"hidden": a.hidden, "blocks": 0}}
     torch.manual_seed(a.seed)
     if latest.exists():
         ck = torch.load(latest, map_location="cpu", weights_only=False)
     elif a.start:
         ck |= {k: v for k, v in torch.load(a.start, map_location="cpu", weights_only=False).items() if k in ("net", "model")}
-    net = PolicyNet(spec.obs_dim, spec.action_dim, ck["net"]["hidden"])
+    env = AzulEnv(**ck["config"]["env_kwargs"])
+    spec = env.spec
+    if a.players and a.players != spec.n_players:
+        raise SystemExit(f"{latest} is for {spec.n_players} players")
+    ck["net"] = {**ck["net"], "obs_dim": spec.obs_dim, "action_dim": spec.action_dim}
+    net = make_net(spec, ck["net"]["hidden"])
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=1e-4)
     if "model" in ck:
         net.load_state_dict(ck["model"])
@@ -70,6 +90,7 @@ def train(a: argparse.Namespace) -> None:
     if old.exists() and latest.exists():
         with np.load(old) as z:
             buf = [{k: z[k] for k in z.files}]
+        buf[0]["target"] = buf[0]["target"].reshape(len(buf[0]["obs"]), -1)
     begin = time.time()
     while time.time() - begin < 60 * a.minutes:
         t0, it = time.time(), ck["iteration"]
@@ -97,7 +118,7 @@ def train(a: argparse.Namespace) -> None:
             logp, pi = torch.log_softmax(logits, -1), pi.float()
             # how far the network is from what the search found (their entropy taken off)
             kl = (torch.where(pi > 0, pi * (pi.clamp_min(1e-9).log() - logp), 0.0).sum(-1) * on).sum() / on.sum().clamp_min(1)
-            miss = ((v - z) ** 2).mean()
+            miss = ((v.reshape(z.shape) - z) ** 2).mean()
             opt.zero_grad(set_to_none=True)
             (kl + a.value_weight * miss).backward()
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
@@ -110,7 +131,7 @@ def train(a: argparse.Namespace) -> None:
         params = state_dict_to_params(net.state_dict())
         save_npz(run / "latest.npz", params, ckpt_meta(ck))
         row = {"round": it + 1, "games": ck["total_games"], "rows": len(new["target"]), "t_play": t1 - t0,
-               "t_learn": time.time() - t1, "rounds_per_game": d["rounds"] / a.games, "points": d["points"] / 2 / a.games,
+               "t_learn": time.time() - t1, "rounds_per_game": d["rounds"] / a.games, "points": d["points"] / spec.n_players / a.games,
                "policy_gap": sums[0] / sums[2], "value_error": sums[1] / sums[2], "surprise": surprise}
         if (it + 1) % a.eval_every == 0:
             for name, b in (parent or {}).items():
@@ -132,6 +153,7 @@ def main(argv=None) -> int:
     ap.add_argument("--match", nargs=2, metavar=("A", "B"), help="play A (.npz) against B (.npz or a scripted bot)")
     ap.add_argument("--run-dir")
     ap.add_argument("--start", help="a .pt checkpoint whose weights a new run starts from")
+    ap.add_argument("--players", type=int, help=f"2 to 4, for a new run (default {N_PLAYERS})")
     ap.add_argument("--minutes", type=float, default=30)
     ap.add_argument("--hidden", type=int, nargs="+", default=[512, 512])
     ap.add_argument("--games", type=int, default=256, help="per round (or in a match)")

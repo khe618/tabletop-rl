@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::net::{Cache, Net};
-use crate::obs::{encode, Encoded, N};
+use crate::obs::{encode, Encoded};
 use crate::players::{bot_move, margin_target, moves, play, total, value, Bot};
 use crate::rng::Rng;
 use crate::search::{deepen, Depth};
@@ -52,9 +52,9 @@ fn choose(who: Player, s: &State, ms: &[crate::players::Move], rng: &mut Rng, c:
     }
 }
 
-/// Final scores of one game.
-pub fn game(who: [Player; N], seed: u64, c: &mut Cache) -> State {
-    let mut s = State::deal(seed, N);
+/// One game between `who`, finished.
+pub fn game(who: &[Player], seed: u64, c: &mut Cache) -> State {
+    let mut s = State::deal(seed, who.len());
     let mut rng = Rng(seed ^ 0x5bd1_e995);
     while !s.is_over() {
         let ms = moves(&s);
@@ -88,14 +88,14 @@ pub struct Sample {
     pub target: (f32, f32),
 }
 
-/// One game with `who` in every seat, and what to learn from it: for each seat and
+/// One game with `who` in all `n` seats, and what to learn from it: for each seat and
 /// each of its turns the position it left and what became of it.
-pub fn lesson(who: Player, seed: u64, l: Learn, c: &mut Cache) -> (Vec<Sample>, Vec<Compared>, State) {
-    let mut s = State::deal(seed, N);
+pub fn lesson(who: Player, n: usize, seed: u64, l: Learn, c: &mut Cache) -> (Vec<Sample>, Vec<Compared>, State) {
+    let mut s = State::deal(seed, n);
     let mut rng = Rng(seed ^ 0x9e37_79b9);
     // (position left, best value there was, whether that was played)
     type Turn = (Encoded, (f32, f32), bool);
-    let mut turns: [Vec<Turn>; N] = Default::default();
+    let mut turns: Vec<Vec<Turn>> = (0..n).map(|_| Vec::new()).collect();
     let mut compared = Vec::new();
     while !s.is_over() {
         let ms = moves(&s);
