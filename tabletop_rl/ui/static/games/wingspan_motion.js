@@ -1,5 +1,5 @@
 // What happens between two views of Wingspan's table, shown: things fly from where
-// they were to where they are, with a sound (wingspan_sound.js).
+// they were to where they are, with a sound (sound.js).
 //
 //   changes(a, b)            what differs, as a list (no DOM)
 //   places(root)             where everything is, taken before the table is drawn anew
@@ -11,7 +11,7 @@
 // "seat-habitat:column"), data-fc (a food count), data-die, data-tray, data-row.
 // One that isn't on screen (another tab of the narrow layout) is where its tab is.
 
-import { sound } from "./wingspan_sound.js";
+import { sound } from "./sound.js";
 
 const HABITATS = ["forest", "grassland", "wetland"];
 const FLY = 520, GAP = 130, SHOWN = 1700;
