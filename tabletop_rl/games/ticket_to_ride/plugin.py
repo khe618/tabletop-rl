@@ -92,7 +92,7 @@ class TicketToRidePlugin:
     rules_page = "games/ticket_to_ride_rules.html"
     about: dict[str, Any] = {
         "tagline": "Collect train cards, claim routes across the country and join the cities on your secret tickets.",
-        "players": "3 players",
+        "players": "2–5 players",
         "length": "about 25 turns each",
         "image": "/static/games/ticket_to_ride.jpg",
         "tile": "/static/games/ticket_to_ride_tile.jpg",
@@ -113,7 +113,8 @@ class TicketToRidePlugin:
         "learned": ("It began by copying a simple scripted bot that builds for its tickets, and then learned by "
                     "playing, mostly against itself. It sees what you would see in its seat: its own cards and "
                     "tickets, and what lies on the table. Before each move it tries its best few ideas out a few "
-                    "turns ahead."),
+                    "turns ahead. There is one bot for each number of players; the others began as copies of the "
+                    "three-player one."),
         "credit": ("Ticket to Ride is a game by Alan R. Moon, published by Days of Wonder. This is an unofficial fan "
                    "project with its own artwork; the name and the game belong to their owners."),
         "official_rules": ("https://cdn.svc.asmodee.net/production-daysofwonder/uploads/2024/07/"
@@ -140,7 +141,7 @@ class TicketToRidePlugin:
     @staticmethod
     def _replay(log: dict):
         """The game before every step, then finished. Always the same env object."""
-        env = TicketToRideEnv()
+        env = TicketToRideEnv(n_players=len(log["players"]))
         env.reset(log["seed"])
         yield env
         for step in log["actions"]:
@@ -155,7 +156,7 @@ class TicketToRidePlugin:
     @staticmethod
     def _placing(env: TicketToRideEnv) -> list[int]:
         keys = env.state.rank_keys()
-        return sorted(range(g.N_PLAYERS), key=lambda p: keys[p], reverse=True)
+        return sorted(range(env.n_players), key=lambda p: keys[p], reverse=True)
 
     def meta(self, log: dict) -> dict[str, Any]:
         names, winner = self._names(log), None
@@ -174,9 +175,9 @@ class TicketToRidePlugin:
         rows = [{"label": label, "values": [x[k] for x in scores]} for k, label in CATEGORIES.items()]
         rows.append({"label": "Total", "values": [x["total"] for x in scores], "total": True})
         rows.append({"label": "Tickets (done / held)", "values": [
-            f"{sum(s.finished(p))}/{len(s.tickets[p])}" for p in range(g.N_PLAYERS)]})
+            f"{sum(s.finished(p))}/{len(s.tickets[p])}" for p in range(s.n)]})
         rows.append({"label": "Longest path, in trains", "values": [
-            g.longest_path(s.owner, p) for p in range(g.N_PLAYERS)]})
+            g.longest_path(s.owner, p) for p in range(s.n)]})
         return {"players": self._names(log), "rows": rows, "placing": self._placing(env)}
 
     def context(self, log: dict) -> dict[str, Any]:
@@ -220,7 +221,7 @@ class TicketToRidePlugin:
         if s.phase == g.SETUP:
             return "Start · everyone chooses tickets"
         what = {g.TURN: "to play", g.SECOND: "takes a second card", g.CHOOSE: "chooses tickets"}[s.phase]
-        return f"Turn {env.turns // g.N_PLAYERS + 1} · {seat_label(s.turn)} {what}"
+        return f"Turn {env.turns // s.n + 1} · {seat_label(s.turn)} {what}"
 
     @staticmethod
     def _move(s: g.State, p: int, a: int) -> dict[str, Any]:
@@ -241,7 +242,7 @@ class TicketToRidePlugin:
         s = env.state
         scores = s.scores()
         players = []
-        for p in range(g.N_PLAYERS):
+        for p in range(s.n):
             pl: dict[str, Any] = {
                 "trains": s.trains[p], "cards": sum(s.hands[p]), "ticket_count": len(s.tickets[p]),
                 "points": scores[p]["routes"], "path": g.longest_path(s.owner, p),
@@ -259,7 +260,7 @@ class TicketToRidePlugin:
             "step": step, "title": self._title(env), "phase": s.phase, "to_act": s.to_act(),
             "owner": s.owner.tolist(), "market": list(s.market), "deck": len(s.deck),
             "discard": sum(s.discard), "ticket_deck": len(s.ticket_deck), "last_turns": s.final_turns,
-            "fresh": [e["route"] for p in range(g.N_PLAYERS) for e in env.recent(p) if e["kind"] == "build"],
+            "fresh": [e["route"] for p in range(s.n) for e in env.recent(p) if e["kind"] == "build"],
             "players": players, "events": self._events(env, viewer),
         }
 

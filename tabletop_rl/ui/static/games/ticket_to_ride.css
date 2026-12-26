@@ -102,6 +102,19 @@
 :where(.game-ticket_to_ride) .ttr-card.ttr-next, :where(.game-ticket_to_ride) .ttr-pile.ttr-next { outline: 3px solid var(--gold); outline-offset: 2px; }
 :where(.game-ticket_to_ride) .ttr-none { margin: 0; color: var(--on-sea); }
 
+/* four or five seats beside the map: the same facts in less room */
+@container (min-width: 861px) {
+  :where(.game-ticket_to_ride) .ttr-many { gap: 5px; }
+  :where(.game-ticket_to_ride) .ttr-many .ttr-seat { gap: 2px 8px; padding: 5px 10px 6px; }
+  :where(.game-ticket_to_ride) .ttr-many .ttr-pts b { font-size: 17px; }
+  :where(.game-ticket_to_ride) .ttr-many .ttr-facts, :where(.game-ticket_to_ride) .ttr-many .ttr-recent { font-size: 12px; line-height: 1.3; }
+  :where(.game-ticket_to_ride) .ttr-many .ttr-longest { display: none; }
+  :where(.game-ticket_to_ride) .ttr-many .ttr-recent { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+}
+@container (min-width: 861px) and ((max-width: 1080px) or (max-height: 700px)) {
+  :where(.game-ticket_to_ride) .ttr-many .ttr-recent { -webkit-line-clamp: 1; }
+}
+
 /* tickets */
 :where(.game-ticket_to_ride) .ttr-tickets ul, :where(.game-ticket_to_ride) .ttr-offer ul { display: grid; gap: 4px; max-height: 92px; overflow: auto; }
 :where(.game-ticket_to_ride) .ttr-offer ul { max-height: none; }

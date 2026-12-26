@@ -109,12 +109,12 @@ function ticketHtml(ctx, c, { pick = null, on = false } = {}) {
 
 function seatHtml(ctx, view, p, meSeat) {
   const pl = view.players[p], acting = view.to_act.includes(p);
-  const tag = ui.play ? "div" : "button";
+  const tag = ui.play ? "div" : "button", recent = pl.recent.length ? cap(pl.recent.join(", then ")) : "";
   return `<${tag} class="ttr-seat ttr-s${p}${acting ? " ttr-acting" : ""}${p === meSeat ? " ttr-me" : ""}"${ui.play ? "" : ` type="button" data-seat="${p}" title="Look from this seat"`}>
     <span class="ttr-name">${esc(ctx.seats[p].name)}</span><span class="ttr-pts"><b>${pl.total ?? pl.points}</b> ${pl.total != null ? "in all" : "points"}</span>
     <span class="ttr-bar" title="${many(pl.trains, "train")} left"><i style="width:${(100 * pl.trains / ctx.trains).toFixed(1)}%"></i></span>
-    <span class="ttr-facts">${many(pl.trains, "train")}, ${many(pl.cards, "card")}, ${many(pl.ticket_count, "ticket")}, longest path ${pl.path}</span>
-    <span class="ttr-recent">${pl.recent.length ? esc(cap(pl.recent.join(", then "))) : ""}</span>
+    <span class="ttr-facts">${many(pl.trains, "train")}, ${many(pl.cards, "card")}, ${many(pl.ticket_count, "ticket")}, <span class="ttr-longest">longest </span>path ${pl.path}</span>
+    <span class="ttr-recent" title="${esc(recent)}">${esc(recent)}</span>
   </${tag}>`;
 }
 
@@ -193,7 +193,7 @@ function draw() {
   root.innerHTML = `<div class="ttr-grid">
     <div class="ttr-map">${mapSvg(ctx, view, me, canBuild, nextRoutes)}</div>
     <div class="ttr-prompt${legal.length ? " ttr-yours" : ""}" aria-live="polite">${promptHtml(ctx, view, legal, me)}</div>
-    <div class="ttr-seats">${view.players.map((_, p) => seatHtml(ctx, view, p, meSeat)).join("")}</div>
+    <div class="ttr-seats${view.players.length > 3 ? " ttr-many" : ""}">${view.players.map((_, p) => seatHtml(ctx, view, p, meSeat)).join("")}</div>
     <section class="ttr-table" aria-label="Cards on the table"><h3>On the table</h3><div class="ttr-row">${market}${pile("deck", "Deck", view.deck)}${pile("tickets", "Tickets", view.ticket_deck)}</div></section>
     ${me ? `<section class="ttr-hand"><h3>${ui.play ? "Your cards" : `Cards: ${esc(ctx.seats[meSeat].name)}`}</h3><div class="ttr-row">${hand}</div></section>
     ${offer || `<section class="ttr-tickets"><h3>${ui.play ? "Your tickets" : "Tickets"}</h3>${tickets}</section>`}` : ""}
